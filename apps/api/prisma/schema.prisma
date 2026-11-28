@@ -47,14 +47,29 @@ model Device {
   userId             String   @db.Uuid
   deviceLabel        String?  @db.VarChar(80)
   identityKey        String?
-  signedPreKey       String?
-  signedPreKeyId     Int?
+  signedPreKey          String?
+  signedPreKeyId        Int?
+  signedPreKeySignature String?
+  oneTimePreKeys        OneTimePreKey[]
   lastSeenAt         DateTime?
   revokedAt          DateTime?
   createdAt          DateTime @default(now())
   user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+}
+
+model OneTimePreKey {
+  id        String   @id @default(uuid()) @db.Uuid
+  deviceId  String   @db.Uuid
+  keyId     Int
+  publicKey String
+  consumedAt DateTime?
+  createdAt DateTime @default(now())
+  device    Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, keyId])
+  @@index([deviceId, consumedAt])
 }
 
 model Conversation {
