@@ -2,7 +2,7 @@
 
 ## Product scope
 
-Chat is a premium messaging product targeting Android, iOS and Web from one Flutter codebase. The experience will use a clean, responsive interface with light and dark themes, accessible controls and adaptive layouts.
+Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS and Linux from one Flutter codebase. The experience will use a clean, responsive interface with light and dark themes, accessible controls and adaptive layouts.
 
 ## High-level design
 
