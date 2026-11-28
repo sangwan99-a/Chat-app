@@ -1,0 +1,38 @@
+# Chat API
+
+NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of truth and Socket.IO is an ephemeral realtime delivery channel.
+
+## Local development
+
+1. Copy the root `.env.example` to `.env` and set a unique `JWT_ACCESS_SECRET` of at least 32 characters.
+2. Start PostgreSQL and Redis with `docker compose -f infra/docker-compose.yml up -d`.
+3. From this directory run `npm install`, `npx prisma migrate deploy`, `npx prisma generate`, and `npm run start:dev`.
+4. The API listens on `http://localhost:3000/api/v1` by default.
+
+## Current HTTP endpoints
+
+- `POST /auth/register` — create an account.
+- `POST /auth/login` — issue a 15-minute bearer access token.
+- `GET /auth/me` — authenticated account profile.
+- `POST /devices` — register a device with public identity key, signed prekey, signature and one-time prekeys.
+- `GET /devices/me` — list the caller's active devices.
+- `DELETE /devices/:deviceId` — revoke one of the caller's devices.
+- `GET /keys/:username` — retrieve active public device bundles; one available one-time prekey is claimed per device.
+- `POST /conversations` — create a direct or group conversation by participant usernames.
+- `GET /conversations` — list conversations for the caller.
+- `POST /conversations/:conversationId/messages` — submit a base64-encoded ciphertext envelope only.
+- `GET /conversations/:conversationId/messages` — fetch ciphertext envelopes, 50 per page; use `before` with the last message ID for pagination.
+
+Protected endpoints require `Authorization: Bearer <accessToken>`.
+
+## Realtime
+
+Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken }` (or an Authorization bearer header). Join a room by emitting `conversation:join` with `{ conversationId }`; the server checks active membership. Leave with `conversation:leave`. Persisted message sends are broadcast as `message:new` to joined members. Clients should still synchronize from the REST message history after reconnect; sockets are not durable storage.
+
+## Security boundaries
+
+The API stores public key material and opaque ciphertext. It does not encrypt/decrypt message content and does not implement the Signal Protocol itself. Clients must verify signed prekeys and peer identities and encrypt all content and attachments before sending. Do not send plaintext or private keys to these endpoints. E2EE is not enabled until a supported, reviewed client cryptography implementation is integrated.
+
+## CI and migrations
+
+GitHub Actions starts PostgreSQL 16, applies all Prisma migrations, generates the client, builds the API and runs unit tests. Migrations are ordered under `prisma/migrations`.
