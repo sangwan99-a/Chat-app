@@ -34,7 +34,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
 
   async handleConnection(client: Socket) {
     const authorization = client.handshake.headers.authorization;
-    const headerToken = typeof authorization === 'string' ? authorization.replace(/^Bearer\\s+/i, '') : undefined;
+    const headerToken = typeof authorization === 'string' ? authorization.replace(/^Bearer\s+/i, '') : undefined;
     const authToken = typeof client.handshake.auth?.token === 'string' ? client.handshake.auth.token : undefined;
     const token = authToken ?? headerToken;
     const secret = this.config.get<string>('JWT_ACCESS_SECRET');
