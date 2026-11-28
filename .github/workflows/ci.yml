@@ -25,6 +25,7 @@ jobs:
           cache-dependency-path: apps/api/package.json
       - run: npm install
       - run: npm run build
+      - run: npm test -- --runInBand
 
   flutter:
     name: Flutter analyze and test
