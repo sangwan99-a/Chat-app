@@ -1,0 +1,34 @@
+import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+
+export class RegisterDto {
+  @IsString()
+  @Matches(/^[a-zA-Z0-9_]{3,32}$/)
+  username!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(80)
+  displayName!: string;
+
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  email?: string;
+
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  password!: string;
+}
+
+export class LoginDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(254)
+  identifier!: string;
+
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  password!: string;
+}
