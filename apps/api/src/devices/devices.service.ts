@@ -69,23 +69,32 @@ export class DevicesService {
     if (!user) throw new NotFoundException('User not found');
 
     const devices = await this.prisma.device.findMany({
-      where: { userId: user.id, revokedAt: null },
+      where: {
+        userId: user.id,
+        revokedAt: null,
+        identityKey: { not: null },
+        signedPreKey: { not: null },
+        signedPreKeySignature: { not: null },
+      },
       select: { id: true, identityKey: true, signedPreKey: true, signedPreKeyId: true, signedPreKeySignature: true },
     });
 
     const bundles = await Promise.all(devices.map(async (device) => {
       const oneTimePreKey = await this.prisma.$transaction(async (tx) => {
-        const candidate = await tx.oneTimePreKey.findFirst({
-          where: { deviceId: device.id, consumedAt: null },
-          orderBy: { createdAt: 'asc' },
-          select: { id: true, keyId: true, publicKey: true },
-        });
-        if (!candidate) return null;
-        const claimed = await tx.oneTimePreKey.updateMany({
-          where: { id: candidate.id, consumedAt: null },
-          data: { consumedAt: new Date() },
-        });
-        return claimed.count === 1 ? { keyId: candidate.keyId, publicKey: candidate.publicKey } : null;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          const candidate = await tx.oneTimePreKey.findFirst({
+            where: { deviceId: device.id, consumedAt: null },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true, keyId: true, publicKey: true },
+          });
+          if (!candidate) return null;
+          const claimed = await tx.oneTimePreKey.updateMany({
+            where: { id: candidate.id, consumedAt: null },
+            data: { consumedAt: new Date() },
+          });
+          if (claimed.count === 1) return { keyId: candidate.keyId, publicKey: candidate.publicKey };
+        }
+        return null;
       });
       return { ...device, oneTimePreKey };
     }));
