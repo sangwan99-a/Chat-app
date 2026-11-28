@@ -1,0 +1,95 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service';
+import { RegisterDeviceDto } from './device.dto';
+
+@Injectable()
+export class DevicesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async register(userId: string, dto: RegisterDeviceDto) {
+    const device = await this.prisma.device.create({
+      data: {
+        userId,
+        deviceLabel: dto.deviceLabel,
+        identityKey: dto.identityKey,
+        signedPreKey: dto.signedPreKey,
+        signedPreKeyId: dto.signedPreKeyId,
+        signedPreKeySignature: dto.signedPreKeySignature,
+        oneTimePreKeys: {
+          create: dto.oneTimePreKeys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey })),
+        },
+      },
+      select: {
+        id: true,
+        deviceLabel: true,
+        identityKey: true,
+        signedPreKey: true,
+        signedPreKeyId: true,
+        signedPreKeySignature: true,
+        createdAt: true,
+        _count: { select: { oneTimePreKeys: true } },
+      },
+    });
+    return { device };
+  }
+
+  async listMine(userId: string) {
+    const devices = await this.prisma.device.findMany({
+      where: { userId, revokedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true,
+        deviceLabel: true,
+        lastSeenAt: true,
+        createdAt: true,
+        identityKey: true,
+        signedPreKey: true,
+        signedPreKeyId: true,
+        signedPreKeySignature: true,
+        _count: { select: { oneTimePreKeys: { where: { consumedAt: null } } } },
+      },
+    });
+    return { devices };
+  }
+
+  async revoke(userId: string, deviceId: string) {
+    const result = await this.prisma.device.updateMany({
+      where: { id: deviceId, userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (result.count !== 1) throw new NotFoundException('Active device not found');
+    return { revoked: true };
+  }
+
+  async getKeyBundle(username: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { username: username.toLowerCase() },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+
+    const devices = await this.prisma.device.findMany({
+      where: { userId: user.id, revokedAt: null },
+      select: { id: true, identityKey: true, signedPreKey: true, signedPreKeyId: true, signedPreKeySignature: true },
+    });
+
+    const bundles = await Promise.all(devices.map(async (device) => {
+      const oneTimePreKey = await this.prisma.$transaction(async (tx) => {
+        const candidate = await tx.oneTimePreKey.findFirst({
+          where: { deviceId: device.id, consumedAt: null },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, keyId: true, publicKey: true },
+        });
+        if (!candidate) return null;
+        const claimed = await tx.oneTimePreKey.updateMany({
+          where: { id: candidate.id, consumedAt: null },
+          data: { consumedAt: new Date() },
+        });
+        return claimed.count === 1 ? { keyId: candidate.keyId, publicKey: candidate.publicKey } : null;
+      });
+      return { ...device, oneTimePreKey };
+    }));
+
+    return { username: username.toLowerCase(), devices: bundles };
+  }
+}
