@@ -1,3 +1,5 @@
+// Flutter's Material library is retained for broad cross-platform widget support.
+// ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 
 void main() {
