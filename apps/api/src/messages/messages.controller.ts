@@ -1,0 +1,29 @@
+import { Body, Controller, Get, Param, Post, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { CurrentUser } from '../auth/current-user.decorator';
+import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { SendMessageDto } from './message.dto';
+import { MessagesService } from './messages.service';
+
+@Controller('conversations/:conversationId/messages')
+@UseGuards(JwtAuthGuard)
+export class MessagesController {
+  constructor(private readonly messages: MessagesService) {}
+
+  @Post()
+  send(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Body() dto: SendMessageDto,
+  ) {
+    return this.messages.send(user.id, conversationId, dto);
+  }
+
+  @Get()
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Query('before') before?: string,
+  ) {
+    return this.messages.list(user.id, conversationId, before);
+  }
+}
