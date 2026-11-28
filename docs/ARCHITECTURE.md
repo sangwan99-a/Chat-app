@@ -1,0 +1,44 @@
+# Architecture
+
+## Product scope
+
+Chat is a premium messaging product targeting Android, iOS and Web from one Flutter codebase. The experience will use a clean, responsive interface with light and dark themes, accessible controls and adaptive layouts.
+
+## High-level design
+
+- **Flutter clients** own presentation, local encrypted storage, device identity and client-side encryption.
+- **NestJS API** provides authentication, user/profile, conversation, message metadata, upload authorization and administration endpoints.
+- **Socket.IO gateway** delivers realtime events. PostgreSQL remains the source of truth; sockets are a delivery channel, not durable storage.
+- **PostgreSQL** stores accounts, devices, conversations, membership, message envelopes and delivery metadata.
+- **Redis** supports presence, rate limits, ephemeral state and Socket.IO scaling.
+- **S3-compatible storage** stores encrypted media blobs. Clients encrypt media before upload.
+- **LiveKit/WebRTC** provides audio/video rooms. Call signaling and room authorization are handled by the API.
+- **FCM** delivers push notifications. Notifications must not contain plaintext message content.
+
+## Architecture approach
+
+Start with a modular monolith for the API. Keep module boundaries explicit so high-load components can be extracted later. Use REST for durable commands and queries, Socket.IO for realtime delivery, and background jobs for notifications and media processing.
+
+## Security model
+
+End-to-end encryption is a client-side property. The server stores and routes ciphertext and public key material, not plaintext message bodies or private identity keys. Use a well-reviewed, maintained Signal Protocol implementation and its supported multi-device design. Do not implement cryptographic primitives ourselves.
+
+Before enabling E2EE in production, implement and test:
+1. Per-device identity and signed prekeys.
+2. One-time prekey replenishment and authenticated key bundles.
+3. Session establishment and ratcheting using the audited protocol library.
+4. Safety-number / identity verification and key-change warnings.
+5. Multi-device session fan-out and device revocation.
+6. Encrypted attachments, backup policy and recovery UX.
+7. Replay, downgrade, key-substitution and lost-device tests.
+
+The initial repository scaffold is not yet an E2EE-secure messaging product. Do not advertise E2EE until the protocol is integrated, independently reviewed and verified end to end.
+
+## Reliability and scale
+
+- Persist messages before acknowledging successful send.
+- Use stable message IDs and idempotency keys.
+- Support reconnect with cursor-based message synchronization.
+- Use transactional outbox/background delivery to avoid lost events.
+- Add Redis adapter when running multiple API instances.
+- Add metrics, structured logs, tracing, backups and restore drills before production.
