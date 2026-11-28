@@ -1,0 +1,94 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { MessageKind, Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { SendMessageDto } from './message.dto';
+
+@Injectable()
+export class MessagesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private async assertMember(userId: string, conversationId: string) {
+    const membership = await this.prisma.membership.findFirst({
+      where: { userId, conversationId, leftAt: null },
+      select: { id: true },
+    });
+    if (!membership) throw new ForbiddenException('You are not an active member of this conversation');
+  }
+
+  async send(userId: string, conversationId: string, dto: SendMessageDto) {
+    await this.assertMember(userId, conversationId);
+    const existing = await this.prisma.message.findUnique({
+      where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+      select: { id: true, conversationId: true, createdAt: true, kind: true },
+    });
+    if (existing) {
+      if (existing.conversationId !== conversationId) throw new BadRequestException('Client message ID was already used');
+      return { message: existing, duplicate: true };
+    }
+
+    const device = await this.prisma.device.findFirst({
+      where: { id: dto.senderDeviceId, userId, revokedAt: null },
+      select: { id: true },
+    });
+    if (!device) throw new ForbiddenException('An active device belonging to your account is required');
+
+    try {
+      const message = await this.prisma.message.create({
+        data: {
+          conversationId,
+          senderId: userId,
+          senderDeviceId: device.id,
+          clientMessageId: dto.clientMessageId,
+          kind: dto.kind as MessageKind,
+          ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+          protocolVersion: dto.protocolVersion,
+        },
+        select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },
+      });
+      await this.prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+      return { message, duplicate: false };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const duplicate = await this.prisma.message.findUnique({
+          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+          select: { id: true, conversationId: true, createdAt: true, kind: true },
+        });
+        if (duplicate?.conversationId === conversationId) return { message: duplicate, duplicate: true };
+        throw new BadRequestException('Client message ID was already used');
+      }
+      throw error;
+    }
+  }
+
+  async list(userId: string, conversationId: string, before?: string) {
+    await this.assertMember(userId, conversationId);
+    let cursor: { id: string } | undefined;
+    if (before) {
+      const exists = await this.prisma.message.findFirst({ where: { id: before, conversationId }, select: { id: true } });
+      if (!exists) throw new NotFoundException('Message cursor not found');
+      cursor = { id: exists.id };
+    }
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId },
+      take: 50,
+      ...(cursor ? { cursor, skip: 1 } : {}),
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        senderId: true,
+        senderDeviceId: true,
+        clientMessageId: true,
+        kind: true,
+        ciphertext: true,
+        protocolVersion: true,
+        createdAt: true,
+        editedAt: true,
+        deletedAt: true,
+      },
+    });
+    return {
+      messages: messages.map((message) => ({ ...message, ciphertext: Buffer.from(message.ciphertext).toString('base64') })),
+      nextCursor: messages.length === 50 ? messages[messages.length - 1].id : null,
+    };
+  }
+}
