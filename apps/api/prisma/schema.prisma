@@ -51,6 +51,7 @@ model Device {
   signedPreKeyId        Int?
   signedPreKeySignature String?
   oneTimePreKeys        OneTimePreKey[]
+  sentMessages          Message[] @relation("DeviceMessages")
   lastSeenAt         DateTime?
   revokedAt          DateTime?
   createdAt          DateTime @default(now())
@@ -100,6 +101,7 @@ model Message {
   id             String      @id @default(uuid()) @db.Uuid
   conversationId String      @db.Uuid
   senderId       String      @db.Uuid
+  senderDeviceId String?     @db.Uuid
   clientMessageId String     @db.VarChar(64)
   kind           MessageKind @default(TEXT)
   ciphertext     Bytes
@@ -109,7 +111,9 @@ model Message {
   deletedAt      DateTime?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User        @relation("MessageSender", fields: [senderId], references: [id], onDelete: Restrict)
+  senderDevice   Device?     @relation("DeviceMessages", fields: [senderDeviceId], references: [id], onDelete: SetNull)
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
+  @@index([senderDeviceId])
 }
