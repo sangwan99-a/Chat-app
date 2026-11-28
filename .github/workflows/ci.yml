@@ -13,6 +13,22 @@ jobs:
   api:
     name: API build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: chat
+          POSTGRES_PASSWORD: chat_ci_password
+          POSTGRES_DB: chat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chat -d chat"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://chat:chat_ci_password@localhost:5432/chat?schema=public
     defaults:
       run:
         working-directory: apps/api
@@ -24,6 +40,8 @@ jobs:
           cache: npm
           cache-dependency-path: apps/api/package.json
       - run: npm install
+      - run: npx prisma migrate deploy
+      - run: npx prisma generate
       - run: npm run build
       - run: npm test -- --runInBand
 
