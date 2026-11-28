@@ -38,7 +38,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     const authToken = typeof client.handshake.auth?.token === 'string' ? client.handshake.auth.token : undefined;
     const token = authToken ?? headerToken;
     const secret = this.config.get<string>('JWT_ACCESS_SECRET');
-    if (!token || !secret || secret.length < 32) return client.disconnect(true);
+    if (!token || !secret || secret.length < 32) { client.disconnect(true); return; }
 
     try {
       const payload = await this.jwt.verifyAsync<AccessPayload>(token, {
@@ -46,7 +46,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username) return client.disconnect(true);
+      if (payload.typ !== 'access' || !payload.sub || !payload.username) { client.disconnect(true); return; }
       client.data.userId = payload.sub;
       client.data.username = payload.username;
     } catch {
