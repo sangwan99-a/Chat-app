@@ -81,7 +81,22 @@ export class AuthService {
       include: { user: { select: { id: true, username: true, displayName: true } } },
     });
     const now = new Date();
-    if (!existing || existing.revokedAt || existing.expiresAt <= now) {
+    if (!existing) {
+      throw new UnauthorizedException('Refresh token is invalid or expired');
+    }
+    if (existing.revokedAt) {
+      // A previously rotated token is being replayed: revoke the whole token family.
+      await this.prisma.refreshSession.updateMany({
+        where: { familyId: existing.familyId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      throw new UnauthorizedException('Refresh token reuse detected; sign in again');
+    }
+    if (existing.expiresAt <= now) {
+      await this.prisma.refreshSession.updateMany({
+        where: { id: existing.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
       throw new UnauthorizedException('Refresh token is invalid or expired');
     }
 
