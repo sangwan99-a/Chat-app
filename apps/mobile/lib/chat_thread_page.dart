@@ -169,7 +169,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 final created = DateTime.tryParse(message['createdAt']?.toString() ?? '');
                 final local = created?.toLocal();
                 final time = local == null ? '' :
-                  '\${local.hour.toString().padLeft(2, '0')}:\${local.minute.toString().padLeft(2, '0')}';
+                  '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
                 return Align(alignment: Alignment.centerLeft, child: Container(
                   constraints: const BoxConstraints(maxWidth: 320),
                   margin: const EdgeInsets.only(bottom: 10),
