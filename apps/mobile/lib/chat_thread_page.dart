@@ -1,0 +1,204 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'services/chat_api.dart';
+import 'services/realtime_client.dart';
+
+class ChatThreadPage extends StatefulWidget {
+  const ChatThreadPage({super.key, required this.api, required this.conversation});
+  final ChatApi api;
+  final Map<String, dynamic> conversation;
+  @override
+  State<ChatThreadPage> createState() => _ChatThreadPageState();
+}
+
+class _ChatThreadPageState extends State<ChatThreadPage> {
+  late Future<List<Map<String, dynamic>>> _history;
+  RealtimeClient? _realtime;
+  StreamSubscription<Map<String, dynamic>>? _messageSubscription;
+  StreamSubscription<bool>? _connectionSubscription;
+  final List<Map<String, dynamic>> _messages = [];
+  bool _connected = false;
+  bool _loadingMore = false;
+  String? _error;
+  String get _conversationId => widget.conversation['id'] as String;
+
+  @override
+  void initState() {
+    super.initState();
+    _history = _loadHistory();
+    _startRealtime();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadHistory() async {
+    try {
+      final result = await widget.api.messages(_conversationId);
+      if (mounted) setState(() {
+        _messages..clear()..addAll(result.reversed);
+        _error = null;
+      });
+      return result;
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+      rethrow;
+    }
+  }
+
+  Future<void> _startRealtime() async {
+    final token = await widget.api.tokenStore.read();
+    if (!mounted || token == null) return;
+    final client = RealtimeClient(baseUrl: widget.api.baseUrl, token: token);
+    _realtime = client;
+    _messageSubscription = client.messages.listen(_appendMessage);
+    _connectionSubscription = client.connectionChanges.listen((connected) {
+      if (mounted) setState(() => _connected = connected);
+      if (connected) _syncAfterReconnect();
+    });
+    client.connect(_conversationId);
+  }
+
+  Future<void> _syncAfterReconnect() async {
+    try {
+      final result = await widget.api.messages(_conversationId);
+      if (!mounted) return;
+      setState(() {
+        final known = _messages.map((m) => m['id']).toSet();
+        for (final message in result.reversed) {
+          if (!known.contains(message['id'])) _messages.add(message);
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _appendMessage(Map<String, dynamic> message) {
+    if (message['conversationId'] != _conversationId) return;
+    if (_messages.any((item) => item['id'] == message['id'])) return;
+    if (mounted) setState(() => _messages.add(message));
+  }
+
+  Future<void> _loadOlder() async {
+    if (_loadingMore || _messages.isEmpty) return;
+    final cursor = _messages.first['id'] as String?;
+    if (cursor == null) return;
+    setState(() => _loadingMore = true);
+    try {
+      final older = await widget.api.messages(_conversationId, before: cursor);
+      if (mounted) setState(() {
+        final known = _messages.map((m) => m['id']).toSet();
+        _messages.insertAll(0, older.reversed.where((m) => !known.contains(m['id'])));
+      });
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load older messages: $error')));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _messageSubscription?.cancel();
+    _connectionSubscription?.cancel();
+    _realtime?.dispose();
+    super.dispose();
+  }
+
+  String _kindLabel(dynamic kind) {
+    switch (kind) {
+      case 'IMAGE': return 'Image attachment';
+      case 'VIDEO': return 'Video attachment';
+      case 'AUDIO': return 'Audio attachment';
+      case 'FILE': return 'File attachment';
+      default: return 'Encrypted message';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.conversation['title'] as String? ?? 'Conversation';
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(_connected ? 'Live connection' : 'Connecting…',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
+      ])),
+      body: Column(children: [
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(14)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.shield_outlined, color: theme.colorScheme.onSecondaryContainer),
+            const SizedBox(width: 10),
+            Expanded(child: Text(
+              'Message previews are locked until this device has verified encryption keys. The server delivers opaque payloads only.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSecondaryContainer))),
+          ]),
+        ),
+        Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _history,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done && _messages.isEmpty) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError && _messages.isEmpty) {
+              return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.cloud_off_outlined, size: 36),
+                const SizedBox(height: 8),
+                Text(_error ?? 'Could not load messages'),
+                TextButton(onPressed: () => setState(() { _history = _loadHistory(); }),
+                  child: const Text('Retry')),
+              ]));
+            }
+            if (_messages.isEmpty) return const Center(child: Text('No messages yet.'));
+            return ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _messages.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) return Center(child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextButton(onPressed: _loadingMore ? null : _loadOlder,
+                    child: Text(_loadingMore ? 'Loading…' : 'Load older messages'))));
+                final message = _messages[index - 1];
+                final created = DateTime.tryParse(message['createdAt']?.toString() ?? '');
+                final local = created?.toLocal();
+                final time = local == null ? '' :
+                  '\${local.hour.toString().padLeft(2, '0')}:\${local.minute.toString().padLeft(2, '0')}';
+                return Align(alignment: Alignment.centerLeft, child: Container(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(16)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.lock_outline_rounded, size: 18),
+                    const SizedBox(width: 10),
+                    Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(_kindLabel(message['kind']),
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text('Content unavailable · $time', style: theme.textTheme.labelSmall),
+                    ])),
+                  ]),
+                ));
+              },
+            );
+          },
+        )),
+        SafeArea(top: false, child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+          decoration: BoxDecoration(color: theme.colorScheme.surface,
+            border: Border(top: BorderSide(color: theme.dividerColor))),
+          child: const Text(
+            'Secure composer unavailable — finish device key verification first.',
+            textAlign: TextAlign.center),
+        )),
+      ]),
+    );
+  }
+}
