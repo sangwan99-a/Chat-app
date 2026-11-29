@@ -24,3 +24,8 @@ For the Android emulator use `http://10.0.2.2:3000/api/v1`. For a physical devic
 Signal Protocol, device identity/prekey generation, peer identity verification, encrypted message composition/decryption and encrypted attachments are not implemented yet. The current conversation list is metadata-only. Do not send plaintext through the ciphertext message endpoint or describe this client as E2EE-ready until the audited cryptography milestone is completed.
 
 Access tokens expire after 15 minutes. Refresh-token rotation and session recovery are not implemented. Web secure storage requires HTTPS or localhost.
+
+
+## Realtime Flutter client
+
+The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays envelope metadata only; it intentionally does not decode or display ciphertext as plaintext. Message composition remains disabled until verified client-side encryption keys and a reviewed protocol implementation are available.
