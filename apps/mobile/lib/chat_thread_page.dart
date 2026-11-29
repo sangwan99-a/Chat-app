@@ -108,7 +108,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       case 'VIDEO': return 'Video attachment';
       case 'AUDIO': return 'Audio attachment';
       case 'FILE': return 'File attachment';
-      default: return 'Encrypted message';
+      default: return 'Message envelope';
     }
   }
 
@@ -135,7 +135,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             Icon(Icons.shield_outlined, color: theme.colorScheme.onSecondaryContainer),
             const SizedBox(width: 10),
             Expanded(child: Text(
-              'Message previews are locked until this device has verified encryption keys. The server delivers opaque payloads only.',
+              'This client hides message content until this device has verified encryption keys. The API cannot verify that submitted payloads are encrypted.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSecondaryContainer))),
           ]),
