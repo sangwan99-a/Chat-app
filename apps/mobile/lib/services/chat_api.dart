@@ -8,17 +8,31 @@ abstract interface class TokenStore {
   Future<void> clear();
 }
 
-class SecureTokenStore implements TokenStore {
+abstract interface class RefreshTokenStore implements TokenStore {
+  Future<String?> readRefresh();
+  Future<void> writeRefresh(String token);
+}
+
+class SecureTokenStore implements RefreshTokenStore {
   SecureTokenStore({FlutterSecureStorage? storage})
       : _storage = storage ?? const FlutterSecureStorage();
   final FlutterSecureStorage _storage;
-  static const _key = 'chat.access_token';
+  static const _accessKey = 'chat.access_token';
+  static const _refreshKey = 'chat.refresh_token';
+
   @override
-  Future<String?> read() => _storage.read(key: _key);
+  Future<String?> read() => _storage.read(key: _accessKey);
   @override
-  Future<void> write(String token) => _storage.write(key: _key, value: token);
+  Future<void> write(String token) => _storage.write(key: _accessKey, value: token);
   @override
-  Future<void> clear() => _storage.delete(key: _key);
+  Future<String?> readRefresh() => _storage.read(key: _refreshKey);
+  @override
+  Future<void> writeRefresh(String token) => _storage.write(key: _refreshKey, value: token);
+  @override
+  Future<void> clear() async {
+    await _storage.delete(key: _accessKey);
+    await _storage.delete(key: _refreshKey);
+  }
 }
 
 class ChatApiException implements Exception {
@@ -37,6 +51,7 @@ class ChatApi {
   final http.Client _client;
   final TokenStore tokenStore;
   final String baseUrl;
+  bool _refreshInProgress = false;
 
   Future<Map<String, dynamic>> register({required String username,
     required String displayName, String? email, required String password}) async {
@@ -50,12 +65,17 @@ class ChatApi {
       {'identifier': identifier, 'password': password});
 
   Future<Map<String, dynamic>> _authenticate(String path, Map<String, dynamic> body) async {
-    final result = await _request('POST', path, body: body);
-    final token = result['accessToken'] as String?;
-    if (token == null || token.isEmpty) {
+    final result = await _request('POST', path, body: body, authenticated: false,
+      allowRefresh: false);
+    final access = result['accessToken'] as String?;
+    if (access == null || access.isEmpty) {
       throw const ChatApiException('The server did not return an access token.');
     }
-    await tokenStore.write(token);
+    await tokenStore.write(access);
+    final refresh = result['refreshToken'] as String?;
+    if (refresh != null && tokenStore is RefreshTokenStore) {
+      await (tokenStore as RefreshTokenStore).writeRefresh(refresh);
+    }
     return result;
   }
 
@@ -79,27 +99,75 @@ class ChatApi {
       body: {'type': 'DIRECT', 'participantUsernames': [username]});
   }
 
-  Future<void> logout() => tokenStore.clear();
+  Future<void> logout() async {
+    final refresh = tokenStore is RefreshTokenStore
+        ? await (tokenStore as RefreshTokenStore).readRefresh() : null;
+    if (refresh != null) {
+      try {
+        await _send('POST', '/auth/logout', body: {'refreshToken': refresh},
+          authenticated: false);
+      } catch (_) {
+        // Local sign-out must still complete if the network is unavailable.
+      }
+    }
+    await tokenStore.clear();
+  }
+
+  Future<bool> _rotateRefreshToken() async {
+    if (_refreshInProgress || tokenStore is! RefreshTokenStore) return false;
+    _refreshInProgress = true;
+    try {
+      final store = tokenStore as RefreshTokenStore;
+      final refresh = await store.readRefresh();
+      if (refresh == null || refresh.isEmpty) return false;
+      final result = await _send('POST', '/auth/refresh',
+        body: {'refreshToken': refresh}, authenticated: false);
+      final access = result['accessToken'] as String?;
+      final nextRefresh = result['refreshToken'] as String?;
+      if (access == null || nextRefresh == null) return false;
+      await store.write(access);
+      await store.writeRefresh(nextRefresh);
+      return true;
+    } catch (_) {
+      await tokenStore.clear();
+      return false;
+    } finally {
+      _refreshInProgress = false;
+    }
+  }
 
   Future<Map<String, dynamic>> _request(String method, String path,
-      {Map<String, dynamic>? body}) async {
-    final token = await tokenStore.read();
+      {Map<String, dynamic>? body, bool authenticated = true,
+      bool allowRefresh = true}) async {
+    final response = await _send(method, path, body: body, authenticated: authenticated);
+    if (response.statusCode == 401 && authenticated && allowRefresh &&
+        await _rotateRefreshToken()) {
+      final retry = await _send(method, path, body: body, authenticated: true);
+      return _decodeResponse(retry);
+    }
+    return _decodeResponse(response);
+  }
+
+  Future<http.Response> _send(String method, String path,
+      {Map<String, dynamic>? body, bool authenticated = true}) async {
+    final token = authenticated ? await tokenStore.read() : null;
     final headers = <String, String>{'Accept': 'application/json',
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token'};
     final uri = Uri.parse('$baseUrl$path');
-    late http.Response response;
     try {
       if (method == 'POST') {
-        response = await _client.post(uri, headers: headers, body: jsonEncode(body))
-          .timeout(const Duration(seconds: 20));
-      } else {
-        response = await _client.get(uri, headers: headers)
+        return await _client.post(uri, headers: headers, body: jsonEncode(body))
           .timeout(const Duration(seconds: 20));
       }
+      return await _client.get(uri, headers: headers)
+        .timeout(const Duration(seconds: 20));
     } catch (_) {
       throw const ChatApiException('Could not reach Chat. Check your connection and API address.');
     }
+  }
+
+  Map<String, dynamic> _decodeResponse(http.Response response) {
     dynamic decoded;
     try {
       decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
@@ -110,7 +178,9 @@ class ChatApi {
       final message = decoded is Map<String, dynamic> ? decoded['message'] : null;
       final readable = message is List ? message.join(', ') :
         message is String ? message : 'Request failed (${response.statusCode}).';
-      if (response.statusCode == 401) await tokenStore.clear();
+      if (response.statusCode == 401) {
+        tokenStore.clear();
+      }
       throw ChatApiException(readable);
     }
     if (decoded is! Map<String, dynamic>) {
