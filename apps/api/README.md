@@ -5,14 +5,16 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 ## Local development
 
 1. Copy the root `.env.example` to `.env` and set a unique `JWT_ACCESS_SECRET` of at least 32 characters.
-2. Start PostgreSQL and Redis with `docker compose -f infra/docker-compose.yml up -d`.
+2. Start local infrastructure from the repository root with `docker compose up -d`.
 3. From this directory run `npm install`, `npx prisma migrate deploy`, `npx prisma generate`, and `npm run start:dev`.
-4. The API listens on `http://localhost:3000/api/v1` by default.
+4. The API listens at `http://localhost:3000/api/v1` by default.
 
 ## Current HTTP endpoints
 
-- `POST /auth/register` — create an account.
-- `POST /auth/login` — issue a 15-minute bearer access token.
+- `POST /auth/register` — create an account and issue access/refresh tokens.
+- `POST /auth/login` — authenticate and issue access/refresh tokens.
+- `POST /auth/refresh` — rotate a refresh token; the previous token is invalidated.
+- `POST /auth/logout` — revoke the supplied refresh token.
 - `GET /auth/me` — authenticated account profile.
 - `POST /devices` — register a device with public identity key, signed prekey, signature and one-time prekeys.
 - `GET /devices/me` — list the caller's active devices.
@@ -23,7 +25,7 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `POST /conversations/:conversationId/messages` — submit a base64-encoded ciphertext envelope only.
 - `GET /conversations/:conversationId/messages` — fetch ciphertext envelopes, 50 per page; use `before` with the last message ID for pagination.
 
-Protected endpoints require `Authorization: Bearer <accessToken>`.
+Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. Opaque refresh tokens expire after 30 days, are stored server-side only as SHA-256 hashes, and rotate on every successful refresh. Clients must store refresh tokens in platform-secure storage.
 
 ## Realtime
 
@@ -35,4 +37,4 @@ The API stores public key material and opaque ciphertext. It does not encrypt/de
 
 ## CI and migrations
 
-GitHub Actions starts PostgreSQL 16, applies all Prisma migrations, generates the client, builds the API and runs unit tests. Migrations are ordered under `prisma/migrations`.
+GitHub Actions starts PostgreSQL, applies all Prisma migrations, generates the client, builds the API and runs unit tests. Migrations are ordered under `prisma/migrations`.
