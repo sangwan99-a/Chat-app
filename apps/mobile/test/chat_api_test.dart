@@ -54,6 +54,27 @@ void main() {
     api.dispose();
   });
 
+  test('message history uses the before cursor and returns envelopes', () async {
+    final store = MemoryTokenStore()..token = 'saved-token';
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages');
+      expect(request.url.queryParameters['before'], 'message-older');
+      return http.Response(jsonEncode({
+        'messages': [
+          {'id': 'message-newer', 'kind': 'TEXT', 'ciphertext': 'Y2lwaGVydGV4dA=='}
+        ],
+        'nextCursor': null,
+      }), 200);
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final messages = await api.messages('conversation-1', before: 'message-older');
+
+    expect(messages.single['ciphertext'], 'Y2lwaGVydGV4dA==');
+    api.dispose();
+  });
+
   test('unauthorized responses clear the saved token', () async {
     final store = MemoryTokenStore()..token = 'expired-token';
     final client = MockClient((_) async =>
