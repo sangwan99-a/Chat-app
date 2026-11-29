@@ -51,7 +51,7 @@ class ChatApi {
   final http.Client _client;
   final TokenStore tokenStore;
   final String baseUrl;
-  bool _refreshInProgress = false;
+  Future<bool>? _refreshFuture;
 
   Future<Map<String, dynamic>> register({required String username,
     required String displayName, String? email, required String password}) async {
@@ -113,26 +113,38 @@ class ChatApi {
     await tokenStore.clear();
   }
 
-  Future<bool> _rotateRefreshToken() async {
-    if (_refreshInProgress || tokenStore is! RefreshTokenStore) return false;
-    _refreshInProgress = true;
+  Future<bool> _rotateRefreshToken() {
+    if (_refreshFuture != null) return _refreshFuture!;
+    final pending = _performRefresh();
+    _refreshFuture = pending;
+    return pending.whenComplete(() => _refreshFuture = null);
+  }
+
+  Future<bool> _performRefresh() async {
+    if (tokenStore is! RefreshTokenStore) return false;
     try {
       final store = tokenStore as RefreshTokenStore;
       final refresh = await store.readRefresh();
       if (refresh == null || refresh.isEmpty) return false;
       final result = await _send('POST', '/auth/refresh',
         body: {'refreshToken': refresh}, authenticated: false);
-      final access = result['accessToken'] as String?;
-      final nextRefresh = result['refreshToken'] as String?;
-      if (access == null || nextRefresh == null) return false;
+      if (result.statusCode < 200 || result.statusCode >= 300) {
+        await tokenStore.clear();
+        return false;
+      }
+      final decoded = _decodeResponse(result);
+      final access = decoded['accessToken'] as String?;
+      final nextRefresh = decoded['refreshToken'] as String?;
+      if (access == null || nextRefresh == null) {
+        await tokenStore.clear();
+        return false;
+      }
       await store.write(access);
       await store.writeRefresh(nextRefresh);
       return true;
     } catch (_) {
       await tokenStore.clear();
       return false;
-    } finally {
-      _refreshInProgress = false;
     }
   }
 
@@ -143,8 +155,10 @@ class ChatApi {
     if (response.statusCode == 401 && authenticated && allowRefresh &&
         await _rotateRefreshToken()) {
       final retry = await _send(method, path, body: body, authenticated: true);
+      if (retry.statusCode == 401) await tokenStore.clear();
       return _decodeResponse(retry);
     }
+    if (response.statusCode == 401 && authenticated) await tokenStore.clear();
     return _decodeResponse(response);
   }
 
@@ -178,9 +192,6 @@ class ChatApi {
       final message = decoded is Map<String, dynamic> ? decoded['message'] : null;
       final readable = message is List ? message.join(', ') :
         message is String ? message : 'Request failed (${response.statusCode}).';
-      if (response.statusCode == 401) {
-        tokenStore.clear();
-      }
       throw ChatApiException(readable);
     }
     if (decoded is! Map<String, dynamic>) {
