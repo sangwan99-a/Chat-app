@@ -28,4 +28,4 @@ Access tokens expire after 15 minutes. Refresh-token rotation and session recove
 
 ## Realtime Flutter client
 
-The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays envelope metadata only; it intentionally does not decode or display ciphertext as plaintext. Message composition remains disabled until verified client-side encryption keys and a reviewed protocol implementation are available.
+The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays envelope metadata only; it intentionally does not decode or display payloads as plaintext. The API cannot cryptographically verify that a submitted base64 payload is ciphertext. Message composition remains disabled until verified client-side encryption keys and a reviewed protocol implementation are available.
