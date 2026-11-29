@@ -283,7 +283,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
                       subtitle: const Text('Conversation · message encryption setup pending'),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => ChatThreadPage(api: widget.api, conversation: list[i]),
+                        builder: (_) => ChatThreadPage(api: widget.api, conversation: {...list[i], 'title': title}),
                       )));
                   }));
               })),
