@@ -67,6 +67,13 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
+  Future<List<Map<String, dynamic>>> messages(String conversationId, {String? before}) async {
+    final query = before == null ? '' : '?before=${Uri.encodeQueryComponent(before)}';
+    final result = await _request('GET', '/conversations/$conversationId/messages$query');
+    final items = result['messages'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
   Future<void> createDirectConversation(String username) async {
     await _request('POST', '/conversations',
       body: {'type': 'DIRECT', 'participantUsernames': [username]});
