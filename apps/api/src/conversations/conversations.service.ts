@@ -66,7 +66,7 @@ export class ConversationsService {
         createdAt: true,
         updatedAt: true,
         memberships: {
-          where: { leftAt: null },
+          where: { leftAt: null, userId: { not: userId } },
           select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
         },
         messages: {
