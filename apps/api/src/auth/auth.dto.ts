@@ -37,6 +37,7 @@ export class RefreshTokenDto {
   @IsString()
   @MinLength(40)
   @MaxLength(128)
+  @Matches(/^[A-Za-z0-9_-]{64}$/)
   refreshToken!: string;
 }
 
