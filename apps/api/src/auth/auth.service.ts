@@ -7,8 +7,12 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service';
 import { LoginDto, RegisterDto } from './auth.dto';
+
+const REFRESH_SESSION_DAYS = 30;
+const REFRESH_SESSION_MS = REFRESH_SESSION_DAYS * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class AuthService {
@@ -36,7 +40,7 @@ export class AuthService {
         },
         select: { id: true, username: true, displayName: true, createdAt: true },
       });
-      return { user, ...(await this.issueAccessToken(user.id, user.username)) };
+      return { user, ...(await this.createSession(user.id, user.username)) };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Username or email is already in use');
@@ -66,8 +70,84 @@ export class AuthService {
 
     return {
       user: { id: user.id, username: user.username, displayName: user.displayName },
-      ...(await this.issueAccessToken(user.id, user.username)),
+      ...(await this.createSession(user.id, user.username)),
     };
+  }
+
+  async refresh(rawToken: string) {
+    const tokenHash = this.hashToken(rawToken);
+    const existing = await this.prisma.refreshSession.findUnique({
+      where: { tokenHash },
+      include: { user: { select: { id: true, username: true, displayName: true } } },
+    });
+    const now = new Date();
+    if (!existing || existing.revokedAt || existing.expiresAt <= now) {
+      throw new UnauthorizedException('Refresh token is invalid or expired');
+    }
+
+    const nextToken = randomBytes(48).toString('base64url');
+    const nextHash = this.hashToken(nextToken);
+    const nextExpiry = new Date(now.getTime() + REFRESH_SESSION_MS);
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const claimed = await tx.refreshSession.updateMany({
+          where: { id: existing.id, revokedAt: null, expiresAt: { gt: now } },
+          data: { revokedAt: now },
+        });
+        if (claimed.count !== 1) {
+          throw new UnauthorizedException('Refresh token has already been used');
+        }
+        await tx.refreshSession.create({
+          data: {
+            userId: existing.userId,
+            familyId: existing.familyId,
+            tokenHash: nextHash,
+            expiresAt: nextExpiry,
+          },
+        });
+      });
+    } catch (error) {
+      if (error instanceof UnauthorizedException) throw error;
+      throw error;
+    }
+
+    return {
+      user: existing.user,
+      ...(await this.issueAccessToken(existing.user.id, existing.user.username)),
+      refreshToken: nextToken,
+      refreshTokenExpiresAt: nextExpiry.toISOString(),
+    };
+  }
+
+  async logout(rawToken: string) {
+    await this.prisma.refreshSession.updateMany({
+      where: { tokenHash: this.hashToken(rawToken), revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    return { revoked: true };
+  }
+
+  private async createSession(userId: string, username: string) {
+    const refreshToken = randomBytes(48).toString('base64url');
+    const expiresAt = new Date(Date.now() + REFRESH_SESSION_MS);
+    await this.prisma.refreshSession.create({
+      data: {
+        userId,
+        familyId: randomUUID(),
+        tokenHash: this.hashToken(refreshToken),
+        expiresAt,
+      },
+    });
+    return {
+      ...(await this.issueAccessToken(userId, username)),
+      refreshToken,
+      refreshTokenExpiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  private hashToken(token: string) {
+    return createHash('sha256').update(token).digest('hex');
   }
 
   private async issueAccessToken(userId: string, username: string) {
