@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'services/chat_api.dart';
+import 'chat_thread_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -281,8 +282,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: const Text('Conversation · message encryption setup pending'),
                       trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('The encrypted chat composer is part of the next milestone.'))));
+                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => ChatThreadPage(api: widget.api, conversation: list[i]),
+                      )));
                   }));
               })),
           ])))),
