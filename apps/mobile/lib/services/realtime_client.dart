@@ -13,7 +13,7 @@ class RealtimeClient {
 
   void connect(String conversationId) {
     final apiUri = Uri.parse(baseUrl);
-    final origin = apiUri.replace(path: '', query: null, fragment: '').toString();
+    final origin = apiUri.origin;
     final socket = IO.io('$origin/realtime', IO.OptionBuilder()
       .setTransports(['websocket'])
       .setAuth({'token': token})
