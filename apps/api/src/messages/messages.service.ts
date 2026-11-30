@@ -94,17 +94,23 @@ export class MessagesService {
 
     const now = new Date();
     const receipt = await this.prisma.$transaction(async (tx) => {
+      const previous = await tx.messageReceipt.findUnique({
+        where: { messageId_userId: { messageId, userId } },
+        select: { deliveredAt: true, readAt: true },
+      });
+      const deliveredAt = previous?.deliveredAt ?? now;
+      const readAt = status === 'read' ? (previous?.readAt ?? now) : previous?.readAt;
       const saved = await tx.messageReceipt.upsert({
         where: { messageId_userId: { messageId, userId } },
         create: {
           messageId,
           userId,
-          deliveredAt: now,
-          ...(status === 'read' ? { readAt: now } : {}),
+          deliveredAt,
+          ...(readAt ? { readAt } : {}),
         },
         update: {
-          deliveredAt: now,
-          ...(status === 'read' ? { readAt: now } : {}),
+          deliveredAt,
+          ...(readAt ? { readAt } : {}),
         },
         select: { messageId: true, userId: true, deliveredAt: true, readAt: true },
       });
