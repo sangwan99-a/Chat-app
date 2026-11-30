@@ -7,7 +7,7 @@ describe('DevicesService', () => {
   beforeEach(() => {
     prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'user-1' }) },
-      device: { findMany: jest.fn().mockResolvedValue([{
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{
         id: 'device-1',
         identityKey: 'identity-public',
         signedPreKey: 'signed-prekey-public',
@@ -17,6 +17,30 @@ describe('DevicesService', () => {
       $transaction: jest.fn(),
     };
     service = new DevicesService(prisma);
+  });
+
+  it('registers a push token only on an active device owned by the user', async () => {
+    const result = await service.registerPushToken('user-1', 'device-1', { token: 'fcm-token', platform: 'ANDROID' as any });
+    expect(result).toEqual({ registered: true });
+    expect(prisma.device.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'device-1', userId: 'user-1', revokedAt: null },
+      data: expect.objectContaining({ pushToken: 'fcm-token', pushPlatform: 'ANDROID', pushTokenUpdatedAt: expect.any(Date) }),
+    }));
+  });
+
+  it('rejects push token registration for a device not owned by the user', async () => {
+    prisma.device.updateMany.mockResolvedValue({ count: 0 });
+    await expect(service.registerPushToken('user-1', 'other-device', { token: 'fcm-token', platform: 'IOS' as any }))
+      .rejects.toThrow('Active device not found');
+  });
+
+  it('clears push token details when a device signs out of push delivery', async () => {
+    const result = await service.clearPushToken('user-1', 'device-1');
+    expect(result).toEqual({ cleared: true });
+    expect(prisma.device.updateMany).toHaveBeenCalledWith({
+      where: { id: 'device-1', userId: 'user-1', revokedAt: null },
+      data: { pushToken: null, pushPlatform: null, pushTokenUpdatedAt: null },
+    });
   });
 
   it('claims one one-time prekey and returns only its public material', async () => {
