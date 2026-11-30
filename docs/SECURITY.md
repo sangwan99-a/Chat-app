@@ -13,7 +13,7 @@
 - The client is the cryptographic endpoint. Private identity keys, session state and plaintext must remain on user devices.
 - The API may store public identity keys, signed prekeys, one-time prekeys and opaque ciphertext envelopes only.
 - Clients must authenticate signed prekeys and verify peer identity changes. Server-side storage does not make a key trustworthy by itself.
-- Encrypt attachments before upload. Push notifications must be content-free.
+- Encrypt attachments before upload. Push notifications must be content-free. Store provider tokens per device, clear them on sign-out/revocation, and never put message text, sender plaintext, or attachment names in notification payloads.
 - Do not claim E2EE is active until client protocol integration, multi-device behavior, key verification, recovery/revocation, and independent security review are complete.
 
 ## Deployment requirements
