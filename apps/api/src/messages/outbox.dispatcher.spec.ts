@@ -13,7 +13,7 @@ describe('OutboxDispatcher', () => {
         update: jest.fn(),
       },
     };
-    realtime = { publishMessage: jest.fn(), publishReceipt: jest.fn() };
+    realtime = { publishMessage: jest.fn().mockReturnValue(true), publishReceipt: jest.fn().mockReturnValue(true) };
     dispatcher = new OutboxDispatcher(prisma, realtime);
   });
 
