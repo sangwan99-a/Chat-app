@@ -30,6 +30,16 @@ Access tokens expire after 15 minutes. The Flutter client stores both access and
 
 The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays envelope metadata only; it intentionally does not decode or display payloads as plaintext. The API cannot cryptographically verify that a submitted base64 payload is ciphertext. Message composition remains disabled until verified client-side encryption keys and a reviewed protocol implementation are available.
 
+## Native platform generation
+
+The repository currently contains the shared Flutter `lib/`, `test/` and package manifest, but does not yet check in generated native platform folders. From this directory, generate the six platform runners before attempting device builds:
+
+```bash
+flutter create --platforms=android,ios,web,windows,macos,linux .
+```
+
+Review the generated changes before committing them. This creates the Android Gradle/manifest and iOS Runner files needed for platform-specific configuration; do not replace the app's existing Dart source.
+
 ## Firebase client notifications (Android/iOS scaffold)
 
 The Flutter app initializes Firebase Messaging only on Android and iOS when native Firebase configuration is present. Foreground and background data messages display a generic local alert ("New message" / "Open Chat to view your message"); message text, ciphertext, attachments and keys are never included in notification UI. If Firebase is not configured, startup continues normally with push disabled.
@@ -40,6 +50,6 @@ Before enabling push on devices:
 2. Register the iOS bundle identifier; add `GoogleService-Info.plist` to the Runner target in Xcode.
 3. Enable Firebase Cloud Messaging and configure APNs credentials for iOS.
 4. Run `flutter pub get`, then build and test on real Android and iOS devices.
-5. Device token upload is intentionally not automatic yet: it must be bound to an authenticated, cryptographically registered Chat device ID. The API's push-token endpoint requires that device record. Do not create placeholder identity keys to bypass this security boundary.
+5. After a device has been registered with real client-generated identity keys, bind its token by calling `PushNotificationService.instance.bindRegisteredDevice(api: chatApi, deviceId: registeredDeviceId)`. The service uploads the current token and re-uploads it after FCM token refresh. Call `unbindRegisteredDevice()` before signing out or revoking that device. The API's push-token endpoint requires an active device record. Do not create placeholder identity keys to bypass this security boundary.
 
 Web requires generated FirebaseOptions plus an FCM service worker; desktop push integrations are not enabled by this milestone.
