@@ -14,7 +14,7 @@ describe('MessagesService', () => {
   };
 
   let prisma: any;
-  let realtime: { publishMessage: jest.Mock };
+  let realtime: { publishMessage: jest.Mock; publishReceipt: jest.Mock };
   let service: MessagesService;
 
   beforeEach(() => {
