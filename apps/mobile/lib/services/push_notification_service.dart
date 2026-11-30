@@ -3,6 +3,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import 'chat_api.dart';
+
 @pragma('vm:entry-point')
 Future<void> chatFirebaseBackgroundHandler(RemoteMessage message) async {
   if (kIsWeb || !(defaultTargetPlatform == TargetPlatform.android ||
@@ -61,6 +63,9 @@ class PushNotificationService {
 
   bool _initialized = false;
   String? _latestToken;
+  ChatApi? _boundApi;
+  String? _boundDeviceId;
+  String? _boundPlatform;
   String? get latestToken => _latestToken;
 
   Future<bool> initialize() async {
@@ -78,8 +83,9 @@ class PushNotificationService {
       final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission(alert: true, badge: true, sound: true);
       _latestToken = await messaging.getToken();
-      messaging.onTokenRefresh.listen((token) {
+      messaging.onTokenRefresh.listen((token) async {
         _latestToken = token;
+        await _uploadBoundToken();
       });
       FirebaseMessaging.onMessage.listen((_) {
         // Push data intentionally contains no message body or ciphertext.
@@ -92,5 +98,43 @@ class PushNotificationService {
       // usable without push until the project configuration is added.
       return false;
     }
+  }
+
+  /// Binds FCM to an already registered Chat device. Call only after the
+  /// authenticated device has completed cryptographic identity registration.
+  Future<void> bindRegisteredDevice({required ChatApi api, required String deviceId}) async {
+    final id = deviceId.trim();
+    if (id.isEmpty) throw ArgumentError.value(deviceId, 'deviceId', 'Must not be empty');
+    if (!_initialized || _latestToken == null || _latestToken!.isEmpty) {
+      throw StateError('Push notifications are not initialized or no FCM token is available.');
+    }
+    _boundApi = api;
+    _boundDeviceId = id;
+    _boundPlatform = defaultTargetPlatform == TargetPlatform.iOS ? 'IOS' : 'ANDROID';
+    await _uploadBoundToken();
+  }
+
+  Future<void> _uploadBoundToken() async {
+    final api = _boundApi;
+    final deviceId = _boundDeviceId;
+    final token = _latestToken;
+    final platform = _boundPlatform;
+    if (api == null || deviceId == null || token == null || token.isEmpty || platform == null) return;
+    try {
+      await api.registerPushToken(deviceId: deviceId, token: token, platform: platform);
+    } catch (_) {
+      // Keep the latest token in memory; a later token refresh or explicit
+      // bind call can retry without affecting message delivery or sign-in.
+    }
+  }
+
+  /// Clears the server association before dropping the local binding.
+  Future<void> unbindRegisteredDevice() async {
+    final api = _boundApi;
+    final deviceId = _boundDeviceId;
+    if (api != null && deviceId != null) await api.clearPushToken(deviceId);
+    _boundApi = null;
+    _boundDeviceId = null;
+    _boundPlatform = null;
   }
 }
