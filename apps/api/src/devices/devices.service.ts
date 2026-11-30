@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PushPlatform } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { RegisterDeviceDto, RegisterPushTokenDto } from './device.dto';
 
@@ -56,7 +56,7 @@ export class DevicesService {
   async revoke(userId: string, deviceId: string) {
     const result = await this.prisma.device.updateMany({
       where: { id: deviceId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+      data: { revokedAt: new Date(), pushToken: null, pushPlatform: null, pushTokenUpdatedAt: null },
     });
     if (result.count !== 1) throw new NotFoundException('Active device not found');
     return { revoked: true };
@@ -66,7 +66,7 @@ export class DevicesService {
     try {
       const result = await this.prisma.device.updateMany({
         where: { id: deviceId, userId, revokedAt: null },
-        data: { pushToken: dto.token, pushPlatform: dto.platform, pushTokenUpdatedAt: new Date() },
+        data: { pushToken: dto.token, pushPlatform: dto.platform as PushPlatform, pushTokenUpdatedAt: new Date() },
       });
       if (result.count !== 1) throw new NotFoundException('Active device not found');
       return { registered: true };
