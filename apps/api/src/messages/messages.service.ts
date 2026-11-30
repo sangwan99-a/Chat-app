@@ -37,19 +37,22 @@ export class MessagesService {
     if (!device) throw new ForbiddenException('An active device belonging to your account is required');
 
     try {
-      const message = await this.prisma.message.create({
-        data: {
-          conversationId,
-          senderId: userId,
-          senderDeviceId: device.id,
-          clientMessageId: dto.clientMessageId,
-          kind: dto.kind as MessageKind,
-          ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-          protocolVersion: dto.protocolVersion,
-        },
-        select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },
+      const message = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.message.create({
+          data: {
+            conversationId,
+            senderId: userId,
+            senderDeviceId: device.id,
+            clientMessageId: dto.clientMessageId,
+            kind: dto.kind as MessageKind,
+            ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+            protocolVersion: dto.protocolVersion,
+          },
+          select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },
+        });
+        await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+        return created;
       });
-      await this.prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
       this.realtime.publishMessage(conversationId, { ...message, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext });
       return { message, duplicate: false };
     } catch (error) {
