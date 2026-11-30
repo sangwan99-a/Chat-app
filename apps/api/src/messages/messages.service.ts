@@ -60,7 +60,6 @@ export class MessagesService {
         });
         return created;
       });
-      this.realtime.publishMessage(conversationId, { ...message, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext });
       return { message, duplicate: false };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
