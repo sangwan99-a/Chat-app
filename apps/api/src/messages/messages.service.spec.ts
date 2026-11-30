@@ -14,7 +14,6 @@ describe('MessagesService', () => {
   };
 
   let prisma: any;
-  let realtime: { publishMessage: jest.Mock; publishReceipt: jest.Mock };
   let service: MessagesService;
 
   beforeEach(() => {
@@ -26,9 +25,8 @@ describe('MessagesService', () => {
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       $transaction: jest.fn(),
     };
-    realtime = { publishMessage: jest.fn(), publishReceipt: jest.fn() };
     prisma.$transaction.mockImplementation((callback: (transaction: any) => unknown) => callback(prisma));
-    service = new MessagesService(prisma, realtime as any);
+    service = new MessagesService(prisma);
   });
 
   it('rejects message submissions from users outside the conversation', async () => {
@@ -86,7 +84,6 @@ describe('MessagesService', () => {
         payload: expect.objectContaining({ id: 'message-1', ciphertext: dto.ciphertext }),
       }),
     }));
-    expect(realtime.publishMessage).not.toHaveBeenCalled();
   });
 
   it('returns an existing message for an idempotent retry without republishing', async () => {
@@ -135,7 +132,6 @@ describe('MessagesService', () => {
       expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ eventType: 'message:receipt', aggregateId: conversationId, payload: receipt }),
       }));
-      expect(realtime.publishReceipt).not.toHaveBeenCalled();
     });
 
     it('rejects receipts for missing messages and messages sent by the current user', async () => {
