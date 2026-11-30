@@ -19,6 +19,15 @@ describe('DevicesService', () => {
     service = new DevicesService(prisma);
   });
 
+  it('revokes a device and removes its push token', async () => {
+    const result = await service.revoke('user-1', 'device-1');
+    expect(result).toEqual({ revoked: true });
+    expect(prisma.device.updateMany).toHaveBeenCalledWith({
+      where: { id: 'device-1', userId: 'user-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date), pushToken: null, pushPlatform: null, pushTokenUpdatedAt: null },
+    });
+  });
+
   it('registers a push token only on an active device owned by the user', async () => {
     const result = await service.registerPushToken('user-1', 'device-1', { token: 'fcm-token', platform: 'ANDROID' as any });
     expect(result).toEqual({ registered: true });
