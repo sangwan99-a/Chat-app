@@ -8,7 +8,7 @@ Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS 
 
 - **Flutter clients** own presentation, local encrypted storage, device identity and client-side encryption.
 - **NestJS API** provides authentication, user/profile, conversation, message metadata, upload authorization and administration endpoints.
-- **Socket.IO gateway** delivers realtime events. PostgreSQL remains the source of truth; sockets are a delivery channel, not durable storage.
+- **Socket.IO gateway** delivers realtime events. PostgreSQL remains the source of truth; a transactional outbox records events in the same transaction as message/receipt changes and retries gateway publication. Sockets remain a delivery channel, not a durable per-device delivery guarantee.
 - **PostgreSQL** stores accounts, devices, conversations, membership, message envelopes and delivery metadata.
 - **Redis** supports presence, rate limits, ephemeral state and Socket.IO scaling.
 - **S3-compatible storage** stores encrypted media blobs. Clients encrypt media before upload.
