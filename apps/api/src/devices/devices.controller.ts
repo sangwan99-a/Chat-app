@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Param, Post, UseGuards, Body } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, AuthenticatedUser } from '../auth/jwt-auth.guard';
-import { RegisterDeviceDto } from './device.dto';
+import { RegisterDeviceDto, RegisterPushTokenDto } from './device.dto';
 import { DevicesService } from './devices.service';
 
 @Controller()
@@ -22,6 +22,16 @@ export class DevicesController {
   @Delete('devices/:deviceId')
   revoke(@CurrentUser() user: AuthenticatedUser, @Param('deviceId') deviceId: string) {
     return this.devices.revoke(user.id, deviceId);
+  }
+
+  @Post('devices/:deviceId/push-token')
+  registerPushToken(@CurrentUser() user: AuthenticatedUser, @Param('deviceId') deviceId: string, @Body() dto: RegisterPushTokenDto) {
+    return this.devices.registerPushToken(user.id, deviceId, dto);
+  }
+
+  @Delete('devices/:deviceId/push-token')
+  clearPushToken(@CurrentUser() user: AuthenticatedUser, @Param('deviceId') deviceId: string) {
+    return this.devices.clearPushToken(user.id, deviceId);
   }
 
   @Get('keys/:username')
