@@ -1,4 +1,4 @@
-import { IsBase64, IsIn, IsInt, IsString, IsUUID, Length, Max, Min, MaxLength, Matches } from 'class-validator';
+import { IsBase64, IsIn, IsInt, IsString, IsUUID, Length, Max, Min, Matches } from 'class-validator';
 
 export class SendMessageDto {
   @IsUUID()
@@ -14,7 +14,7 @@ export class SendMessageDto {
 
   @IsString()
   @IsBase64()
-  @MaxLength(1_400_000)
+  @Length(4, 350_000)
   ciphertext!: string;
 
   @IsInt()
