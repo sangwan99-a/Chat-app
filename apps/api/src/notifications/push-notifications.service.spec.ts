@@ -93,6 +93,22 @@ describe('PushNotificationsService', () => {
     });
   });
 
+  it('does not clear tokens for unrelated 404 provider errors', async () => {
+    fetchMock
+      .mockResolvedValueOnce(oauthResponse())
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        text: async () => '{"error":{"message":"Project not found"}}',
+      } as Response);
+
+    await expect(service.sendMessageAlert('conversation-1', {
+      messageId: 'message-1',
+      recipientUserIds: ['user-2'],
+    })).rejects.toThrow('FCM send failed (404)');
+    expect(prisma.device.updateMany).not.toHaveBeenCalled();
+  });
+
   it('throws on transient provider failures so the outbox can retry', async () => {
     fetchMock
       .mockResolvedValueOnce(oauthResponse())
