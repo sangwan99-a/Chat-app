@@ -120,6 +120,9 @@ export class MessagesService {
         createdAt: true,
         editedAt: true,
         deletedAt: true,
+        receipts: {
+          select: { userId: true, deliveredAt: true, readAt: true },
+        },
       },
     });
     return {
