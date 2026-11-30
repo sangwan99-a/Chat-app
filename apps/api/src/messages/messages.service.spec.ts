@@ -27,6 +27,7 @@ describe('MessagesService', () => {
       $transaction: jest.fn(),
     };
     realtime = { publishMessage: jest.fn(), publishReceipt: jest.fn() };
+    prisma.$transaction.mockImplementation((callback: (transaction: any) => unknown) => callback(prisma));
     service = new MessagesService(prisma, realtime as any);
   });
 
