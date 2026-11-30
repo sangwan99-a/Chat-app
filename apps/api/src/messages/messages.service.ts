@@ -68,6 +68,34 @@ export class MessagesService {
     }
   }
 
+  async recordReceipt(userId: string, conversationId: string, messageId: string, status: 'delivered' | 'read') {
+    await this.assertMember(userId, conversationId);
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, senderId: true },
+    });
+    if (!message) throw new NotFoundException('Message not found');
+    if (message.senderId === userId) throw new BadRequestException('You cannot receipt your own message');
+
+    const now = new Date();
+    const receipt = await this.prisma.messageReceipt.upsert({
+      where: { messageId_userId: { messageId, userId } },
+      create: {
+        messageId,
+        userId,
+        deliveredAt: now,
+        ...(status === 'read' ? { readAt: now } : {}),
+      },
+      update: {
+        deliveredAt: now,
+        ...(status === 'read' ? { readAt: now } : {}),
+      },
+      select: { messageId: true, userId: true, deliveredAt: true, readAt: true },
+    });
+    this.realtime.publishReceipt(conversationId, receipt);
+    return { receipt };
+  }
+
   async list(userId: string, conversationId: string, before?: string) {
     await this.assertMember(userId, conversationId);
     let cursor: { id: string } | undefined;
