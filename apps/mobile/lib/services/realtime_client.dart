@@ -7,8 +7,10 @@ class RealtimeClient {
   final String token;
   IO.Socket? _socket;
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
+  final _receipts = StreamController<Map<String, dynamic>>.broadcast();
   final _connection = StreamController<bool>.broadcast();
   Stream<Map<String, dynamic>> get messages => _messages.stream;
+  Stream<Map<String, dynamic>> get receipts => _receipts.stream;
   Stream<bool> get connectionChanges => _connection.stream;
 
   void connect(String conversationId) {
@@ -30,12 +32,16 @@ class RealtimeClient {
     socket.on('message:new', (data) {
       if (data is Map) _messages.add(Map<String, dynamic>.from(data));
     });
+    socket.on('message:receipt', (data) {
+      if (data is Map) _receipts.add(Map<String, dynamic>.from(data));
+    });
   }
 
   void dispose() {
     _socket?.dispose();
     _socket = null;
     _messages.close();
+    _receipts.close();
     _connection.close();
   }
 }
