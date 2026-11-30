@@ -107,6 +107,23 @@ void main() {
     api.dispose();
   });
 
+  test('read receipts use the authenticated conversation message endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages/message-1/receipt');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'status': 'read'});
+      return jsonResponse(200, {'receipt': {'messageId': 'message-1', 'readAt': '2026-11-30T10:00:00Z'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.recordReceipt(conversationId: 'conversation-1',
+      messageId: 'message-1', status: 'read');
+    api.dispose();
+  });
+
   test('expired access token is refreshed and the request is retried once', () async {
     final store = MemoryTokenStore()
       ..token = 'expired-access'
