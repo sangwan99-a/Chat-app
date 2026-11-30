@@ -111,10 +111,10 @@ class PushNotificationService {
     _boundApi = api;
     _boundDeviceId = id;
     _boundPlatform = defaultTargetPlatform == TargetPlatform.iOS ? 'IOS' : 'ANDROID';
-    await _uploadBoundToken();
+    await _uploadBoundToken(propagateError: true);
   }
 
-  Future<void> _uploadBoundToken() async {
+  Future<void> _uploadBoundToken({bool propagateError = false}) async {
     final api = _boundApi;
     final deviceId = _boundDeviceId;
     final token = _latestToken;
@@ -123,8 +123,8 @@ class PushNotificationService {
     try {
       await api.registerPushToken(deviceId: deviceId, token: token, platform: platform);
     } catch (_) {
-      // Keep the latest token in memory; a later token refresh or explicit
-      // bind call can retry without affecting message delivery or sign-in.
+      // Background refresh is best-effort; an explicit bind surfaces errors.
+      if (propagateError) rethrow;
     }
   }
 
