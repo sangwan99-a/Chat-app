@@ -103,6 +103,11 @@ class ChatApi {
     await _request('DELETE', '/devices/$deviceId/push-token');
   }
 
+  Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
+    await _request('POST', '/conversations/$conversationId/messages/$messageId/receipt',
+      body: {'status': status});
+  }
+
   Future<void> createDirectConversation(String username) async {
     await _request('POST', '/conversations',
       body: {'type': 'DIRECT', 'participantUsernames': [username]});
@@ -181,6 +186,10 @@ class ChatApi {
     try {
       if (method == 'POST') {
         return await _client.post(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 20));
+      }
+      if (method == 'DELETE') {
+        return await _client.delete(uri, headers: headers)
           .timeout(const Duration(seconds: 20));
       }
       return await _client.get(uri, headers: headers)
