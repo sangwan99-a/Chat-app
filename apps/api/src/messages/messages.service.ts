@@ -51,6 +51,13 @@ export class MessagesService {
           select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },
         });
         await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'message:new',
+            aggregateId: conversationId,
+            payload: { ...created, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext },
+          },
+        });
         return created;
       });
       this.realtime.publishMessage(conversationId, { ...message, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext });
@@ -78,21 +85,26 @@ export class MessagesService {
     if (message.senderId === userId) throw new BadRequestException('You cannot receipt your own message');
 
     const now = new Date();
-    const receipt = await this.prisma.messageReceipt.upsert({
-      where: { messageId_userId: { messageId, userId } },
-      create: {
-        messageId,
-        userId,
-        deliveredAt: now,
-        ...(status === 'read' ? { readAt: now } : {}),
-      },
-      update: {
-        deliveredAt: now,
-        ...(status === 'read' ? { readAt: now } : {}),
-      },
-      select: { messageId: true, userId: true, deliveredAt: true, readAt: true },
+    const receipt = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.messageReceipt.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: {
+          messageId,
+          userId,
+          deliveredAt: now,
+          ...(status === 'read' ? { readAt: now } : {}),
+        },
+        update: {
+          deliveredAt: now,
+          ...(status === 'read' ? { readAt: now } : {}),
+        },
+        select: { messageId: true, userId: true, deliveredAt: true, readAt: true },
+      });
+      await tx.outboxEvent.create({
+        data: { eventType: 'message:receipt', aggregateId: conversationId, payload: saved },
+      });
+      return saved;
     });
-    this.realtime.publishReceipt(conversationId, receipt);
     return { receipt };
   }
 
