@@ -58,6 +58,7 @@ describe('MessagesService', () => {
       message: { create: jest.fn().mockResolvedValue(saved) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
+      membership: { findMany: jest.fn().mockResolvedValue([]) },
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
