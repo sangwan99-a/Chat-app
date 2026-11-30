@@ -20,7 +20,7 @@ describe('MessagesService', () => {
     prisma = {
       membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) },
       message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
-      messageReceipt: { upsert: jest.fn() },
+      messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       $transaction: jest.fn(),
@@ -132,6 +132,25 @@ describe('MessagesService', () => {
       }));
       expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ eventType: 'message:receipt', aggregateId: conversationId, payload: receipt }),
+      }));
+    });
+
+    it('preserves the original delivery and read timestamps on repeated receipts', async () => {
+      const firstDelivered = new Date('2026-11-30T09:00:00.000Z');
+      const firstRead = new Date('2026-11-30T09:05:00.000Z');
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'other-user' });
+      prisma.messageReceipt.findUnique.mockResolvedValue({ deliveredAt: firstDelivered, readAt: firstRead });
+      prisma.messageReceipt.upsert.mockImplementation(async (args: any) => ({
+        messageId: 'message-1',
+        userId,
+        deliveredAt: args.update.deliveredAt,
+        readAt: args.update.readAt,
+      }));
+
+      await service.recordReceipt(userId, conversationId, 'message-1', 'delivered');
+
+      expect(prisma.messageReceipt.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        update: { deliveredAt: firstDelivered, readAt: firstRead },
       }));
     });
 
