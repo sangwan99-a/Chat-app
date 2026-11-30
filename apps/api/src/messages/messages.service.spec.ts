@@ -22,6 +22,7 @@ describe('MessagesService', () => {
       membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) },
       message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
       messageReceipt: { upsert: jest.fn() },
+      outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       $transaction: jest.fn(),
     };
@@ -57,6 +58,7 @@ describe('MessagesService', () => {
     const tx = {
       message: { create: jest.fn().mockResolvedValue(saved) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
+      outboxEvent: { create: jest.fn().mockResolvedValue({}) },
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
