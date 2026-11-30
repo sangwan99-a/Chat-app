@@ -1,6 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
+import { PushNotificationsService } from '../notifications/push-notifications.service';
 
 @Injectable()
 export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
@@ -8,7 +9,11 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService, private readonly realtime: RealtimeGateway) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly realtime: RealtimeGateway,
+    private readonly push: PushNotificationsService,
+  ) {}
 
   onModuleInit() {
     this.timer = setInterval(() => { void this.dispatchPending(); }, 1_000);
@@ -42,6 +47,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
             if (!this.realtime.publishMessage(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
           } else if (event.eventType === 'message:receipt') {
             if (!this.realtime.publishReceipt(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+          } else if (event.eventType === 'push:message') {
+            await this.push.sendMessageAlert(event.aggregateId, payload);
           } else {
             this.logger.warn(`Unknown outbox event type: ${event.eventType}`);
           }
