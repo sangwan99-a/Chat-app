@@ -20,7 +20,8 @@ describe('MessagesService', () => {
   beforeEach(() => {
     prisma = {
       membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) },
-      message: { findUnique: jest.fn().mockResolvedValue(null) },
+      message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
+      messageReceipt: { upsert: jest.fn() },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       $transaction: jest.fn(),
     };
@@ -97,5 +98,46 @@ describe('MessagesService', () => {
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(realtime.publishMessage).not.toHaveBeenCalled();
+  });
+
+  describe('recordReceipt', () => {
+    it('requires active conversation membership', async () => {
+      prisma.membership.findFirst.mockResolvedValue(null);
+      await expect(service.recordReceipt(userId, conversationId, 'message-1', 'read'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
+    });
+
+    it('records a read receipt and never exposes message content', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'other-user' });
+      const receipt = {
+        messageId: 'message-1',
+        userId,
+        deliveredAt: new Date('2026-11-30T10:00:00.000Z'),
+        readAt: new Date('2026-11-30T10:00:00.000Z'),
+      };
+      prisma.messageReceipt.upsert.mockResolvedValue(receipt);
+
+      const result = await service.recordReceipt(userId, conversationId, 'message-1', 'read');
+
+      expect(result).toEqual({ receipt });
+      expect(prisma.messageReceipt.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: { messageId_userId: { messageId: 'message-1', userId } },
+        create: expect.objectContaining({ messageId: 'message-1', userId, readAt: expect.any(Date) }),
+        update: expect.objectContaining({ deliveredAt: expect.any(Date), readAt: expect.any(Date) }),
+      }));
+      expect(realtime.publishReceipt).toHaveBeenCalledWith(conversationId, receipt);
+    });
+
+    it('rejects receipts for missing messages and messages sent by the current user', async () => {
+      prisma.message.findFirst.mockResolvedValue(null);
+      await expect(service.recordReceipt(userId, conversationId, 'missing', 'delivered'))
+        .rejects.toThrow('Message not found');
+
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: userId });
+      await expect(service.recordReceipt(userId, conversationId, 'message-1', 'read'))
+        .rejects.toThrow('You cannot receipt your own message');
+      expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
+    });
   });
 });
