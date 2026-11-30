@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { MessageReceiptDto } from './message-receipt.dto';
 import { SendMessageDto } from './message.dto';
 import { MessagesService } from './messages.service';
 
@@ -16,6 +17,16 @@ export class MessagesController {
     @Body() dto: SendMessageDto,
   ) {
     return this.messages.send(user.id, conversationId, dto);
+  }
+
+  @Post(':messageId/receipt')
+  receipt(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string,
+    @Body() dto: MessageReceiptDto,
+  ) {
+    return this.messages.recordReceipt(user.id, conversationId, messageId, dto.status);
   }
 
   @Get()
