@@ -18,9 +18,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
   StreamSubscription<bool>? _connectionSubscription;
   final List<Map<String, dynamic>> _messages = [];
+  final Set<String> _receiptRequests = {};
   bool _connected = false;
   bool _loadingMore = false;
   String? _error;
+  String? _currentUserId;
   String get _conversationId => widget.conversation['id'] as String;
 
   @override
@@ -32,16 +34,37 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   Future<List<Map<String, dynamic>>> _loadHistory() async {
     try {
+      final profile = await widget.api.me();
+      _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
       final result = await widget.api.messages(_conversationId);
       if (mounted) setState(() {
         _messages..clear()..addAll(result.reversed);
         _error = null;
       });
+      await _markIncomingRead(result);
       return result;
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
       rethrow;
     }
+  }
+
+  Future<void> _markIncomingRead(Iterable<Map<String, dynamic>> messages) async {
+    final userId = _currentUserId;
+    if (userId == null) return;
+    final pending = messages.where((message) {
+      final id = message['id'];
+      return message['senderId'] != userId && id is String &&
+          _receiptRequests.add(id);
+    }).toList();
+    await Future.wait(pending.map((message) async {
+      try {
+        await widget.api.recordReceipt(conversationId: _conversationId,
+          messageId: message['id'] as String, status: 'read');
+      } catch (_) {
+        _receiptRequests.remove(message['id']);
+      }
+    }));
   }
 
   Future<void> _startRealtime() async {
@@ -67,6 +90,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           if (!known.contains(message['id'])) _messages.add(message);
         }
       });
+      await _markIncomingRead(result);
     } catch (_) {}
   }
 
@@ -74,6 +98,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (message['conversationId'] != _conversationId) return;
     if (_messages.any((item) => item['id'] == message['id'])) return;
     if (mounted) setState(() => _messages.add(message));
+    unawaited(_markIncomingRead([message]));
   }
 
   Future<void> _loadOlder() async {
@@ -87,6 +112,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         final known = _messages.map((m) => m['id']).toSet();
         _messages.insertAll(0, older.reversed.where((m) => !known.contains(m['id'])));
       });
+      await _markIncomingRead(older);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not load older messages: $error')));
@@ -111,6 +137,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       case 'FILE': return 'File attachment';
       default: return 'Message envelope';
     }
+  }
+
+  String? _receiptLabel(Map<String, dynamic> message) {
+    final receipts = message['receipts'];
+    if (receipts is! List || receipts.isEmpty) return 'Sent';
+    final read = receipts.any((item) => item is Map && item['readAt'] != null);
+    if (read) return 'Seen';
+    final delivered = receipts.any((item) => item is Map && item['deliveredAt'] != null);
+    return delivered ? 'Delivered' : 'Sent';
   }
 
   @override
@@ -166,26 +201,33 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                   child: TextButton(onPressed: _loadingMore ? null : _loadOlder,
                     child: Text(_loadingMore ? 'Loading…' : 'Load older messages'))));
                 final message = _messages[index - 1];
+                final ownMessage = message['senderId'] == _currentUserId;
                 final created = DateTime.tryParse(message['createdAt']?.toString() ?? '');
                 final local = created?.toLocal();
                 final time = local == null ? '' :
                   '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-                return Align(alignment: Alignment.centerLeft, child: Container(
-                  constraints: const BoxConstraints(maxWidth: 320),
-                  margin: const EdgeInsets.only(bottom: 10),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: theme.colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(16)),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.lock_outline_rounded, size: 18),
-                    const SizedBox(width: 10),
-                    Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(_kindLabel(message['kind']),
-                        style: const TextStyle(fontWeight: FontWeight.w600)),
-                      Text('Content unavailable · $time', style: theme.textTheme.labelSmall),
-                    ])),
-                  ]),
-                ));
+                return Align(alignment: ownMessage ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: ownMessage ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(16)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.lock_outline_rounded, size: 18),
+                      const SizedBox(width: 10),
+                      Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(_kindLabel(message['kind']),
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                        Text('Content unavailable · $time',
+                          style: theme.textTheme.labelSmall),
+                        if (ownMessage) Text(_receiptLabel(message) ?? 'Sent',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.primary)),
+                      ])),
+                    ]),
+                  ));
               },
             );
           },
