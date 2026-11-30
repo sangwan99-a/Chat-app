@@ -18,7 +18,10 @@ type AccessPayload = { sub?: string; username?: string; typ?: string };
 @WebSocketGateway({
   namespace: '/realtime',
   cors: {
-    origin: process.env.CORS_ORIGINS?.split(',') ?? ['http://localhost:5173'],
+    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:3000')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
     credentials: true,
   },
 })
