@@ -70,7 +70,7 @@ export enum PushPlatformDto {
 export class RegisterPushTokenDto {
   @IsString()
   @IsNotEmpty()
-  @Matches(/\\S/, { message: 'Push token must contain a non-whitespace character' })
+  @Matches(/\S/, { message: 'Push token must contain a non-whitespace character' })
   @MaxLength(4096)
   token!: string;
 
