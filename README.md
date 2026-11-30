@@ -1,11 +1,11 @@
 # Chat
 
-A premium, cross-platform messaging application for Android, iOS, and Web.
+A premium, cross-platform messaging application targeting Android, iOS, Web, Windows, macOS and Linux.
 
 ## Product decisions
 
 - **App name:** Chat
-- **Clients:** Flutter (Android, iOS, Web)
+- **Clients:** Flutter (Android, iOS, Web, Windows, macOS, Linux)
 - **Backend:** NestJS + TypeScript
 - **Realtime:** Socket.IO
 - **Database:** PostgreSQL + Prisma
@@ -27,7 +27,7 @@ docs/           Architecture, security and API decisions
 
 ## Development status
 
-This repository is being initialized in phases. The first milestone establishes the monorepo, local infrastructure, API health endpoint, Flutter shell, database schema and security design. End-to-end encryption must use an audited protocol implementation; do not invent cryptographic primitives or claim E2EE until key verification and encrypted message flows are implemented and tested.
+Implemented foundations include account authentication with rotating refresh sessions, device public-key/prekey registration, conversations, ciphertext-envelope APIs, Socket.IO events, a transactional outbox, message receipts, and push-token registration/revocation. The Flutter client supports sign-in, conversation history, reconnect synchronization and read receipts. Push tokens are stored but no FCM sender is configured yet. The secure composer remains disabled: end-to-end encryption must use an audited protocol implementation, with key verification and encrypted message flows tested before enabling message composition. Desktop targets remain part of the product scope and require platform-specific build/release validation.
 
 ## Getting started
 
