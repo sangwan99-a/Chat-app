@@ -78,12 +78,16 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     return { ok: true, conversationId };
   }
 
-  publishMessage(conversationId: string, message: Record<string, unknown>) {
-    this.server?.to(this.room(conversationId)).emit('message:new', message);
+  publishMessage(conversationId: string, message: Record<string, unknown>): boolean {
+    if (!this.server) return false;
+    this.server.to(this.room(conversationId)).emit('message:new', message);
+    return true;
   }
 
-  publishReceipt(conversationId: string, receipt: Record<string, unknown>) {
-    this.server?.to(this.room(conversationId)).emit('message:receipt', receipt);
+  publishReceipt(conversationId: string, receipt: Record<string, unknown>): boolean {
+    if (!this.server) return false;
+    this.server.to(this.room(conversationId)).emit('message:receipt', receipt);
+    return true;
   }
 
   private room(conversationId: string) {
