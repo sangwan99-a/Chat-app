@@ -98,7 +98,7 @@ export class PushNotificationsService {
       });
       if (response.ok) continue;
       const errorBody = await response.text();
-      if (response.status === 404 || errorBody.includes('UNREGISTERED')) {
+      if (errorBody.includes('UNREGISTERED')) {
         await this.prisma.device.updateMany({
           where: { id: device.id, pushToken: device.pushToken },
           data: { pushToken: null, pushPlatform: null, pushTokenUpdatedAt: null },
