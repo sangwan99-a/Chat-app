@@ -16,6 +16,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   late Future<List<Map<String, dynamic>>> _history;
   RealtimeClient? _realtime;
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
+  StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
   StreamSubscription<bool>? _connectionSubscription;
   final List<Map<String, dynamic>> _messages = [];
   final Set<String> _receiptRequests = {};
@@ -73,6 +74,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final client = RealtimeClient(baseUrl: widget.api.baseUrl, token: token);
     _realtime = client;
     _messageSubscription = client.messages.listen(_appendMessage);
+    _receiptSubscription = client.receipts.listen(_applyReceipt);
     _connectionSubscription = client.connectionChanges.listen((connected) {
       if (mounted) setState(() => _connected = connected);
       if (connected) _syncAfterReconnect();
@@ -92,6 +94,27 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       });
       await _markIncomingRead(result);
     } catch (_) {}
+  }
+
+  void _applyReceipt(Map<String, dynamic> receipt) {
+    final messageId = receipt['messageId'];
+    final userId = receipt['userId'];
+    if (messageId is! String || userId is! String || !mounted) return;
+    setState(() {
+      final index = _messages.indexWhere((message) => message['id'] == messageId);
+      if (index < 0) return;
+      final message = Map<String, dynamic>.from(_messages[index]);
+      final receipts = (message['receipts'] as List? ?? const [])
+          .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      final receiptIndex = receipts.indexWhere((item) => item['userId'] == userId);
+      if (receiptIndex < 0) {
+        receipts.add(Map<String, dynamic>.from(receipt));
+      } else {
+        receipts[receiptIndex] = {...receipts[receiptIndex], ...receipt};
+      }
+      message['receipts'] = receipts;
+      _messages[index] = message;
+    });
   }
 
   void _appendMessage(Map<String, dynamic> message) {
@@ -124,6 +147,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   @override
   void dispose() {
     _messageSubscription?.cancel();
+    _receiptSubscription?.cancel();
     _connectionSubscription?.cancel();
     _realtime?.dispose();
     super.dispose();
