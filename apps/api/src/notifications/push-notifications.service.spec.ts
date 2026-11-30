@@ -57,7 +57,7 @@ describe('PushNotificationsService', () => {
       recipientUserIds: ['user-3'],
     });
 
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     const firstSend = fetchMock.mock.calls[1];
     expect(firstSend[0]).toBe(
       'https://fcm.googleapis.com/v1/projects/chat-test-project/messages:send',
