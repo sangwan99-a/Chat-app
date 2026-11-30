@@ -56,3 +56,22 @@ export class RegisterDeviceDto {
   @Type(() => OneTimePreKeyDto)
   oneTimePreKeys!: OneTimePreKeyDto[];
 }
+
+
+import { IsEnum, IsNotEmpty } from 'class-validator';
+
+export enum PushPlatformDto {
+  ANDROID = 'ANDROID',
+  IOS = 'IOS',
+  WEB = 'WEB',
+}
+
+export class RegisterPushTokenDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  token!: string;
+
+  @IsEnum(PushPlatformDto)
+  platform!: PushPlatformDto;
+}
