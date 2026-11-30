@@ -2,14 +2,10 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { MessageKind, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { SendMessageDto } from './message.dto';
-import { RealtimeGateway } from '../realtime/realtime.gateway';
 
 @Injectable()
 export class MessagesService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly realtime: RealtimeGateway,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   private async assertMember(userId: string, conversationId: string) {
     const membership = await this.prisma.membership.findFirst({
