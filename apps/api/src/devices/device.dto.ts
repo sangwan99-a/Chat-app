@@ -7,6 +7,7 @@ import {
   IsString,
   Max,
   MaxLength,
+  Matches,
   Min,
   ValidateNested,
   IsEnum,
@@ -69,6 +70,7 @@ export enum PushPlatformDto {
 export class RegisterPushTokenDto {
   @IsString()
   @IsNotEmpty()
+  @Matches(/\\S/, { message: 'Push token must contain a non-whitespace character' })
   @MaxLength(4096)
   token!: string;
 
