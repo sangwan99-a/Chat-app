@@ -79,11 +79,14 @@ describe('MessagesService', () => {
       where: { id: conversationId },
       data: { updatedAt: expect.any(Date) },
     });
-    expect(realtime.publishMessage).toHaveBeenCalledWith(conversationId, expect.objectContaining({
-      id: 'message-1',
-      ciphertext: dto.ciphertext,
-      clientMessageId: dto.clientMessageId,
+    expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        eventType: 'message:new',
+        aggregateId: conversationId,
+        payload: expect.objectContaining({ id: 'message-1', ciphertext: dto.ciphertext }),
+      }),
     }));
+    expect(realtime.publishMessage).not.toHaveBeenCalled();
   });
 
   it('returns an existing message for an idempotent retry without republishing', async () => {
@@ -129,7 +132,10 @@ describe('MessagesService', () => {
         create: expect.objectContaining({ messageId: 'message-1', userId, readAt: expect.any(Date) }),
         update: expect.objectContaining({ deliveredAt: expect.any(Date), readAt: expect.any(Date) }),
       }));
-      expect(realtime.publishReceipt).toHaveBeenCalledWith(conversationId, receipt);
+      expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'message:receipt', aggregateId: conversationId, payload: receipt }),
+      }));
+      expect(realtime.publishReceipt).not.toHaveBeenCalled();
     });
 
     it('rejects receipts for missing messages and messages sent by the current user', async () => {
