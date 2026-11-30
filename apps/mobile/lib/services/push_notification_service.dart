@@ -9,6 +9,7 @@ Future<void> chatFirebaseBackgroundHandler(RemoteMessage message) async {
       defaultTargetPlatform == TargetPlatform.iOS)) return;
   try {
     await Firebase.initializeApp();
+    await _ChatLocalNotifications.initialize();
     await _ChatLocalNotifications.showGenericMessage();
   } catch (_) {
     // Firebase is optional until platform configuration is supplied.
