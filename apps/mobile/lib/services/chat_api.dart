@@ -94,6 +94,15 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
+  Future<void> registerPushToken({required String deviceId, required String token, required String platform}) async {
+    await _request('POST', '/devices/$deviceId/push-token',
+      body: {'token': token, 'platform': platform});
+  }
+
+  Future<void> clearPushToken(String deviceId) async {
+    await _request('DELETE', '/devices/$deviceId/push-token');
+  }
+
   Future<void> createDirectConversation(String username) async {
     await _request('POST', '/conversations',
       body: {'type': 'DIRECT', 'participantUsernames': [username]});
