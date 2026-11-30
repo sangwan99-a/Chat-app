@@ -25,7 +25,7 @@ describe('MessagesService', () => {
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       $transaction: jest.fn(),
     };
-    realtime = { publishMessage: jest.fn() };
+    realtime = { publishMessage: jest.fn(), publishReceipt: jest.fn() };
     service = new MessagesService(prisma, realtime as any);
   });
 
