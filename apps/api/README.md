@@ -24,6 +24,7 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `GET /conversations` — list conversations for the caller.
 - `POST /conversations/:conversationId/messages` — submit a base64-encoded ciphertext envelope only.
 - `GET /conversations/:conversationId/messages` — fetch ciphertext envelopes, 50 per page; use `before` with the last message ID for pagination.
+- `POST /conversations/:conversationId/messages/:messageId/receipt` — record a recipient's `delivered` or `read` receipt.
 
 Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. Opaque refresh tokens expire after 30 days, are stored server-side only as SHA-256 hashes, and rotate on every successful refresh. Clients must store refresh tokens in platform-secure storage.
 
