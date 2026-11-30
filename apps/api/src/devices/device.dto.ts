@@ -9,6 +9,8 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  IsEnum,
+  IsNotEmpty,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -57,8 +59,6 @@ export class RegisterDeviceDto {
   oneTimePreKeys!: OneTimePreKeyDto[];
 }
 
-
-import { IsEnum, IsNotEmpty } from 'class-validator';
 
 export enum PushPlatformDto {
   ANDROID = 'ANDROID',
