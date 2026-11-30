@@ -145,4 +145,4 @@ describe('MessagesService', () => {
       expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     });
   });
-}
+});
