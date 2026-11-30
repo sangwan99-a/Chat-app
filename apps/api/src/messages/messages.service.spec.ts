@@ -100,7 +100,7 @@ describe('MessagesService', () => {
     expect(result).toEqual({ message: existing, duplicate: true });
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(realtime.publishMessage).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
   describe('recordReceipt', () => {
@@ -145,4 +145,4 @@ describe('MessagesService', () => {
       expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     });
   });
-});
+}
