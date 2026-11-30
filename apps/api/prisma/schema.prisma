@@ -128,8 +128,22 @@ model Message {
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender          User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Restrict)
   senderDevice    Device?      @relation("DeviceMessages", fields: [senderDeviceId], references: [id], onDelete: SetNull)
+  receipts        MessageReceipt[]
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
   @@index([senderDeviceId])
+}
+model MessageReceipt {
+  id          String   @id @default(uuid()) @db.Uuid
+  messageId   String   @db.Uuid
+  userId      String   @db.Uuid
+  deliveredAt DateTime?
+  readAt      DateTime?
+  createdAt   DateTime @default(now())
+  message     Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId, readAt])
 }
