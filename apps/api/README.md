@@ -30,7 +30,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens
 
 ## Realtime
 
-Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken }` (or an Authorization bearer header). Join a room by emitting `conversation:join` with `{ conversationId }`; the server checks active membership. Leave with `conversation:leave`. Persisted message sends are broadcast as `message:new` to joined members. Clients should still synchronize from the REST message history after reconnect; sockets are not durable storage.
+Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken }` (or an Authorization bearer header). Join a room by emitting `conversation:join` with `{ conversationId }`; the server checks active membership. Leave with `conversation:leave`. Persisted message sends and receipt updates are written to a PostgreSQL transactional outbox in the same transaction as their data changes. The dispatcher claims pending events, publishes `message:new` or `message:receipt` to joined members, and retries failures with backoff. Clients should still synchronize from REST message history after reconnect; Socket.IO is not a durable per-device delivery guarantee.
 
 ## Security boundaries
 
