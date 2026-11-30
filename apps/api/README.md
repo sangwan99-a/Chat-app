@@ -19,6 +19,8 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `POST /devices` — register a device with public identity key, signed prekey, signature and one-time prekeys.
 - `GET /devices/me` — list the caller's active devices.
 - `DELETE /devices/:deviceId` — revoke one of the caller's devices.
+- `POST /devices/:deviceId/push-token` — register or rotate this device's FCM token and platform (ANDROID, IOS, WEB).
+- `DELETE /devices/:deviceId/push-token` — clear the push token for a device.
 - `GET /keys/:username` — retrieve active public device bundles; one available one-time prekey is claimed per device.
 - `POST /conversations` — create a direct or group conversation by participant usernames.
 - `GET /conversations` — list conversations for the caller.
@@ -30,7 +32,7 @@ Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens
 
 ## Realtime
 
-Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken }` (or an Authorization bearer header). Join a room by emitting `conversation:join` with `{ conversationId }`; the server checks active membership. Leave with `conversation:leave`. Persisted message sends and receipt updates are written to a PostgreSQL transactional outbox in the same transaction as their data changes. The dispatcher claims pending events, publishes `message:new` or `message:receipt` to joined members, and retries failures with backoff. Clients should still synchronize from REST message history after reconnect; Socket.IO is not a durable per-device delivery guarantee.
+Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken }` (or an Authorization bearer header). Join a room by emitting `conversation:join` with `{ conversationId }`; the server checks active membership. Leave with `conversation:leave`. Persisted message sends and receipt updates are written to a PostgreSQL transactional outbox in the same transaction as their data changes. The dispatcher claims pending events, publishes `message:new` or `message:receipt` to joined members, and retries failures with backoff. Clients should still synchronize from REST message history after reconnect; Socket.IO is not a durable per-device delivery guarantee. Device push tokens can now be registered and revoked, but no Firebase credentials or push sender are configured, so this API does not yet send notifications. Notifications must remain generic and content-free.
 
 ## Security boundaries
 
