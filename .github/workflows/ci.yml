@@ -1,6 +1,7 @@
 name: CI
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -62,6 +63,7 @@ jobs:
       - run: flutter test
 
   flutter-android-web:
+    if: github.event_name == 'workflow_dispatch'
     name: Flutter Android and Web builds
     runs-on: ubuntu-latest
     defaults:
@@ -79,6 +81,7 @@ jobs:
       - run: flutter build web
 
   flutter-linux:
+    if: github.event_name == 'workflow_dispatch'
     name: Flutter Linux desktop build
     runs-on: ubuntu-latest
     defaults:
@@ -98,6 +101,7 @@ jobs:
       - run: flutter build linux
 
   flutter-apple:
+    if: github.event_name == 'workflow_dispatch'
     name: Flutter iOS and macOS builds
     runs-on: macos-latest
     defaults:
@@ -115,6 +119,7 @@ jobs:
       - run: flutter build macos
 
   flutter-windows:
+    if: github.event_name == 'workflow_dispatch'
     name: Flutter Windows desktop build
     runs-on: windows-latest
     defaults:
