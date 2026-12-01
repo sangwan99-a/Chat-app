@@ -1,6 +1,6 @@
 # E2EE session-store contract
 
-**Status: interface and invariants only. No production transactional store is implemented.**
+**Status: interface plus native encrypted SQLite prototype. No production transactional store is approved.**
 
 The client now defines `E2eeSessionStore` in `apps/mobile/lib/services/e2ee_protocol.dart`. It is deliberately separate from `E2eePrivateMaterialVault`, which only provides scoped opaque key-value records.
 
