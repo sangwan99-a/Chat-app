@@ -18,8 +18,9 @@
 
 ## Device revocation
 
-- The current device-revoke endpoint removes a device from active key-bundle discovery and blocks later prekey replenishment. It does **not** revoke user-scoped refresh sessions, invalidate already-issued access JWTs, or disconnect existing sockets.
-- Do not describe current device revocation as remote logout or complete compromise recovery. Device-bound authentication, cross-instance socket invalidation and peer identity-change handling are required before production. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
+- Access JWTs include a refresh-session family ID. Protected REST requests and Socket.IO handshakes verify that the family remains active in PostgreSQL; logout revokes the family, invalidating its access tokens on the next protected request.
+- Device revocation currently marks the device revoked and revokes **all refresh-session families for the account** in one transaction. This is a conservative temporary mitigation because sessions are not yet bound to individual devices. Connected sockets poll family status every 30 seconds and disconnect after revocation.
+- This is not yet immediate cross-instance socket invalidation or per-device remote logout. Device-bound sessions, durable socket invalidation, peer identity-change handling and tests for race conditions are still required before production. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
 
 ## Deployment requirements
 
