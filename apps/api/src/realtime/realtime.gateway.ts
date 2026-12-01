@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
@@ -31,6 +32,8 @@ type AccessPayload = { sub?: string; username?: string; typ?: string };
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   private server!: Server;
+  private readonly logger = new Logger(RealtimeGateway.name);
+  private readonly presenceTimers = new Map<string, NodeJS.Timeout>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -62,10 +65,51 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       client.data.username = payload.username;
     } catch {
       client.disconnect(true);
+      return;
+    }
+
+    const userId = client.data.userId as string;
+    try {
+      const becameOnline = await this.redis.registerSocketPresence(userId, client.id);
+      const timer = setInterval(() => {
+        void this.redis.refreshSocketPresence(userId, client.id).catch((error: unknown) => {
+          this.logger.warn(`Presence lease refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+        });
+      }, 30_000);
+      timer.unref();
+      this.presenceTimers.set(client.id, timer);
+      if (becameOnline) await this.publishPresence(userId, 'online');
+    } catch (error) {
+      this.logger.error(`Could not register realtime presence: ${error instanceof Error ? error.message : 'unknown error'}`);
+      client.disconnect(true);
     }
   }
 
-  handleDisconnect(_client: Socket) {}
+  async handleDisconnect(client: Socket) {
+    const timer = this.presenceTimers.get(client.id);
+    if (timer) clearInterval(timer);
+    this.presenceTimers.delete(client.id);
+
+    const userId = client.data.userId as string | undefined;
+    if (!userId) return;
+    try {
+      const remainsOnline = await this.redis.removeSocketPresence(userId, client.id);
+      if (!remainsOnline) await this.publishPresence(userId, 'offline');
+    } catch (error) {
+      this.logger.warn(`Could not clear realtime presence: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+  }
+
+  private async publishPresence(userId: string, status: 'online' | 'offline') {
+    if (!this.server) return;
+    const memberships = await this.prisma.membership.findMany({
+      where: { userId, leftAt: null },
+      select: { conversationId: true },
+    });
+    for (const membership of memberships) {
+      this.server.to(this.room(membership.conversationId)).emit('presence:update', { userId, status });
+    }
+  }
 
   @SubscribeMessage('conversation:join')
   async joinConversation(@ConnectedSocket() client: Socket, @MessageBody() body: { conversationId?: string }) {
