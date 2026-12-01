@@ -132,6 +132,10 @@ class ChatApi {
       '/devices/${Uri.encodeComponent(deviceId)}/one-time-prekeys',
       body: {'oneTimePreKeys': oneTimePreKeys});
 
+  Future<void> revokeDevice(String deviceId) async {
+    await _request('DELETE', '/devices/${Uri.encodeComponent(deviceId)}');
+  }
+
   /// Fetches another user's public prekey bundles. The crypto layer must
   /// verify signedPreKeySignature and authenticate the identity key.
   Future<List<Map<String, dynamic>>> keyBundles(String username) async {
