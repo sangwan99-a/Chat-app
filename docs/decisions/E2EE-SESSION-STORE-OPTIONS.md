@@ -1,6 +1,6 @@
 # E2EE session-store implementation options
 
-**Status: preferred prototype direction identified; production choice not approved.** This is a technical evaluation, not a claim that encrypted persistence is already implemented.
+**Status: native prototype implemented; production choice not approved.** The current spike uses the sqlite3 Dart API with SQLite3MultipleCiphers directly. Drift remains a possible higher-level abstraction, but is not currently a dependency.
 
 ## Candidate: Drift + SQLite3MultipleCiphers
 
