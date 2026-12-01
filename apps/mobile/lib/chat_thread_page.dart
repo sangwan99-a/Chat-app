@@ -18,9 +18,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
   StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
   StreamSubscription<bool>? _connectionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
+  StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
   final List<Map<String, dynamic>> _messages = [];
   final Set<String> _receiptRequests = {};
   bool _connected = false;
+  bool _presenceKnown = false;
+  final Set<String> _onlineUserIds = {};
   bool _loadingMore = false;
   String? _error;
   String? _currentUserId;
@@ -75,11 +79,51 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _realtime = client;
     _messageSubscription = client.messages.listen(_appendMessage);
     _receiptSubscription = client.receipts.listen(_applyReceipt);
+    _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
+    _presenceSnapshotSubscription = client.presenceSnapshots.listen(_applyPresenceSnapshot);
     _connectionSubscription = client.connectionChanges.listen((connected) {
       if (mounted) setState(() => _connected = connected);
       if (connected) _syncAfterReconnect();
     });
     client.connect(_conversationId);
+  }
+
+  void _applyPresenceSnapshot(Map<String, dynamic> snapshot) {
+    if (snapshot['conversationId'] != _conversationId || !mounted) return;
+    final ids = (snapshot['onlineUserIds'] as List? ?? const []).whereType<String>().toSet();
+    setState(() {
+      _onlineUserIds
+        ..clear()
+        ..addAll(ids);
+      _presenceKnown = true;
+    });
+  }
+
+  void _applyPresenceUpdate(Map<String, dynamic> update) {
+    final userId = update['userId'];
+    final status = update['status'];
+    if (userId is! String || !mounted) return;
+    final participantIds = (widget.conversation['memberships'] as List? ?? const [])
+        .whereType<Map>()
+        .map((membership) => (membership['user'] as Map?)?['id'])
+        .whereType<String>()
+        .toSet();
+    if (!participantIds.contains(userId)) return;
+    setState(() {
+      if (status == 'online') {
+        _onlineUserIds.add(userId);
+      } else if (status == 'offline') {
+        _onlineUserIds.remove(userId);
+      }
+      _presenceKnown = true;
+    });
+  }
+
+  String get _presenceLabel {
+    if (!_connected) return 'Connecting…';
+    if (!_presenceKnown) return 'Checking presence…';
+    if (_onlineUserIds.isEmpty) return 'Offline';
+    return _onlineUserIds.length == 1 ? 'Online' : '${_onlineUserIds.length} online';
   }
 
   Future<void> _syncAfterReconnect() async {
@@ -149,6 +193,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
     _connectionSubscription?.cancel();
+    _presenceUpdateSubscription?.cancel();
+    _presenceSnapshotSubscription?.cancel();
     _realtime?.dispose();
     super.dispose();
   }
@@ -180,7 +226,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w700)),
-        Text(_connected ? 'Live connection' : 'Connecting…',
+        Text(_presenceLabel,
           style: theme.textTheme.labelSmall?.copyWith(
             color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
       ])),
