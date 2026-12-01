@@ -18,6 +18,104 @@ class MemorySecretStorage implements SecretStorage {
   Future<void> delete(String key) async {
     values.remove(key);
   }
+
+  @override
+  Future<Map<String, String>> readAll() async => Map.of(values);
+
+  test('device cleanup deletes only that device private material', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    final bytes = Uint8List.fromList([4, 5, 6]);
+
+    Future<void> writeFor(String account, String device, String record) =>
+        vault.write(
+          accountId: account,
+          deviceId: device,
+          kind: PrivateMaterialKind.identityPrivateKey,
+          recordId: record,
+          bytes: bytes,
+        );
+
+    await writeFor('account-a', 'device-a', 'identity');
+    await writeFor('account-a', 'device-b', 'identity');
+    await writeFor('account-b', 'device-a', 'identity');
+
+    await vault.deleteDevice(accountId: 'account-a', deviceId: 'device-a');
+
+    expect(storage.values.keys, hasLength(2));
+    expect(await vault.read(
+      accountId: 'account-a',
+      deviceId: 'device-b',
+      kind: PrivateMaterialKind.identityPrivateKey,
+      recordId: 'identity',
+    ), orderedEquals(bytes));
+    expect(await vault.read(
+      accountId: 'account-b',
+      deviceId: 'device-a',
+      kind: PrivateMaterialKind.identityPrivateKey,
+      recordId: 'identity',
+    ), orderedEquals(bytes));
+  });
+
+  test('account cleanup deletes only that account private material', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    final bytes = Uint8List.fromList([7, 8, 9]);
+
+    await vault.write(
+      accountId: 'account-a',
+      deviceId: 'device-a',
+      kind: PrivateMaterialKind.databaseEncryptionKey,
+      recordId: 'database',
+      bytes: bytes,
+    );
+    await vault.write(
+      accountId: 'account-a',
+      deviceId: 'device-b',
+      kind: PrivateMaterialKind.ratchetSessionState,
+      recordId: 'session',
+      bytes: bytes,
+    );
+    await vault.write(
+      accountId: 'account-b',
+      deviceId: 'device-a',
+      kind: PrivateMaterialKind.identityPrivateKey,
+      recordId: 'identity',
+      bytes: bytes,
+    );
+
+    await vault.deleteAccount(accountId: 'account-a');
+
+    expect(storage.values.keys, hasLength(1));
+    expect(await vault.read(
+      accountId: 'account-b',
+      deviceId: 'device-a',
+      kind: PrivateMaterialKind.identityPrivateKey,
+      recordId: 'identity',
+    ), orderedEquals(bytes));
+  });
+
+  test('rejects empty or malformed stored private material', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    storage.values['chat.e2ee.v1.account.device.identityPrivateKey.record'] = '';
+
+    await expectLater(vault.read(
+      accountId: 'account',
+      deviceId: 'device',
+      kind: PrivateMaterialKind.identityPrivateKey,
+      recordId: 'record',
+    ), throwsFormatException);
+
+    storage.values['chat.e2ee.v1.account.device.identityPrivateKey.record'] = '%%%';
+    await expectLater(vault.read(
+      accountId: 'account',
+      deviceId: 'device',
+      kind: PrivateMaterialKind.identityPrivateKey,
+      recordId: 'record',
+    ), throwsFormatException);
+  });
+
 }
 
 void main() {
