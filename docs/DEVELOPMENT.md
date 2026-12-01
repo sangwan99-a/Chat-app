@@ -46,6 +46,10 @@ npx prisma generate
 npx prisma migrate dev
 ```
 
+## Cross-platform CI validation
+
+GitHub Actions runs Flutter analysis and unit/widget tests, then generates temporary platform runners and compiles Android, Web, Linux desktop, iOS, macOS and Windows targets on the corresponding hosted operating systems. This validates build compatibility only; it does not replace testing on physical devices, signing/release configuration, platform secure-storage verification or E2EE protocol review.
+
 ## Flutter client
 
 The Flutter source is under `apps/mobile`. From that directory run:
