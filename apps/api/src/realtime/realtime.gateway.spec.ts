@@ -158,6 +158,20 @@ describe('RealtimeGateway', () => {
       expect(client.disconnect).not.toHaveBeenCalled();
     });
 
+    it('rejects an access token whose refresh-session family was revoked', async () => {
+      prisma.refreshSession.findFirst.mockResolvedValue(null);
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'revoked-family' });
+      const client = socket();
+      client.handshake.auth = { token: 'revoked-token' };
+      await gateway.handleConnection(client);
+      expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
+        where: { familyId: 'revoked-family', userId, revokedAt: null, expiresAt: { gt: expect.any(Date) } },
+        select: { id: true },
+      });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(redis.registerSocketPresence).not.toHaveBeenCalled();
+    });
+
     it('rejects non-access tokens', async () => {
       jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'refresh' });
       const client = socket();
