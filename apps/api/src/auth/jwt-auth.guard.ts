@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
+import { PrismaService } from '../database/prisma.service';
 
 export interface AuthenticatedUser {
   id: string;
@@ -17,6 +18,7 @@ type AccessTokenPayload = {
   sub?: string;
   username?: string;
   typ?: string;
+  sid?: string;
 };
 
 type AuthenticatedRequest = Request & { user: AuthenticatedUser };
@@ -26,6 +28,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -46,9 +49,14 @@ export class JwtAuthGuard implements CanActivate {
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username) {
+      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid) {
         throw new UnauthorizedException('Invalid access token');
       }
+      const activeFamily = await this.prisma.refreshSession.findFirst({
+        where: { familyId: payload.sid, userId: payload.sub, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!activeFamily) throw new UnauthorizedException('Session has been revoked');
       request.user = { id: payload.sub, username: payload.username };
       return true;
     } catch {
