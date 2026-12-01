@@ -9,7 +9,7 @@
 
 ## One-command local setup
 
-The setup scripts generate the internal JWT signing secret locally, create ignored `.env` files, start the local containers, install dependencies, apply migrations, build the API, and run Flutter analysis/tests. They do not create external accounts or require API keys.
+The setup scripts generate the internal JWT signing secret locally, create ignored `.env` files, start the local containers, install dependencies, apply migrations, build and test the API, and run Flutter analysis/tests. They do not create external accounts or require API keys.
 
 Windows PowerShell:
 
