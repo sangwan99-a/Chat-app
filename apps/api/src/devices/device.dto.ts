@@ -1,5 +1,6 @@
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsBase64,
   IsInt,
@@ -76,4 +77,14 @@ export class RegisterPushTokenDto {
 
   @IsEnum(PushPlatformDto)
   platform!: PushPlatformDto;
+}
+
+
+export class UploadOneTimePreKeysDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => OneTimePreKeyDto)
+  oneTimePreKeys!: OneTimePreKeyDto[];
 }
