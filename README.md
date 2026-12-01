@@ -9,7 +9,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Backend:** NestJS + TypeScript
 - **Realtime:** Socket.IO
 - **Database:** PostgreSQL + Prisma
-- **Cache and presence:** Redis is included in local infrastructure; API integration is planned
+- **Rate limiting:** Redis-backed atomic shared API throttling is implemented; presence and Socket.IO scaling remain planned
 - **Media:** local MinIO is available in development; encrypted upload integration is planned
 - **Calls:** planned WebRTC with a self-hosted SFU (no hosted LiveKit account)
 - **Notifications:** realtime while connected; no external push provider or account required
