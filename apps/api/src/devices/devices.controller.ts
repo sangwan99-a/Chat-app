@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Param, Post, UseGuards, Body } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, AuthenticatedUser } from '../auth/jwt-auth.guard';
-import { RegisterDeviceDto, RegisterPushTokenDto } from './device.dto';
+import { RegisterDeviceDto, RegisterPushTokenDto, UploadOneTimePreKeysDto } from './device.dto';
 import { DevicesService } from './devices.service';
 
 @Controller()
@@ -12,6 +12,15 @@ export class DevicesController {
   @Post('devices')
   register(@CurrentUser() user: AuthenticatedUser, @Body() dto: RegisterDeviceDto) {
     return this.devices.register(user.id, dto);
+  }
+
+  @Post('devices/:deviceId/one-time-prekeys')
+  uploadOneTimePreKeys(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('deviceId') deviceId: string,
+    @Body() dto: UploadOneTimePreKeysDto,
+  ) {
+    return this.devices.uploadOneTimePreKeys(user.id, deviceId, dto);
   }
 
   @Get('devices/me')
