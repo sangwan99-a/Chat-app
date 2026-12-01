@@ -32,6 +32,7 @@ docker compose up -d
   npx prisma generate
   npx prisma migrate deploy
   npm run build
+  npm test -- --runInBand
 )
 
 (
@@ -43,6 +44,6 @@ docker compose up -d
 
 echo
 echo "Chat local setup is complete."
-echo "API: http://localhost:3000/health"
-echo "PostgreSQL: localhost:5432 | Redis: localhost:6379 | MinIO: localhost:9000"
+echo "Start the API: cd apps/api && npm run start:dev"
+echo "No third-party account or API key was used."
 echo "No third-party account or API key was used."
