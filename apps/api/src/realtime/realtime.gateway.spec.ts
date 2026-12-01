@@ -74,6 +74,24 @@ describe('RealtimeGateway', () => {
       expect(client.disconnect).toHaveBeenCalledWith(true);
     });
 
+
+    it('rejects an access token without a complete user identity', async () => {
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, typ: 'access' });
+      const client = socket();
+      client.handshake.auth = { token: 'incomplete-token' };
+      await gateway.handleConnection(client);
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(client.data.userId).toBeUndefined();
+    });
+
+    it('disconnects when token verification fails', async () => {
+      jwt.verifyAsync.mockRejectedValue(new Error('expired'));
+      const client = socket();
+      client.handshake.auth = { token: 'expired-token' };
+      await gateway.handleConnection(client);
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+    });
+
     it('accepts a bearer authorization header', async () => {
       jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
       const client = socket();
@@ -90,6 +108,15 @@ describe('RealtimeGateway', () => {
       await expect(gateway.joinConversation(client, { conversationId: 'not-a-uuid' }))
         .resolves.toEqual({ ok: false, error: 'Invalid conversation' });
       expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+    });
+
+
+    it('rejects room joins before the socket has an authenticated identity', async () => {
+      const client = socket();
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Invalid conversation' });
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+      expect(client.join).not.toHaveBeenCalled();
     });
 
     it('does not join a room for a non-member', async () => {
@@ -111,6 +138,26 @@ describe('RealtimeGateway', () => {
         select: { id: true },
       });
       expect(client.join).toHaveBeenCalledWith(`conversation:${conversationId}`);
+    });
+
+
+    it('publishes messages and receipts only through the intended conversation room', () => {
+      const emit = jest.fn();
+      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+      const message = { id: 'message-1', ciphertext: 'opaque' };
+      const receipt = { messageId: 'message-1', userId };
+
+      expect(gateway.publishMessage(conversationId, message)).toBe(true);
+      expect(gateway.publishReceipt(conversationId, receipt)).toBe(true);
+      expect(gateway['server'].to).toHaveBeenNthCalledWith(1, `conversation:${conversationId}`);
+      expect(gateway['server'].to).toHaveBeenNthCalledWith(2, `conversation:${conversationId}`);
+      expect(emit).toHaveBeenNthCalledWith(1, 'message:new', message);
+      expect(emit).toHaveBeenNthCalledWith(2, 'message:receipt', receipt);
+    });
+
+    it('reports unavailable realtime transport instead of claiming publication', () => {
+      expect(gateway.publishMessage(conversationId, {})).toBe(false);
+      expect(gateway.publishReceipt(conversationId, {})).toBe(false);
     });
 
     it('leaves a valid conversation room', async () => {
