@@ -58,12 +58,4 @@ Review the generated changes before committing them. This creates the Android Gr
 
 The Flutter app initializes Firebase Messaging only on Android and iOS when native Firebase configuration is present. Foreground and background data messages display a generic local alert ("New message" / "Open Chat to view your message"); message text, ciphertext, attachments and keys are never included in notification UI. If Firebase is not configured, startup continues normally with push disabled.
 
-Before enabling push on devices:
-
-1. Create a Firebase project and register the Android application using the exact application ID in the Android Gradle project; download `google-services.json` into `android/app/`.
-2. Register the iOS bundle identifier; add `GoogleService-Info.plist` to the Runner target in Xcode.
-3. Enable Firebase Cloud Messaging and configure APNs credentials for iOS.
-4. Run `flutter pub get`, then build and test on real Android and iOS devices.
-5. After a device has been registered with real client-generated identity keys, bind its token by calling `PushNotificationService.instance.bindRegisteredDevice(api: chatApi, deviceId: registeredDeviceId)`. The service uploads the current token and re-uploads it after FCM token refresh. Call `unbindRegisteredDevice()` before signing out or revoking that device. The API's push-token endpoint requires an active device record. Do not create placeholder identity keys to bypass this security boundary.
-
-Web requires generated FirebaseOptions plus an FCM service worker; desktop push integrations are not enabled by this milestone.
+This is an optional integration only. It requires a Firebase project, native configuration files and (for iOS) APNs setup, so it conflicts with the default no-new-account/no-API-key policy. Do not ask the user to create these accounts or credentials. Push remains disabled by default; the app must continue to work without it. The token-binding method is retained as optional plumbing and may only be called after a real cryptographically registered device exists. Web and desktop push are not enabled.
