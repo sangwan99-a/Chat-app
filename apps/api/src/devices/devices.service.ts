@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, PushPlatform } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import { RegisterDeviceDto, RegisterPushTokenDto, UploadOneTimePreKeysDto } from './device.dto';
+import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
 
 @Injectable()
 export class DevicesService {
@@ -95,35 +95,10 @@ export class DevicesService {
   async revoke(userId: string, deviceId: string) {
     const result = await this.prisma.device.updateMany({
       where: { id: deviceId, userId, revokedAt: null },
-      data: { revokedAt: new Date(), pushToken: null, pushPlatform: null, pushTokenUpdatedAt: null },
+      data: { revokedAt: new Date() },
     });
     if (result.count !== 1) throw new NotFoundException('Active device not found');
     return { revoked: true };
-  }
-
-  async registerPushToken(userId: string, deviceId: string, dto: RegisterPushTokenDto) {
-    try {
-      const result = await this.prisma.device.updateMany({
-        where: { id: deviceId, userId, revokedAt: null },
-        data: { pushToken: dto.token, pushPlatform: dto.platform as PushPlatform, pushTokenUpdatedAt: new Date() },
-      });
-      if (result.count !== 1) throw new NotFoundException('Active device not found');
-      return { registered: true };
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('This push token is already registered to another device');
-      }
-      throw error;
-    }
-  }
-
-  async clearPushToken(userId: string, deviceId: string) {
-    const result = await this.prisma.device.updateMany({
-      where: { id: deviceId, userId, revokedAt: null },
-      data: { pushToken: null, pushPlatform: null, pushTokenUpdatedAt: null },
-    });
-    if (result.count !== 1) throw new NotFoundException('Active device not found');
-    return { cleared: true };
   }
 
   async getKeyBundle(username: string) {
