@@ -44,4 +44,4 @@ No production `E2eeEngine` or `E2eeSessionStore` implementation is currently reg
 
 ## Current implementation evaluation
 
-A preferred prototype direction has been documented in [E2EE-SESSION-STORE-OPTIONS.md](E2EE-SESSION-STORE-OPTIONS.md): Drift with SQLite3MultipleCiphers, subject to native and web key-management, multi-tab, cipher-availability and crash-recovery gates. This is an evaluation only; no database dependency or production store has been added.
+A native-only encrypted SQLite prototype is implemented in `apps/mobile/lib/services/sqlite_e2ee_session_store.dart`, using the sqlite3 package with SQLite3MultipleCiphers. It is deliberately not registered in the app or crypto engine. Its caller-supplied key manager, real-device validation, crash-recovery testing and web adapter are still missing. See [E2EE-SESSION-STORE-OPTIONS.md](E2EE-SESSION-STORE-OPTIONS.md).
