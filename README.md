@@ -12,7 +12,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Cache and presence:** Redis
 - **Media:** local MinIO by default; self-hosted S3-compatible storage
 - **Calls:** WebRTC; self-hosted SFU only if needed (no hosted LiveKit account assumed)
-- **Push:** optional; no external push account or API key assumed
+- **Notifications:** realtime while connected; no external push provider or account required
 - **Security:** End-to-end encryption designed into the messaging protocol
 
 ## Repository layout
@@ -27,7 +27,7 @@ docs/           Architecture, security and API decisions
 
 ## Development status
 
-Implemented foundations include account authentication with rotating refresh sessions, device public-key/prekey registration, conversations, ciphertext-envelope APIs, Socket.IO events, a transactional outbox, message receipts, and push-token registration/revocation. The Flutter client supports sign-in, conversation history, reconnect synchronization and read receipts. Push tokens are stored but no FCM sender is configured yet. The secure composer remains disabled: end-to-end encryption must use an audited protocol implementation, with key verification and encrypted message flows tested before enabling message composition. Desktop targets remain part of the product scope and require platform-specific build/release validation.
+Implemented foundations include account authentication with rotating refresh sessions, device public-key/prekey registration, conversations, ciphertext-envelope APIs, Socket.IO events, a transactional outbox, message receipts, The Flutter client supports sign-in, conversation history, reconnect synchronization and read receipts. Background push notifications are not enabled; no external push provider is required. The secure composer remains disabled: end-to-end encryption must use an audited protocol implementation, with key verification and encrypted message flows tested before enabling message composition. Desktop targets remain part of the product scope and require platform-specific build/release validation.
 
 ## Cost and integration policy
 
