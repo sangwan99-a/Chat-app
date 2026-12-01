@@ -10,7 +10,7 @@ class E2eePublicKeyBundle {
     required Uint8List signedPreKey,
     required this.signedPreKeyId,
     required Uint8List signedPreKeySignature,
-    this.oneTimePreKey,
+    Uint8List? oneTimePreKey,
     this.oneTimePreKeyId,
   })  : identityKey = Uint8List.fromList(identityKey),
         signedPreKey = Uint8List.fromList(signedPreKey),
