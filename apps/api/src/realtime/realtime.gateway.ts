@@ -5,12 +5,15 @@ import {
   MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
 } from '@nestjs/websockets';
 import { isUUID } from 'class-validator';
 import type { Server, Socket } from 'socket.io';
+import { createAdapter } from '@socket.io/redis-adapter';
+import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../database/prisma.service';
 
 type AccessPayload = { sub?: string; username?: string; typ?: string };
@@ -25,7 +28,7 @@ type AccessPayload = { sub?: string; username?: string; typ?: string };
     credentials: true,
   },
 })
-export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   private server!: Server;
 
@@ -33,7 +36,12 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
   ) {}
+
+  afterInit(server: Server) {
+    server.adapter(createAdapter(this.redis.pubClient, this.redis.subClient));
+  }
 
   async handleConnection(client: Socket) {
     const authorization = client.handshake.headers.authorization;
