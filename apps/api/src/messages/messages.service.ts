@@ -54,19 +54,6 @@ export class MessagesService {
             payload: { ...created, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext },
           },
         });
-        const recipients = await tx.membership.findMany({
-          where: { conversationId, leftAt: null, userId: { not: userId } },
-          select: { userId: true },
-        });
-        if (recipients.length > 0) {
-          await tx.outboxEvent.create({
-            data: {
-              eventType: 'push:message',
-              aggregateId: conversationId,
-              payload: { messageId: created.id, recipientUserIds: recipients.map((item) => item.userId) },
-            },
-          });
-        }
         return created;
       });
       return { message, duplicate: false };
