@@ -8,6 +8,7 @@ describe('JwtAuthGuard', () => {
   let jwt: jest.Mocked<Pick<JwtService, 'verifyAsync'>>;
   let config: jest.Mocked<Pick<ConfigService, 'get'>>;
   let guard: JwtAuthGuard;
+  let prisma: { refreshSession: { findFirst: jest.Mock } };
 
   const contextFor = (authorization?: string) => {
     const request: { headers: { authorization?: string }; user?: unknown } = {
@@ -22,7 +23,8 @@ describe('JwtAuthGuard', () => {
   beforeEach(() => {
     jwt = { verifyAsync: jest.fn() } as unknown as typeof jwt;
     config = { get: jest.fn().mockReturnValue(secret) } as unknown as typeof config;
-    guard = new JwtAuthGuard(jwt as unknown as JwtService, config as unknown as ConfigService);
+    prisma = { refreshSession: { findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }) } };
+    guard = new JwtAuthGuard(jwt as unknown as JwtService, config as unknown as ConfigService, prisma as never);
   });
 
   it('rejects requests without a bearer token', async () => {
@@ -32,7 +34,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('validates token claims and attaches the authenticated identity', async () => {
-    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access' } as never);
+    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access', sid: 'family-1' } as never);
     const { context, request } = contextFor('Bearer signed-token');
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
@@ -41,11 +43,15 @@ describe('JwtAuthGuard', () => {
       issuer: 'chat-api',
       audience: 'chat-clients',
     });
+    expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
+      where: { familyId: 'family-1', userId: 'user-123', revokedAt: null, expiresAt: { gt: expect.any(Date) } },
+      select: { id: true },
+    });
     expect(request.user).toEqual({ id: 'user-123', username: 'chat_user' });
   });
 
   it('rejects tokens with the wrong token type', async () => {
-    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'refresh' } as never);
+    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'refresh', sid: 'family-1' } as never);
     const { context } = contextFor('Bearer signed-token');
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
   });
