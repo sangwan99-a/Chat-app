@@ -8,11 +8,8 @@ import {
   IsString,
   Max,
   MaxLength,
-  Matches,
   Min,
   ValidateNested,
-  IsEnum,
-  IsNotEmpty,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 
@@ -61,23 +58,6 @@ export class RegisterDeviceDto {
   oneTimePreKeys!: OneTimePreKeyDto[];
 }
 
-
-export enum PushPlatformDto {
-  ANDROID = 'ANDROID',
-  IOS = 'IOS',
-  WEB = 'WEB',
-}
-
-export class RegisterPushTokenDto {
-  @IsString()
-  @IsNotEmpty()
-  @Matches(/\S/, { message: 'Push token must contain a non-whitespace character' })
-  @MaxLength(4096)
-  token!: string;
-
-  @IsEnum(PushPlatformDto)
-  platform!: PushPlatformDto;
-}
 
 
 export class UploadOneTimePreKeysDto {
