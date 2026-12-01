@@ -137,6 +137,21 @@ void main() {
     api.dispose();
   });
 
+  test('device revocation uses the authenticated device endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/v1/devices/device-1');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      return jsonResponse(200, {'revoked': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.revokeDevice('device-1');
+    api.dispose();
+  });
+
   test('one-time prekey replenishment uses an authenticated device-scoped endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
