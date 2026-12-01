@@ -11,13 +11,13 @@ Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS 
 - **Socket.IO gateway** delivers realtime events. PostgreSQL remains the source of truth; a transactional outbox records events in the same transaction as message/receipt changes and retries gateway publication. Sockets remain a delivery channel, not a durable per-device delivery guarantee.
 - **PostgreSQL** stores accounts, devices, conversations, membership, message envelopes and delivery metadata.
 - **Redis** supports presence, rate limits, ephemeral state and Socket.IO scaling.
-- **S3-compatible storage** stores encrypted media blobs. Clients encrypt media before upload.
-- **LiveKit/WebRTC** provides audio/video rooms. Call signaling and room authorization are handled by the API.
-- **Notifications:** no external push provider is assumed. Firebase Cloud Messaging is currently an optional integration requiring a Firebase project and credentials, so it is not part of the zero-account default. Investigate self-hosted/platform-native alternatives and document delivery limitations.
+- **MinIO (local/self-hosted)** is the default S3-compatible store for encrypted media blobs. Clients must encrypt media before upload; cloud storage is not assumed.
+- **WebRTC calling** is a planned feature. Use a self-hosted open-source SFU only after selecting and validating a solution; no hosted LiveKit account is assumed.
+- **Notifications:** Socket.IO delivers events while clients are connected; REST synchronization recovers missed messages after reconnect. Background push is not implemented, and no third-party push SDK or provider account is required.
 
 ## Architecture approach
 
-Start with a modular monolith for the API. Keep module boundaries explicit so high-load components can be extracted later. Use REST for durable commands and queries, Socket.IO for realtime delivery, and background jobs for notifications and media processing.
+Start with a modular monolith for the API. Keep module boundaries explicit so high-load components can be extracted later. Use REST for durable commands and queries, Socket.IO for realtime delivery, and background jobs for media processing and other durable asynchronous tasks.
 
 ## Security model
 
