@@ -47,6 +47,18 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   async handleConnection(client: Socket) {
+    try {
+      const remoteAddress = client.handshake.address || 'unknown';
+      if (!(await this.redis.allowSocketHandshake(remoteAddress))) {
+        client.disconnect(true);
+        return;
+      }
+    } catch (error) {
+      this.logger.error(`Could not apply realtime handshake rate limit: ${error instanceof Error ? error.message : 'unknown error'}`);
+      client.disconnect(true);
+      return;
+    }
+
     const authorization = client.handshake.headers.authorization;
     const headerToken = typeof authorization === 'string' ? authorization.replace(/^Bearer\s+/i, '') : undefined;
     const authToken = typeof client.handshake.auth?.token === 'string' ? client.handshake.auth.token : undefined;
