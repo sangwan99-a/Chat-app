@@ -10,8 +10,14 @@ describe('RealtimeGateway', () => {
   const conversationId = '550e8400-e29b-41d4-a716-446655440000';
   let jwt: { verifyAsync: jest.Mock };
   let config: { get: jest.Mock };
-  let prisma: { membership: { findFirst: jest.Mock } };
-  let redis: { pubClient: object; subClient: object };
+  let prisma: { membership: { findFirst: jest.Mock; findMany: jest.Mock } };
+  let redis: {
+    pubClient: object;
+    subClient: object;
+    registerSocketPresence: jest.Mock;
+    refreshSocketPresence: jest.Mock;
+    removeSocketPresence: jest.Mock;
+  };
   let gateway: RealtimeGateway;
 
   const socket = () => ({
@@ -30,8 +36,19 @@ describe('RealtimeGateway', () => {
   beforeEach(() => {
     jwt = { verifyAsync: jest.fn() };
     config = { get: jest.fn().mockReturnValue('a'.repeat(32)) };
-    prisma = { membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) } };
-    redis = { pubClient: {}, subClient: {} };
+    prisma = {
+      membership: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }),
+        findMany: jest.fn().mockResolvedValue([{ conversationId }]),
+      },
+    };
+    redis = {
+      pubClient: {},
+      subClient: {},
+      registerSocketPresence: jest.fn().mockResolvedValue(true),
+      refreshSocketPresence: jest.fn().mockResolvedValue(undefined),
+      removeSocketPresence: jest.fn().mockResolvedValue(false),
+    };
     gateway = new RealtimeGateway(
       jwt as unknown as JwtService,
       config as unknown as ConfigService,
@@ -50,6 +67,42 @@ describe('RealtimeGateway', () => {
   });
 
   describe('handleConnection', () => {
+
+    it('announces online and offline status to shared conversation rooms', async () => {
+      const emit = jest.fn();
+      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
+      const client = socket();
+      client.id = 'socket-1';
+      client.handshake.auth = { token: 'valid-token' };
+
+      await gateway.handleConnection(client);
+      expect(prisma.membership.findMany).toHaveBeenCalledWith({
+        where: { userId, leftAt: null },
+        select: { conversationId: true },
+      });
+      expect(emit).toHaveBeenNthCalledWith(1, 'presence:update', { userId, status: 'online' });
+
+      await gateway.handleDisconnect(client);
+      expect(redis.removeSocketPresence).toHaveBeenCalledWith(userId, 'socket-1');
+      expect(emit).toHaveBeenNthCalledWith(2, 'presence:update', { userId, status: 'offline' });
+    });
+
+    it('does not announce offline while another device remains connected', async () => {
+      const emit = jest.fn();
+      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
+      redis.removeSocketPresence.mockResolvedValue(true);
+      const client = socket();
+      client.id = 'socket-2';
+      client.handshake.auth = { token: 'valid-token' };
+
+      await gateway.handleConnection(client);
+      await gateway.handleDisconnect(client);
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith('presence:update', { userId, status: 'online' });
+    });
+
     it('disconnects when no token is supplied', async () => {
       const client = socket();
       await gateway.handleConnection(client);
@@ -76,6 +129,7 @@ describe('RealtimeGateway', () => {
         audience: 'chat-clients',
       });
       expect(client.data).toMatchObject({ userId, username: 'alice' });
+      expect(redis.registerSocketPresence).toHaveBeenCalledWith(userId, expect.any(String));
       expect(client.disconnect).not.toHaveBeenCalled();
     });
 
