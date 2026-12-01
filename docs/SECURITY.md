@@ -16,6 +16,11 @@
 - Encrypt attachments before upload. No push provider or push-token storage is currently implemented. If background notifications are added later, payloads must never contain message text, sender plaintext, ciphertext, attachment names or key material.
 - Do not claim E2EE is active until client protocol integration, multi-device behavior, key verification, recovery/revocation, and independent security review are complete.
 
+## Device revocation
+
+- The current device-revoke endpoint removes a device from active key-bundle discovery and blocks later prekey replenishment. It does **not** revoke user-scoped refresh sessions, invalidate already-issued access JWTs, or disconnect existing sockets.
+- Do not describe current device revocation as remote logout or complete compromise recovery. Device-bound authentication, cross-instance socket invalidation and peer identity-change handling are required before production. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
+
 ## Deployment requirements
 
 - Set a unique high-entropy JWT_ACCESS_SECRET per environment and rotate it through a planned token invalidation process.
@@ -28,6 +33,5 @@
 ## Current limitations
 
 The repository now includes Argon2id password hashing, short-lived access JWTs, rotating opaque refresh sessions, authenticated device registration and public prekey-bundle retrieval, ciphertext-envelope message APIs, receipt handling, a transactional outbox and authenticated Socket.IO conversation rooms. These are infrastructure capabilities, not proof that the client is performing encryption. The API does not verify signed-prekey signatures or prove that submitted base64 message bodies are ciphertext. Flutter device identity generation, signed-prekey verification, Signal Protocol sessions/Double Ratchet, peer identity verification, encrypted attachments, account email verification/recovery, key transparency, and independent security review remain incomplete. Production deployment hardening and monitoring, platform-specific release validation, encrypted attachment implementation and independent security review remain incomplete. This remains a development foundation, not a production security certification.
-
 
 The local E2EE private-material vault supports explicit account/device-scoped deletion for device removal and account deletion. This is sequential cleanup, not an atomic transaction; failures may leave records behind and must be surfaced/retried. Ordinary sign-out must not silently delete identity/session keys.
