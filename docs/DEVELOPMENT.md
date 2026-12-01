@@ -25,7 +25,7 @@ bash scripts/setup-local.sh
 
 Prerequisites: Git, Node.js 22+, npm, Docker with Compose, and Flutter stable. These tools are installed locally once; no cloud account is needed.
 
-The scripts start PostgreSQL on `localhost:5432`, Redis on `localhost:6379`, and MinIO on `localhost:9000` (console: `localhost:9001`). Compose credentials are for local development only and must be changed before any shared deployment.
+The scripts start PostgreSQL on `localhost:5432`, Redis on `localhost:6379`, and MinIO on `localhost:9000` (console: `localhost:9001`). The API connects to Redis at `REDIS_URL` and will not start if Redis is unavailable, because request throttling is shared through Redis. Compose credentials are for local development only and must be changed before any shared deployment.
 
 ## API
 
