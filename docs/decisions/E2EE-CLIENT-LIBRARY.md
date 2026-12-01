@@ -60,6 +60,8 @@ Until those gates pass, the chat thread is read-only and intentionally does not 
 - The existing `E2eePrivateMaterialVault` is only a scoped secure-storage adapter for opaque byte records. It has no atomic multi-record transaction, crash-safe ratchet commit, rollback protection, protocol-specific serialization or concurrency control. It must not be treated as a Signal session store.
 - CI now attempts compile builds for Android, iOS, Web, Windows, macOS and Linux on their corresponding hosted runner operating systems. A successful compile is not evidence of cryptographic correctness or platform secure-storage guarantees.
 
+The client-side provider boundary is now defined in [`e2ee_protocol.dart`](../../apps/mobile/lib/services/e2ee_protocol.dart). The required atomic session-store semantics and production acceptance gates are documented in [E2EE-SESSION-STORE.md](E2EE-SESSION-STORE.md). These are contracts only; there is no production crypto or transactional storage implementation yet.
+
 ## Next admissible integration path
 
 1. Keep the current production dependency graph free of unapproved cryptography packages.
