@@ -9,6 +9,7 @@ abstract interface class SecretStorage {
   Future<String?> read(String key);
   Future<void> write(String key, String value);
   Future<void> delete(String key);
+  Future<Map<String, String>> readAll();
 }
 
 class FlutterSecretStorage implements SecretStorage {
@@ -26,6 +27,9 @@ class FlutterSecretStorage implements SecretStorage {
 
   @override
   Future<void> delete(String key) => _storage.delete(key: key);
+
+  @override
+  Future<Map<String, String>> readAll() => _storage.readAll();
 }
 
 /// Secret categories are deliberately explicit: public keys must not be
@@ -35,6 +39,7 @@ enum PrivateMaterialKind {
   signedPreKeyPrivate,
   oneTimePreKeyPrivate,
   ratchetSessionState,
+  databaseEncryptionKey,
 }
 
 /// Platform-backed local storage boundary for opaque private material.
@@ -81,7 +86,11 @@ class E2eePrivateMaterialVault {
     );
     if (encoded == null) return null;
     try {
-      return Uint8List.fromList(base64Decode(encoded));
+      final decoded = base64Decode(encoded);
+      if (decoded.isEmpty) {
+        throw const FormatException('Stored private material is empty.');
+      }
+      return Uint8List.fromList(decoded);
     } on FormatException {
       throw const FormatException('Stored private material is corrupted.');
     }
@@ -99,6 +108,36 @@ class E2eePrivateMaterialVault {
     await _storage.delete(
       _storageKey(accountId, deviceId, kind, recordId),
     );
+  }
+
+  /// Deletes all private material belonging to one device on this account.
+  /// This is intended for an explicit device-removal flow, not ordinary sign-out.
+  Future<void> deleteDevice({
+    required String accountId,
+    required String deviceId,
+  }) async {
+    _validateScope(accountId, 'accountId');
+    _validateScope(deviceId, 'deviceId');
+    final prefix = '$_prefix.$accountId.$deviceId.';
+    final keys = (await _storage.readAll()).keys
+        .where((key) => key.startsWith(prefix))
+        .toList(growable: false);
+    for (final key in keys) {
+      await _storage.delete(key);
+    }
+  }
+
+  /// Deletes all private material for an account on this installation.
+  /// This is destructive and should only follow explicit account removal.
+  Future<void> deleteAccount({required String accountId}) async {
+    _validateScope(accountId, 'accountId');
+    final prefix = '$_prefix.$accountId.';
+    final keys = (await _storage.readAll()).keys
+        .where((key) => key.startsWith(prefix))
+        .toList(growable: false);
+    for (final key in keys) {
+      await _storage.delete(key);
+    }
   }
 
   String _storageKey(
