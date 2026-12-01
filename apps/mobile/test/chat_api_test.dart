@@ -86,6 +86,78 @@ void main() {
     api.dispose();
   });
 
+  test('device registration sends public key material to the authenticated endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/devices');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {
+        'deviceLabel': 'Android phone',
+        'identityKey': 'aWRlbnRpdHk=',
+        'signedPreKey': 'c2lnbmVk',
+        'signedPreKeyId': 7,
+        'signedPreKeySignature': 'c2lnbmF0dXJl',
+        'oneTimePreKeys': [{'keyId': 8, 'publicKey': 'b25lLXRpbWU='}],
+      });
+      return jsonResponse(201, {'device': {'id': 'device-1'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final device = await api.registerDevice(
+      deviceLabel: 'Android phone',
+      identityKey: 'aWRlbnRpdHk=',
+      signedPreKey: 'c2lnbmVk',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'c2lnbmF0dXJl',
+      oneTimePreKeys: [{'keyId': 8, 'publicKey': 'b25lLXRpbWU='}],
+    );
+
+    expect(device['id'], 'device-1');
+    api.dispose();
+  });
+
+  test('device listing and public key bundle retrieval decode collections', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/devices/me')) {
+        return jsonResponse(200, {'devices': [{'id': 'device-1'}]});
+      }
+      expect(request.url.path, '/api/v1/keys/alice');
+      return jsonResponse(200, {'username': 'alice', 'devices': [
+        {'id': 'device-2', 'identityKey': 'cHVibGlj'}
+      ]});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    expect((await api.devices()).single['id'], 'device-1');
+    expect((await api.keyBundles('alice')).single['identityKey'], 'cHVibGlj');
+    api.dispose();
+  });
+
+  test('one-time prekey replenishment uses an authenticated device-scoped endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/devices/device-1/one-time-prekeys');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'oneTimePreKeys': [
+        {'keyId': 9, 'publicKey': 'cHVibGlj'}
+      ]});
+      return jsonResponse(201, {'uploaded': 1, 'remaining': 10});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final result = await api.uploadOneTimePreKeys(deviceId: 'device-1',
+      oneTimePreKeys: [{'keyId': 9, 'publicKey': 'cHVibGlj'}]);
+
+    expect(result['remaining'], 10);
+    api.dispose();
+  });
+
   test('push token registration and removal use authenticated device endpoints', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final calls = <http.Request>[];
