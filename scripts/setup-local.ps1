@@ -32,6 +32,7 @@ try {
   npx prisma generate
   npx prisma migrate deploy
   npm run build
+  npm test -- --runInBand
 } finally {
   Pop-Location
 }
@@ -47,6 +48,6 @@ try {
 
 Write-Host ""
 Write-Host "Chat local setup is complete."
-Write-Host "API: http://localhost:3000/health"
-Write-Host "PostgreSQL: localhost:5432 | Redis: localhost:6379 | MinIO: localhost:9000"
+Write-Host "Start the API: cd apps/api; npm run start:dev"
+Write-Host "Run the app: cd apps/mobile; flutter run -d chrome"
 Write-Host "No third-party account or API key was used."
