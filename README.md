@@ -29,6 +29,10 @@ docs/           Architecture, security and API decisions
 
 Implemented foundations include account authentication with rotating refresh sessions, device public-key/prekey registration, conversations, ciphertext-envelope APIs, Socket.IO events, a transactional outbox, message receipts, and push-token registration/revocation. The Flutter client supports sign-in, conversation history, reconnect synchronization and read receipts. Push tokens are stored but no FCM sender is configured yet. The secure composer remains disabled: end-to-end encryption must use an audited protocol implementation, with key verification and encrypted message flows tested before enabling message composition. Desktop targets remain part of the product scope and require platform-specific build/release validation.
 
+## Cost and integration policy
+
+The project follows a zero-cost, no-new-account rule: no paid services, required external accounts, or user-supplied API keys. Local/self-hosted open-source infrastructure is preferred. See [docs/FREE-FIRST.md](docs/FREE-FIRST.md). Firebase push is optional and disabled without configuration; hosted services are not assumed.
+
 ## Getting started
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design.
