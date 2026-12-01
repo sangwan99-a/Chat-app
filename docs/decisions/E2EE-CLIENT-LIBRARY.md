@@ -1,6 +1,6 @@
 # E2EE client cryptography decision
 
-**Status: protocol integration blocked on a deliberate dependency and licensing review.**
+**Status: no production cryptography dependency selected; integration remains blocked by licensing, platform and storage requirements.**
 
 ## Requirements
 
@@ -51,3 +51,20 @@ Keep the API ciphertext-only boundary and the Flutter cryptography adapter bound
 7. Independent security review and a documented vulnerability response process.
 
 Until those gates pass, the chat thread is read-only and intentionally does not render message payloads or offer a plaintext composer.
+
+
+## Current repository compatibility findings
+
+- The Flutter app currently declares Dart SDK `>=3.5.0 <4.0.0`. The assessed `libsignal` Dart wrapper requires Dart 3.10+, so adopting it would require raising the project's minimum Dart/Flutter toolchain.
+- That wrapper is AGPL-3.0 licensed, as is its bundled upstream Signal library. The project has no legal approval to accept those obligations; it is therefore not an acceptable default for this repository.
+- The existing `E2eePrivateMaterialVault` is only a scoped secure-storage adapter for opaque byte records. It has no atomic multi-record transaction, crash-safe ratchet commit, rollback protection, protocol-specific serialization or concurrency control. It must not be treated as a Signal session store.
+- CI now attempts compile builds for Android, iOS, Web, Windows, macOS and Linux on their corresponding hosted runner operating systems. A successful compile is not evidence of cryptographic correctness or platform secure-storage guarantees.
+
+## Next admissible integration path
+
+1. Keep the current production dependency graph free of unapproved cryptography packages.
+2. Define a narrow adapter contract for identity/prekey generation, bundle verification, session establishment, encrypt/decrypt, identity fingerprints and session persistence.
+3. Evaluate implementations against all six targets, their native build provenance, license obligations and official Signal interoperability vectors before selecting one.
+4. Design a transactional session store that can atomically persist ratchet state and message-processing outcomes. Do not retrofit the current key-value vault and call it transactional.
+5. Add protocol-vector, tamper, replay, duplicate-delivery, out-of-order, concurrent-device, process-crash and key-change tests before wiring a composer.
+6. Keep the composer disabled until the full path is reviewed and the security gates above pass.
