@@ -32,6 +32,12 @@ A separate `E2eePrivateMaterialVault` now provides account- and device-scoped re
 
 The vault is storage plumbing, not a cryptographic implementation or a security certification. It does not generate keys, encrypt data itself, derive sessions, validate key formats, implement crash-safe ratchet transactions, or provide cross-device recovery. Only pass private bytes from the approved crypto adapter. Never send vault contents to the backend. Before production use, validate each platform's actual storage guarantees, backup/restore behavior, device-unlock policy, web HTTPS/origin requirements, Linux secret-service availability, and desktop keychain integration. In-memory test storage is used only in unit tests.
 
+## Native encrypted E2EE session-store prototype
+
+A native-only prototype lives in `lib/services/sqlite_e2ee_session_store.dart`. It uses the `sqlite3` package configured with the SQLite3MultipleCiphers build hook, refuses to open when the cipher pragma is unavailable, applies a caller-supplied 32-byte key before schema access, and commits ratchet-state revisions plus processed-envelope markers in one `BEGIN IMMEDIATE` transaction. The key is not generated or stored by this class. It must be supplied by a future platform-specific key manager; no production key manager exists yet.
+
+The prototype is not wired into the app or crypto engine. It is not a production security claim. Tests cover persistence across reopen, encrypted-file header behavior, wrong-key failure, revision conflicts, duplicate envelopes, independent connections and deletion. Web is intentionally unsupported by this native class; encrypted WASM storage and browser key custody require a separate implementation and review. The minimum Dart SDK is now 3.10 because the selected sqlite3 release requires it.
+
 ## Device key API transport (public material only)
 
 The Flutter API client now exposes transport methods for authenticated device registration, listing this account's active devices, uploading one-time prekeys, and retrieving a user's public key bundles. These methods are plumbing only: they do not generate keys, create sessions, verify signatures, or establish trust.
