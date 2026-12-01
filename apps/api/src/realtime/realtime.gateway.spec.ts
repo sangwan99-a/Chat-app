@@ -17,6 +17,7 @@ describe('RealtimeGateway', () => {
     registerSocketPresence: jest.Mock;
     refreshSocketPresence: jest.Mock;
     removeSocketPresence: jest.Mock;
+    isUserOnline: jest.Mock;
   };
   let gateway: RealtimeGateway;
 
@@ -26,11 +27,13 @@ describe('RealtimeGateway', () => {
     disconnect: jest.fn(),
     join: jest.fn().mockResolvedValue(undefined),
     leave: jest.fn().mockResolvedValue(undefined),
+    emit: jest.fn(),
   }) as unknown as Socket & {
     data: Record<string, unknown>;
     disconnect: jest.Mock;
     join: jest.Mock;
     leave: jest.Mock;
+    emit: jest.Mock;
   };
 
   beforeEach(() => {
@@ -39,7 +42,7 @@ describe('RealtimeGateway', () => {
     prisma = {
       membership: {
         findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }),
-        findMany: jest.fn().mockResolvedValue([{ conversationId }]),
+        findMany: jest.fn().mockResolvedValue([{ conversationId, userId: 'other-user' }]),
       },
     };
     redis = {
@@ -48,6 +51,7 @@ describe('RealtimeGateway', () => {
       registerSocketPresence: jest.fn().mockResolvedValue(true),
       refreshSocketPresence: jest.fn().mockResolvedValue(undefined),
       removeSocketPresence: jest.fn().mockResolvedValue(false),
+      isUserOnline: jest.fn().mockResolvedValue(true),
     };
     gateway = new RealtimeGateway(
       jwt as unknown as JwtService,
@@ -205,6 +209,11 @@ describe('RealtimeGateway', () => {
         select: { id: true },
       });
       expect(client.join).toHaveBeenCalledWith(`conversation:${conversationId}`);
+      expect(redis.isUserOnline).toHaveBeenCalledWith('other-user');
+      expect(client.emit).toHaveBeenCalledWith('presence:snapshot', {
+        conversationId,
+        onlineUserIds: ['other-user'],
+      });
     });
 
 
