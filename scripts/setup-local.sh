@@ -44,6 +44,7 @@ docker compose up -d
 
 echo
 echo "Chat local setup is complete."
+echo "Local services: PostgreSQL :5432 | Redis :6379 | MinIO :9000"
 echo "Start the API: cd apps/api && npm run start:dev"
-echo "No third-party account or API key was used."
+echo "Run the app: cd apps/mobile && flutter run -d chrome"
 echo "No third-party account or API key was used."
