@@ -17,7 +17,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../database/prisma.service';
 
-type AccessPayload = { sub?: string; username?: string; typ?: string };
+type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: string };
 
 @WebSocketGateway({
   namespace: '/realtime',
@@ -72,7 +72,13 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username) { client.disconnect(true); return; }
+      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid) { client.disconnect(true); return; }
+      const activeFamily = await this.prisma.refreshSession.findFirst({
+        where: { familyId: payload.sid, userId: payload.sub, revokedAt: null, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (!activeFamily) { client.disconnect(true); return; }
+      client.data.sessionFamilyId = payload.sid;
       client.data.userId = payload.sub;
       client.data.username = payload.username;
     } catch {
@@ -84,6 +90,15 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     try {
       const becameOnline = await this.redis.registerSocketPresence(userId, client.id);
       const timer = setInterval(() => {
+        void this.prisma.refreshSession.findFirst({
+          where: { familyId: client.data.sessionFamilyId as string, userId, revokedAt: null, expiresAt: { gt: new Date() } },
+          select: { id: true },
+        }).then((active) => {
+          if (!active) client.disconnect(true);
+        }).catch((error: unknown) => {
+          this.logger.warn(`Realtime session validation failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+          client.disconnect(true);
+        });
         void this.redis.refreshSocketPresence(userId, client.id).catch((error: unknown) => {
           this.logger.warn(`Presence lease refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`);
         });
