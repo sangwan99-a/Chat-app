@@ -16,6 +16,18 @@ redis.call('EXPIRE', KEYS[1], ARGV[4])
 return redis.call('SCARD', KEYS[1])
 `;
 
+const CHECK_USER_ONLINE_SCRIPT = `
+local members = redis.call('SMEMBERS', KEYS[1])
+for _, member in ipairs(members) do
+  if redis.call('EXISTS', ARGV[1] .. member) == 0 then
+    redis.call('SREM', KEYS[1], member)
+  end
+end
+local remaining = redis.call('SCARD', KEYS[1])
+if remaining == 0 then redis.call('DEL', KEYS[1]) end
+return remaining
+`;
+
 const REMOVE_SOCKET_SCRIPT = `
 redis.call('DEL', ARGV[1] .. ARGV[2])
 redis.call('SREM', KEYS[1], ARGV[2])
@@ -63,6 +75,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       '90',
     ));
     return count === 1;
+  }
+
+  async isUserOnline(userId: string): Promise<boolean> {
+    const count = Number(await this.client.eval(
+      CHECK_USER_ONLINE_SCRIPT,
+      1,
+      `chat:presence:user:${userId}`,
+      'chat:presence:socket:',
+    ));
+    return count > 0;
   }
 
   async refreshSocketPresence(userId: string, socketId: string): Promise<void> {
