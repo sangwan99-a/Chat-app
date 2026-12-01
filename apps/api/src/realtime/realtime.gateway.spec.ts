@@ -2,6 +2,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import { RealtimeGateway } from './realtime.gateway';
 
 describe('RealtimeGateway', () => {
@@ -10,6 +11,7 @@ describe('RealtimeGateway', () => {
   let jwt: { verifyAsync: jest.Mock };
   let config: { get: jest.Mock };
   let prisma: { membership: { findFirst: jest.Mock } };
+  let redis: { pubClient: object; subClient: object };
   let gateway: RealtimeGateway;
 
   const socket = () => ({
@@ -29,11 +31,22 @@ describe('RealtimeGateway', () => {
     jwt = { verifyAsync: jest.fn() };
     config = { get: jest.fn().mockReturnValue('a'.repeat(32)) };
     prisma = { membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) } };
+    redis = { pubClient: {}, subClient: {} };
     gateway = new RealtimeGateway(
       jwt as unknown as JwtService,
       config as unknown as ConfigService,
       prisma as unknown as PrismaService,
+      redis as unknown as RedisService,
     );
+  });
+
+  describe('adapter setup', () => {
+    it('configures the Socket.IO Redis adapter using dedicated pub/sub clients', () => {
+      const adapter = jest.fn();
+      gateway.afterInit({ adapter } as any);
+      expect(adapter).toHaveBeenCalledTimes(1);
+      expect(typeof adapter.mock.calls[0][0]).toBe('function');
+    });
   });
 
   describe('handleConnection', () => {
