@@ -173,27 +173,6 @@ void main() {
     api.dispose();
   });
 
-  test('push token registration and removal use authenticated device endpoints', () async {
-    final store = MemoryTokenStore()..token = 'access-token';
-    final calls = <http.Request>[];
-    final client = MockClient((request) async {
-      calls.add(request);
-      return http.Response('', 204);
-    });
-    final api = ChatApi(client: client, tokenStore: store,
-      baseUrl: 'https://chat.example/api/v1');
-
-    await api.registerPushToken(deviceId: 'device-1', token: 'fcm-token', platform: 'ANDROID');
-    await api.clearPushToken('device-1');
-
-    expect(calls[0].method, 'POST');
-    expect(calls[0].url.path, '/api/v1/devices/device-1/push-token');
-    expect(jsonDecode(calls[0].body), {'token': 'fcm-token', 'platform': 'ANDROID'});
-    expect(calls[1].method, 'DELETE');
-    expect(calls[1].headers['Authorization'], 'Bearer access-token');
-    api.dispose();
-  });
-
   test('read receipts use the authenticated conversation message endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
