@@ -35,7 +35,7 @@ The project follows a zero-cost, no-new-account rule: no paid services, required
 
 ## Getting started
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The encrypted attachment design and its implementation gates are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
 
 ## Security
 
