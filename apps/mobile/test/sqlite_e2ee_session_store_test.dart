@@ -20,11 +20,11 @@ void main() {
     }
   });
 
-  String get path => '${directory.path}/sessions.db';
+  String databasePath() => '${directory.path}/sessions.db';
 
   test('encrypted database persists state and replay marker across reopen',
       () async {
-    final store = SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+    final store = SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
     final result = await store.commit(
       sessionId: 'session-1',
       expectedRevision: 0,
@@ -34,7 +34,7 @@ void main() {
     expect(result, E2eeCommitResult.committed);
     await store.close();
 
-    final bytes = await File(path).readAsBytes();
+    final bytes = await File(databasePath()).readAsBytes();
     expect(
       utf8.decode(bytes.take(15).toList(), allowMalformed: true),
       isNot('SQLite format 3'),
@@ -42,7 +42,7 @@ void main() {
     );
 
     final reopened =
-        SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+        SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
     final snapshot = await reopened.read('session-1');
     expect(snapshot?.revision, 1);
     expect(snapshot?.opaqueState, orderedEquals([11, 12, 13]));
@@ -57,7 +57,7 @@ void main() {
   });
 
   test('wrong key fails closed when opening an existing database', () async {
-    final store = SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+    final store = SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
     await store.commit(
       sessionId: 'session-1',
       expectedRevision: 0,
@@ -68,7 +68,7 @@ void main() {
 
     final wrongKey = Uint8List.fromList(List<int>.filled(32, 0xA5));
     expect(
-      () => SqliteE2eeSessionStore.open(path: path, databaseKey: wrongKey),
+      () => SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: wrongKey),
       throwsA(anything),
     );
   });
@@ -76,17 +76,17 @@ void main() {
   test('rejects an invalid database key length', () {
     expect(
       () => SqliteE2eeSessionStore.open(
-        path: path,
+        path: databasePath(),
         databaseKey: Uint8List.fromList([1, 2, 3]),
       ),
       throwsArgumentError,
     );
-    expect(File(path).existsSync(), isFalse);
+    expect(File(databasePath()).existsSync(), isFalse);
   });
 
   test('stale revisions and duplicate envelopes do not advance state',
       () async {
-    final store = SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+    final store = SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
     expect(
       await store.commit(
         sessionId: 'session-1',
@@ -129,8 +129,8 @@ void main() {
 
   test('independent database connections serialize competing commits',
       () async {
-    final first = SqliteE2eeSessionStore.open(path: path, databaseKey: key);
-    final second = SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+    final first = SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
+    final second = SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
 
     final results = await Future.wait([
       first.commit(
@@ -160,7 +160,7 @@ void main() {
   });
 
   test('deletion removes state and replay markers together', () async {
-    final store = SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+    final store = SqliteE2eeSessionStore.open(path: databasePath(), databaseKey: key);
     await store.commit(
       sessionId: 'session-1',
       expectedRevision: 0,
