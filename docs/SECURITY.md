@@ -5,7 +5,7 @@
 - Passwords are hashed with Argon2id; plaintext passwords are never persisted.
 - Access tokens are short-lived (15 minutes), signed with a deployment secret of at least 32 characters, and validated for issuer and audience.
 - Protected API routes must use the JWT guard. Never trust user IDs supplied in request bodies when an authenticated identity is available.
-- Global API throttling is enabled; registration and login have stricter per-route limits. Production deployments should use a shared Redis-backed throttling store across replicas.
+- Global API throttling is enabled; registration and login have stricter per-route limits. Redis-backed counters are shared across API replicas. Socket.IO handshakes are also rate-limited through Redis.
 - Do not log passwords, access tokens, private keys, plaintext messages or decrypted attachment content.
 
 ## End-to-end encryption
