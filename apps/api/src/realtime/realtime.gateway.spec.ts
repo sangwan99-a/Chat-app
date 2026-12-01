@@ -10,7 +10,7 @@ describe('RealtimeGateway', () => {
   const conversationId = '550e8400-e29b-41d4-a716-446655440000';
   let jwt: { verifyAsync: jest.Mock };
   let config: { get: jest.Mock };
-  let prisma: { membership: { findFirst: jest.Mock; findMany: jest.Mock } };
+  let prisma: { membership: { findFirst: jest.Mock; findMany: jest.Mock }; refreshSession: { findFirst: jest.Mock } };
   let redis: {
     pubClient: object;
     subClient: object;
@@ -42,6 +42,7 @@ describe('RealtimeGateway', () => {
     jwt = { verifyAsync: jest.fn() };
     config = { get: jest.fn().mockReturnValue('a'.repeat(32)) };
     prisma = {
+      refreshSession: { findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }) },
       membership: {
         findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }),
         findMany: jest.fn().mockResolvedValue([{ conversationId, userId: 'other-user' }]),
@@ -78,7 +79,7 @@ describe('RealtimeGateway', () => {
     it('announces online and offline status to shared conversation rooms', async () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1' });
       const client = socket('socket-1');
       client.handshake.auth = { token: 'valid-token' };
 
@@ -152,7 +153,7 @@ describe('RealtimeGateway', () => {
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      expect(client.data).toMatchObject({ userId, username: 'alice' });
+      expect(client.data).toMatchObject({ userId, username: 'alice', sessionFamilyId: 'family-1' });
       expect(redis.registerSocketPresence).toHaveBeenCalledWith(userId, expect.any(String));
       expect(client.disconnect).not.toHaveBeenCalled();
     });
