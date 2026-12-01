@@ -41,3 +41,7 @@ Before a production implementation is accepted:
 The crypto engine must commit the advanced ratchet state before releasing plaintext to the UI or ciphertext to the network. If a commit fails, the operation fails closed and the message must not be sent or displayed as successfully decrypted.
 
 No production `E2eeEngine` or `E2eeSessionStore` implementation is currently registered. The message composer remains disabled.
+
+## Current implementation evaluation
+
+A preferred prototype direction has been documented in [E2EE-SESSION-STORE-OPTIONS.md](E2EE-SESSION-STORE-OPTIONS.md): Drift with SQLite3MultipleCiphers, subject to native and web key-management, multi-tab, cipher-availability and crash-recovery gates. This is an evaluation only; no database dependency or production store has been added.
