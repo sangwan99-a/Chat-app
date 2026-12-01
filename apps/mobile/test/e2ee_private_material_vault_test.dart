@@ -22,7 +22,18 @@ class MemorySecretStorage implements SecretStorage {
   @override
   Future<Map<String, String>> readAll() async => Map.of(values);
 
+}
 
+class FailingDeleteSecretStorage extends MemorySecretStorage {
+  String? failOnDeleteKey;
+
+  @override
+  Future<void> delete(String key) async {
+    if (key == failOnDeleteKey) {
+      throw StateError('Simulated secure-storage deletion failure');
+    }
+    await super.delete(key);
+  }
 }
 
 void main() {
@@ -242,6 +253,36 @@ void main() {
       kind: PrivateMaterialKind.identityPrivateKey,
       recordId: 'record',
     ), throwsFormatException);
+  });
+
+
+  test('cleanup failure is surfaced and can be retried', () async {
+    final storage = FailingDeleteSecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    final bytes = Uint8List.fromList([3, 2, 1]);
+
+    for (final record in ['identity', 'signed-prekey', 'ratchet']) {
+      await vault.write(
+        accountId: 'account',
+        deviceId: 'device',
+        kind: PrivateMaterialKind.identityPrivateKey,
+        recordId: record,
+        bytes: bytes,
+      );
+    }
+
+    storage.failOnDeleteKey =
+        'chat.e2ee.v1.account.device.identityPrivateKey.signed-prekey';
+
+    await expectLater(
+      vault.deleteDevice(accountId: 'account', deviceId: 'device'),
+      throwsStateError,
+    );
+    expect(storage.values, hasLength(2));
+
+    storage.failOnDeleteKey = null;
+    await vault.deleteDevice(accountId: 'account', deviceId: 'device');
+    expect(storage.values, isEmpty);
   });
 
 }
