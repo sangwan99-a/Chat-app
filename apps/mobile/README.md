@@ -26,6 +26,12 @@ Signal Protocol, device identity/prekey generation, peer identity verification, 
 Access tokens expire after 15 minutes. The Flutter client stores both access and refresh tokens with flutter_secure_storage, rotates refresh tokens automatically after an authenticated request receives 401, retries that request once, and revokes the refresh session on sign-out. Web secure storage requires HTTPS or localhost.
 
 
+## Local E2EE private-material vault boundary
+
+A separate `E2eePrivateMaterialVault` now provides account- and device-scoped read/write/delete operations over the platform secure-storage adapter. It stores opaque bytes for identity private keys, signed/one-time prekey private material and ratchet session state. It is intentionally not connected to device registration, push, message APIs or the UI because no reviewed Signal implementation has been selected.
+
+The vault is storage plumbing, not a cryptographic implementation or a security certification. It does not generate keys, encrypt data itself, derive sessions, validate key formats, implement crash-safe ratchet transactions, or provide cross-device recovery. Only pass private bytes from the approved crypto adapter. Never send vault contents to the backend. Before production use, validate each platform's actual storage guarantees, backup/restore behavior, device-unlock policy, web HTTPS/origin requirements, Linux secret-service availability, and desktop keychain integration. In-memory test storage is used only in unit tests.
+
 ## Device key API transport (public material only)
 
 The Flutter API client now exposes transport methods for authenticated device registration, listing this account's active devices, uploading one-time prekeys, and retrieving a user's public key bundles. These methods are plumbing only: they do not generate keys, create sessions, verify signatures, or establish trust.
