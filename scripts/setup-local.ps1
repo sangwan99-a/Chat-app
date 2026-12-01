@@ -17,7 +17,7 @@ $envText = Get-Content $RootEnv -Raw
 if ($envText -match "(?m)^JWT_ACCESS_SECRET=replace-with-a-random-secret-at-least-32-characters\s*$") {
   $secret = node -p "require('node:crypto').randomBytes(48).toString('base64url')"
   $envText = [regex]::Replace($envText, "(?m)^JWT_ACCESS_SECRET=.*$", "JWT_ACCESS_SECRET=$secret")
-  Set-Content -Path $RootEnv -Value $envText -NoNewline
+  [System.IO.File]::WriteAllText($RootEnv, $envText, [System.Text.UTF8Encoding]::new($false))
 }
 
 # Nest and Prisma run from apps/api, so mirror the generated local-only config there.
