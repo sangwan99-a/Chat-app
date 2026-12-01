@@ -50,6 +50,14 @@ describe('JwtAuthGuard', () => {
     expect(request.user).toEqual({ id: 'user-123', username: 'chat_user' });
   });
 
+  it('rejects tokens whose refresh-session family has been revoked', async () => {
+    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access', sid: 'family-1' } as never);
+    prisma.refreshSession.findFirst.mockResolvedValue(null);
+    const { context } = contextFor('Bearer signed-token');
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
   it('rejects tokens with the wrong token type', async () => {
     jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'refresh', sid: 'family-1' } as never);
     const { context } = contextFor('Bearer signed-token');
