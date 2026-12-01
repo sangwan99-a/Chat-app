@@ -18,6 +18,7 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `GET /auth/me` — authenticated account profile.
 - `POST /devices` — register a device with public identity key, signed prekey, signature and one-time prekeys.
 - `GET /devices/me` — list the caller's active devices.
+- `POST /devices/:deviceId/one-time-prekeys` — replenish up to 100 unconsumed public one-time prekeys for an active device owned by the caller; batches are limited to 100 and duplicate IDs are rejected.
 - `DELETE /devices/:deviceId` — revoke one of the caller's devices.
 - `POST /devices/:deviceId/push-token` — register or rotate this device's FCM token and platform (ANDROID, IOS, WEB).
 - `DELETE /devices/:deviceId/push-token` — clear the push token for a device.
