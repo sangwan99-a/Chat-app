@@ -54,8 +54,6 @@ flutter create --platforms=android,ios,web,windows,macos,linux .
 
 Review the generated changes before committing them. This creates the Android Gradle/manifest and iOS Runner files needed for platform-specific configuration; do not replace the app's existing Dart source.
 
-## Firebase client notifications (Android/iOS scaffold)
+## Notifications
 
-The Flutter app initializes Firebase Messaging only on Android and iOS when native Firebase configuration is present. Foreground and background data messages display a generic local alert ("New message" / "Open Chat to view your message"); message text, ciphertext, attachments and keys are never included in notification UI. If Firebase is not configured, startup continues normally with push disabled.
-
-This is an optional integration only. It requires a Firebase project, native configuration files and (for iOS) APNs setup, so it conflicts with the default no-new-account/no-API-key policy. Do not ask the user to create these accounts or credentials. Push remains disabled by default; the app must continue to work without it. The token-binding method is retained as optional plumbing and may only be called after a real cryptographically registered device exists. Web and desktop push are not enabled.
+No third-party push SDK or Firebase project is required. The app receives realtime messages while connected and synchronizes history after reconnect. Background push notifications are not enabled: reliable delivery on iOS and many Android configurations depends on platform push infrastructure or vendor credentials. We will not add an account-dependent provider under the current zero-account requirement.
