@@ -3,6 +3,33 @@ import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
 @Injectable()
+const REGISTER_SOCKET_SCRIPT = `
+local members = redis.call('SMEMBERS', KEYS[1])
+for _, member in ipairs(members) do
+  if redis.call('EXISTS', ARGV[1] .. member) == 0 then
+    redis.call('SREM', KEYS[1], member)
+  end
+end
+redis.call('SET', ARGV[1] .. ARGV[2], ARGV[3], 'EX', ARGV[4])
+redis.call('SADD', KEYS[1], ARGV[2])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+return redis.call('SCARD', KEYS[1])
+`;
+
+const REMOVE_SOCKET_SCRIPT = `
+redis.call('DEL', ARGV[1] .. ARGV[2])
+redis.call('SREM', KEYS[1], ARGV[2])
+local members = redis.call('SMEMBERS', KEYS[1])
+for _, member in ipairs(members) do
+  if redis.call('EXISTS', ARGV[1] .. member) == 0 then
+    redis.call('SREM', KEYS[1], member)
+  end
+end
+local remaining = redis.call('SCARD', KEYS[1])
+if remaining == 0 then redis.call('DEL', KEYS[1]) end
+return remaining
+`;
+
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   readonly client: Redis;
@@ -23,6 +50,40 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     for (const connection of [this.client, this.pubClient, this.subClient]) {
       connection.on('error', (error) => this.logger.error(`Redis connection error: ${error.message}`));
     }
+  }
+
+  async registerSocketPresence(userId: string, socketId: string): Promise<boolean> {
+    const count = Number(await this.client.eval(
+      REGISTER_SOCKET_SCRIPT,
+      1,
+      `chat:presence:user:${userId}`,
+      'chat:presence:socket:',
+      socketId,
+      userId,
+      '90',
+    ));
+    return count === 1;
+  }
+
+  async refreshSocketPresence(userId: string, socketId: string): Promise<void> {
+    const userKey = `chat:presence:user:${userId}`;
+    const socketKey = `chat:presence:socket:${socketId}`;
+    await this.client.multi()
+      .set(socketKey, userId, 'EX', 90)
+      .sadd(userKey, socketId)
+      .expire(userKey, 90)
+      .exec();
+  }
+
+  async removeSocketPresence(userId: string, socketId: string): Promise<boolean> {
+    const remaining = Number(await this.client.eval(
+      REMOVE_SOCKET_SCRIPT,
+      1,
+      `chat:presence:user:${userId}`,
+      'chat:presence:socket:',
+      socketId,
+    ));
+    return remaining > 0;
   }
 
   async onModuleInit() {
