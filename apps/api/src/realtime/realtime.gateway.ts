@@ -122,6 +122,16 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     });
     if (!membership) return { ok: false, error: 'Not a conversation member' };
     await client.join(this.room(conversationId));
+    const participants = await this.prisma.membership.findMany({
+      where: { conversationId, leftAt: null, userId: { not: userId } },
+      select: { userId: true },
+    });
+    const onlineUserIds = (await Promise.all(
+      participants.map(async (participant) =>
+        (await this.redis.isUserOnline(participant.userId)) ? participant.userId : null,
+      ),
+    )).filter((id): id is string => id !== null);
+    client.emit('presence:snapshot', { conversationId, onlineUserIds });
     return { ok: true, conversationId };
   }
 
