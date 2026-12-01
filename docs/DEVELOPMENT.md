@@ -7,18 +7,25 @@
 - Node.js 22 LTS and npm
 - Flutter stable SDK (with Android, iOS and Web toolchains as appropriate)
 
-## Infrastructure
+## One-command local setup
 
-1. Copy `.env.example` to `.env`.
-2. Start local dependencies:
+The setup scripts generate the internal JWT signing secret locally, create ignored `.env` files, start the local containers, install dependencies, apply migrations, build the API, and run Flutter analysis/tests. They do not create external accounts or require API keys.
 
-   ```bash
-   docker compose up -d
-   ```
+Windows PowerShell:
 
-3. PostgreSQL is available on `localhost:5432`, Redis on `localhost:6379`, and MinIO on `localhost:9000` (console: `localhost:9001`).
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-local.ps1
+```
 
-The credentials in the Compose file are local-development-only. Replace them for any shared or deployed environment.
+Linux/macOS:
+
+```bash
+bash scripts/setup-local.sh
+```
+
+Prerequisites: Git, Node.js 22+, npm, Docker with Compose, and Flutter stable. These tools are installed locally once; no cloud account is needed.
+
+The scripts start PostgreSQL on `localhost:5432`, Redis on `localhost:6379`, and MinIO on `localhost:9000` (console: `localhost:9001`). Compose credentials are for local development only and must be changed before any shared deployment.
 
 ## API
 
