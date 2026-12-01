@@ -7,7 +7,7 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 1. Copy the root `.env.example` to `.env` and set a unique `JWT_ACCESS_SECRET` of at least 32 characters.
 2. Start local infrastructure from the repository root with `docker compose up -d`.
 3. From this directory run `npm install`, `npx prisma migrate deploy`, `npx prisma generate`, and `npm run start:dev`.
-4. The API listens at `http://localhost:3000/api/v1` by default.
+4. The API connects to Redis at `REDIS_URL` (default `redis://localhost:6379`) for shared request throttling and listens at `http://localhost:3000/api/v1` by default. Redis must be running before the API starts.
 
 ## Current HTTP endpoints
 
