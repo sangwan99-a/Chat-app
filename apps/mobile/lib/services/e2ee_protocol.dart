@@ -33,7 +33,7 @@ class E2eePublicKeyBundle {
     if (oneTimePreKeyId != null && oneTimePreKeyId! < 0) {
       throw ArgumentError.value(oneTimePreKeyId, 'oneTimePreKeyId');
     }
-    if (_oneTimePreKey != null && _oneTimePreKey!.isEmpty) {
+    if (_oneTimePreKey != null && _oneTimePreKey.isEmpty) {
       throw ArgumentError('One-time prekey cannot be empty.');
     }
   }
@@ -51,7 +51,7 @@ class E2eePublicKeyBundle {
   Uint8List get signedPreKey => Uint8List.fromList(_signedPreKey);
   Uint8List get signedPreKeySignature => Uint8List.fromList(_signedPreKeySignature);
   Uint8List? get oneTimePreKey =>
-      _oneTimePreKey == null ? null : Uint8List.fromList(_oneTimePreKey!);
+      _oneTimePreKey == null ? null : Uint8List.fromList(_oneTimePreKey);
   final int? oneTimePreKeyId;
 }
 
