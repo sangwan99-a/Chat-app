@@ -2,7 +2,6 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 
-@Injectable()
 const REGISTER_SOCKET_SCRIPT = `
 local members = redis.call('SMEMBERS', KEYS[1])
 for _, member in ipairs(members) do
@@ -42,6 +41,7 @@ if remaining == 0 then redis.call('DEL', KEYS[1]) end
 return remaining
 `;
 
+@Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   readonly client: Redis;
