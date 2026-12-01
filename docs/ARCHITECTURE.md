@@ -13,7 +13,7 @@ Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS 
 - **Redis** supports presence, rate limits, ephemeral state and Socket.IO scaling.
 - **S3-compatible storage** stores encrypted media blobs. Clients encrypt media before upload.
 - **LiveKit/WebRTC** provides audio/video rooms. Call signaling and room authorization are handled by the API.
-- **FCM** delivers push notifications. Notifications must not contain plaintext message content.
+- **Notifications:** no external push provider is assumed. Firebase Cloud Messaging is currently an optional integration requiring a Firebase project and credentials, so it is not part of the zero-account default. Investigate self-hosted/platform-native alternatives and document delivery limitations.
 
 ## Architecture approach
 
