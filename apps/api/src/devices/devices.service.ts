@@ -93,12 +93,21 @@ export class DevicesService {
   }
 
   async revoke(userId: string, deviceId: string) {
-    const result = await this.prisma.device.updateMany({
-      where: { id: deviceId, userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const result = await tx.device.updateMany({
+        where: { id: deviceId, userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      if (result.count !== 1) throw new NotFoundException('Active device not found');
+      // Until sessions are cryptographically bound to individual device records,
+      // revoke every account session rather than leave a possibly compromised one active.
+      await tx.refreshSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
     });
-    if (result.count !== 1) throw new NotFoundException('Active device not found');
-    return { revoked: true };
+    return { revoked: true, accountSessionsRevoked: true };
   }
 
   async getKeyBundle(username: string) {
