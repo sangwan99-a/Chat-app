@@ -92,13 +92,36 @@ describe('DevicesService', () => {
     expect(tx.oneTimePreKey.createMany).not.toHaveBeenCalled();
   });
 
-  it('revokes a device', async () => {
+  it('atomically revokes a device and all account sessions until sessions are device-bound', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
     const result = await service.revoke('user-1', 'device-1');
-    expect(result).toEqual({ revoked: true });
-    expect(prisma.device.updateMany).toHaveBeenCalledWith({
+
+    expect(result).toEqual({ revoked: true, accountSessionsRevoked: true });
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
       where: { id: 'device-1', userId: 'user-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
+    expect(tx.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.device.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not revoke sessions when the requested device is not active and owned', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      refreshSession: { updateMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.revoke('user-1', 'missing-device')).rejects.toThrow('Active device not found');
+    expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
   });
 
   it('claims one one-time prekey and returns only its public material', async () => {
