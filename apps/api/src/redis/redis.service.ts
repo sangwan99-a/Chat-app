@@ -1,6 +1,13 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
+import { createHash } from 'node:crypto';
+
+const SOCKET_HANDSHAKE_LIMIT_SCRIPT = `
+local hits = redis.call('INCR', KEYS[1])
+if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return hits
+`;
 
 const REGISTER_SOCKET_SCRIPT = `
 local members = redis.call('SMEMBERS', KEYS[1])
@@ -62,6 +69,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     for (const connection of [this.client, this.pubClient, this.subClient]) {
       connection.on('error', (error) => this.logger.error(`Redis connection error: ${error.message}`));
     }
+  }
+
+  async allowSocketHandshake(remoteAddress: string): Promise<boolean> {
+    const addressHash = createHash('sha256').update(remoteAddress).digest('hex');
+    const hits = Number(await this.client.eval(
+      SOCKET_HANDSHAKE_LIMIT_SCRIPT,
+      1,
+      `chat:throttle:socket-handshake:${addressHash}`,
+      '60',
+    ));
+    return hits <= 60;
   }
 
   async registerSocketPresence(userId: string, socketId: string): Promise<boolean> {
