@@ -10,7 +10,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Realtime:** Socket.IO
 - **Database:** PostgreSQL + Prisma
 - **Realtime scaling:** Redis-backed atomic API throttling, cross-instance Socket.IO broadcasts and multi-device online presence are implemented
-- **Media:** local MinIO is available in development; encrypted upload integration is planned
+- **Media:** local MinIO is available in development; the encrypted attachment protocol is specified, but upload/download APIs and client encryption are not implemented
 - **Calls:** planned WebRTC with a self-hosted SFU (no hosted LiveKit account)
 - **Notifications:** realtime while connected; no external push provider or account required
 - **Security:** E2EE is a requirement, not yet active; composer stays disabled until audited client cryptography is integrated
