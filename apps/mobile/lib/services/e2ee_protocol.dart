@@ -12,19 +12,19 @@ class E2eePublicKeyBundle {
     required Uint8List signedPreKeySignature,
     Uint8List? oneTimePreKey,
     this.oneTimePreKeyId,
-  })  : identityKey = Uint8List.fromList(identityKey),
-        signedPreKey = Uint8List.fromList(signedPreKey),
-        signedPreKeySignature = Uint8List.fromList(signedPreKeySignature),
-        oneTimePreKey =
+  })  : _identityKey = Uint8List.fromList(identityKey),
+        _signedPreKey = Uint8List.fromList(signedPreKey),
+        _signedPreKeySignature = Uint8List.fromList(signedPreKeySignature),
+        _oneTimePreKey =
             oneTimePreKey == null ? null : Uint8List.fromList(oneTimePreKey) {
     _requireIdentifier(accountId, 'accountId');
     _requireIdentifier(deviceId, 'deviceId');
     if (signedPreKeyId < 0) {
       throw ArgumentError.value(signedPreKeyId, 'signedPreKeyId');
     }
-    if (this.identityKey.isEmpty ||
-        this.signedPreKey.isEmpty ||
-        this.signedPreKeySignature.isEmpty) {
+    if (_identityKey.isEmpty ||
+        _signedPreKey.isEmpty ||
+        _signedPreKeySignature.isEmpty) {
       throw ArgumentError('Public identity, signed prekey and signature are required.');
     }
     if ((this.oneTimePreKey == null) != (oneTimePreKeyId == null)) {
@@ -33,18 +33,25 @@ class E2eePublicKeyBundle {
     if (oneTimePreKeyId != null && oneTimePreKeyId! < 0) {
       throw ArgumentError.value(oneTimePreKeyId, 'oneTimePreKeyId');
     }
-    if (this.oneTimePreKey != null && this.oneTimePreKey!.isEmpty) {
+    if (_oneTimePreKey != null && _oneTimePreKey!.isEmpty) {
       throw ArgumentError('One-time prekey cannot be empty.');
     }
   }
 
   final String accountId;
   final String deviceId;
-  final Uint8List identityKey;
-  final Uint8List signedPreKey;
+  final Uint8List _identityKey;
+  final Uint8List _signedPreKey;
   final int signedPreKeyId;
-  final Uint8List signedPreKeySignature;
-  final Uint8List? oneTimePreKey;
+  final Uint8List _signedPreKeySignature;
+  final Uint8List? _oneTimePreKey;
+
+  /// Return copies so callers cannot mutate validated public key material.
+  Uint8List get identityKey => Uint8List.fromList(_identityKey);
+  Uint8List get signedPreKey => Uint8List.fromList(_signedPreKey);
+  Uint8List get signedPreKeySignature => Uint8List.fromList(_signedPreKeySignature);
+  Uint8List? get oneTimePreKey =>
+      _oneTimePreKey == null ? null : Uint8List.fromList(_oneTimePreKey!);
   final int? oneTimePreKeyId;
 }
 
@@ -55,19 +62,20 @@ class E2eeCiphertextEnvelope {
     required this.envelopeId,
     required this.protocolVersion,
     required Uint8List ciphertext,
-  }) : ciphertext = Uint8List.fromList(ciphertext) {
+  }) : _ciphertext = Uint8List.fromList(ciphertext) {
     _requireIdentifier(envelopeId, 'envelopeId');
     if (protocolVersion < 1) {
       throw ArgumentError.value(protocolVersion, 'protocolVersion');
     }
-    if (this.ciphertext.isEmpty) {
+    if (_ciphertext.isEmpty) {
       throw ArgumentError('Ciphertext cannot be empty.');
     }
   }
 
   final String envelopeId;
   final int protocolVersion;
-  final Uint8List ciphertext;
+  final Uint8List _ciphertext;
+  Uint8List get ciphertext => Uint8List.fromList(_ciphertext);
 }
 
 /// A snapshot of opaque ratchet/session state. It must only be interpreted by
@@ -77,17 +85,18 @@ class E2eeSessionSnapshot {
     required this.sessionId,
     required this.revision,
     required Uint8List opaqueState,
-  }) : opaqueState = Uint8List.fromList(opaqueState) {
+  }) : _opaqueState = Uint8List.fromList(opaqueState) {
     _requireIdentifier(sessionId, 'sessionId');
     if (revision < 0) throw ArgumentError.value(revision, 'revision');
-    if (this.opaqueState.isEmpty) {
+    if (_opaqueState.isEmpty) {
       throw ArgumentError('Session state cannot be empty.');
     }
   }
 
   final String sessionId;
   final int revision;
-  final Uint8List opaqueState;
+  final Uint8List _opaqueState;
+  Uint8List get opaqueState => Uint8List.fromList(_opaqueState);
 }
 
 /// Result of an atomic compare-and-swap commit. The store must atomically
