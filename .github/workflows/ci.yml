@@ -60,7 +60,19 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
-      - run: flutter test
+      - name: Run Flutter tests (retry transient native asset downloads)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if flutter test; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Flutter test attempt $attempt failed; retrying in 15 seconds..."
+              sleep 15
+            fi
+          done
+          exit 1
 
   flutter-android-web:
     if: github.event_name == 'workflow_dispatch'
