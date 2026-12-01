@@ -18,12 +18,13 @@ describe('RealtimeGateway', () => {
     refreshSocketPresence: jest.Mock;
     removeSocketPresence: jest.Mock;
     isUserOnline: jest.Mock;
+    allowSocketHandshake: jest.Mock;
   };
   let gateway: RealtimeGateway;
 
   const socket = (id = 'socket-default') => ({
     id,
-    handshake: { headers: {}, auth: {} },
+    handshake: { headers: {}, auth: {}, address: '127.0.0.1' },
     data: {} as Record<string, unknown>,
     disconnect: jest.fn(),
     join: jest.fn().mockResolvedValue(undefined),
@@ -53,6 +54,7 @@ describe('RealtimeGateway', () => {
       refreshSocketPresence: jest.fn().mockResolvedValue(undefined),
       removeSocketPresence: jest.fn().mockResolvedValue(false),
       isUserOnline: jest.fn().mockResolvedValue(true),
+      allowSocketHandshake: jest.fn().mockResolvedValue(true),
     };
     gateway = new RealtimeGateway(
       jwt as unknown as JwtService,
@@ -104,6 +106,25 @@ describe('RealtimeGateway', () => {
       await gateway.handleDisconnect(client);
       expect(emit).toHaveBeenCalledTimes(1);
       expect(emit).toHaveBeenCalledWith('presence:update', { userId, status: 'online' });
+    });
+
+    it('disconnects when the Redis handshake rate limit is exceeded', async () => {
+      redis.allowSocketHandshake.mockResolvedValue(false);
+      const client = socket();
+      client.handshake.auth = { token: 'valid-token' };
+      await gateway.handleConnection(client);
+      expect(redis.allowSocketHandshake).toHaveBeenCalledWith('127.0.0.1');
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(jwt.verifyAsync).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the Redis handshake limiter is unavailable', async () => {
+      redis.allowSocketHandshake.mockRejectedValue(new Error('Redis unavailable'));
+      const client = socket();
+      client.handshake.auth = { token: 'valid-token' };
+      await gateway.handleConnection(client);
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(jwt.verifyAsync).not.toHaveBeenCalled();
     });
 
     it('disconnects when no token is supplied', async () => {
