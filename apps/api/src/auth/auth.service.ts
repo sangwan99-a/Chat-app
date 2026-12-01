@@ -129,33 +129,40 @@ export class AuthService {
 
     return {
       user: existing.user,
-      ...(await this.issueAccessToken(existing.user.id, existing.user.username)),
+      ...(await this.issueAccessToken(existing.user.id, existing.user.username, existing.familyId)),
       refreshToken: nextToken,
       refreshTokenExpiresAt: nextExpiry.toISOString(),
     };
   }
 
   async logout(rawToken: string) {
-    await this.prisma.refreshSession.updateMany({
-      where: { tokenHash: this.hashToken(rawToken), revokedAt: null },
-      data: { revokedAt: new Date() },
+    const session = await this.prisma.refreshSession.findUnique({
+      where: { tokenHash: this.hashToken(rawToken) },
+      select: { familyId: true },
     });
+    if (session) {
+      await this.prisma.refreshSession.updateMany({
+        where: { familyId: session.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
     return { revoked: true };
   }
 
   private async createSession(userId: string, username: string) {
     const refreshToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_SESSION_MS);
+    const familyId = randomUUID();
     await this.prisma.refreshSession.create({
       data: {
         userId,
-        familyId: randomUUID(),
+        familyId,
         tokenHash: this.hashToken(refreshToken),
         expiresAt,
       },
     });
     return {
-      ...(await this.issueAccessToken(userId, username)),
+      ...(await this.issueAccessToken(userId, username, familyId)),
       refreshToken,
       refreshTokenExpiresAt: expiresAt.toISOString(),
     };
@@ -165,13 +172,13 @@ export class AuthService {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private async issueAccessToken(userId: string, username: string) {
+  private async issueAccessToken(userId: string, username: string, familyId: string) {
     const secret = this.config.get<string>('JWT_ACCESS_SECRET');
     if (!secret || secret.length < 32) {
       throw new Error('JWT_ACCESS_SECRET must be configured with at least 32 characters');
     }
     const accessToken = await this.jwt.signAsync(
-      { sub: userId, username, typ: 'access' },
+      { sub: userId, username, typ: 'access', sid: familyId },
       { secret, expiresIn: '15m', issuer: 'chat-api', audience: 'chat-clients' },
     );
     return { accessToken, tokenType: 'Bearer', expiresIn: 900 };
