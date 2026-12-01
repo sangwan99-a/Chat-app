@@ -78,7 +78,7 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
 
       return SqliteE2eeSessionStore._(database);
     } catch (_) {
-      database.dispose();
+      database.close();
       rethrow;
     }
   }
@@ -234,7 +234,7 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
 
   Future<void> close() async {
     if (_closed) return;
-    _database.dispose();
+    _database.close();
     _closed = true;
   }
 
