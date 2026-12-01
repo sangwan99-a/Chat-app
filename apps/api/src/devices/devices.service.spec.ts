@@ -19,6 +19,79 @@ describe('DevicesService', () => {
     service = new DevicesService(prisma);
   });
 
+  it('uploads additional one-time prekeys to an owned active device', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: {
+        count: jest.fn().mockResolvedValue(12),
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.uploadOneTimePreKeys('user-1', 'device-1', {
+      oneTimePreKeys: [
+        { keyId: 101, publicKey: 'public-key-101' },
+        { keyId: 102, publicKey: 'public-key-102' },
+      ],
+    });
+
+    expect(result).toEqual({ uploaded: 2, remaining: 14 });
+    expect(tx.device.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'device-1', userId: 'user-1', revokedAt: null },
+      data: { lastSeenAt: expect.any(Date) },
+    }));
+    expect(tx.oneTimePreKey.createMany).toHaveBeenCalledWith({
+      data: [
+        { deviceId: 'device-1', keyId: 101, publicKey: 'public-key-101' },
+        { deviceId: 'device-1', keyId: 102, publicKey: 'public-key-102' },
+      ],
+    });
+  });
+
+  it('rejects duplicate prekey IDs in one upload batch', async () => {
+    await expect(service.uploadOneTimePreKeys('user-1', 'device-1', {
+      oneTimePreKeys: [
+        { keyId: 101, publicKey: 'public-key-101' },
+        { keyId: 101, publicKey: 'public-key-duplicate' },
+      ],
+    })).rejects.toThrow('One-time prekey IDs must be unique within a batch');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('caps each device at 100 unconsumed one-time prekeys', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: {
+        count: jest.fn().mockResolvedValue(100),
+        createMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.uploadOneTimePreKeys('user-1', 'device-1', {
+      oneTimePreKeys: [{ keyId: 101, publicKey: 'public-key-101' }],
+    })).rejects.toThrow('At most 100 unconsumed one-time prekeys are allowed per device');
+    expect(tx.oneTimePreKey.createMany).not.toHaveBeenCalled();
+  });
+
+  it('does not replenish a device that is not active and owned by the caller', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      oneTimePreKey: {
+        count: jest.fn(),
+        createMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.uploadOneTimePreKeys('user-1', 'other-device', {
+      oneTimePreKeys: [{ keyId: 101, publicKey: 'public-key-101' }],
+    })).rejects.toThrow('Active device not found');
+    expect(tx.oneTimePreKey.count).not.toHaveBeenCalled();
+    expect(tx.oneTimePreKey.createMany).not.toHaveBeenCalled();
+  });
+
   it('revokes a device and removes its push token', async () => {
     const result = await service.revoke('user-1', 'device-1');
     expect(result).toEqual({ revoked: true });
