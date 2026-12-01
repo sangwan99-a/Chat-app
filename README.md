@@ -10,9 +10,9 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Realtime:** Socket.IO
 - **Database:** PostgreSQL + Prisma
 - **Cache and presence:** Redis
-- **Media:** S3-compatible object storage
-- **Calls:** WebRTC through LiveKit
-- **Push:** Firebase Cloud Messaging
+- **Media:** local MinIO by default; self-hosted S3-compatible storage
+- **Calls:** WebRTC; self-hosted SFU only if needed (no hosted LiveKit account assumed)
+- **Push:** optional; no external push account or API key assumed
 - **Security:** End-to-end encryption designed into the messaging protocol
 
 ## Repository layout
