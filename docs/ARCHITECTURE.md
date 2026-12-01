@@ -10,8 +10,8 @@ Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS 
 - **NestJS API** provides authentication, user/profile, conversation, message metadata, upload authorization and administration endpoints.
 - **Socket.IO gateway** delivers realtime events. PostgreSQL remains the source of truth; a transactional outbox records events in the same transaction as message/receipt changes and retries gateway publication. Sockets remain a delivery channel, not a durable per-device delivery guarantee.
 - **PostgreSQL** stores accounts, devices, conversations, membership, message envelopes and delivery metadata.
-- **Redis** supports presence, rate limits, ephemeral state and Socket.IO scaling.
-- **MinIO (local/self-hosted)** is the default S3-compatible store for encrypted media blobs. Clients must encrypt media before upload; cloud storage is not assumed.
+- **Redis** is included in local development infrastructure but is not yet wired into the API. Shared rate limits, presence, ephemeral state and Socket.IO scaling remain planned.
+- **MinIO (local/self-hosted)** is available as the planned S3-compatible store for encrypted media blobs. Media upload/download APIs and client-side attachment encryption are not yet implemented.
 - **WebRTC calling** is a planned feature. Use a self-hosted open-source SFU only after selecting and validating a solution; no hosted LiveKit account is assumed.
 - **Notifications:** Socket.IO delivers events while clients are connected; REST synchronization recovers missed messages after reconnect. Background push is not implemented, and no third-party push SDK or provider account is required.
 
@@ -40,5 +40,5 @@ The initial repository scaffold is not yet an E2EE-secure messaging product. Do 
 - Use stable message IDs and idempotency keys.
 - Support reconnect with cursor-based message synchronization.
 - Use transactional outbox/background delivery to avoid lost events.
-- Add Redis adapter when running multiple API instances.
+- Integrate Redis-backed throttling and a Socket.IO Redis adapter before running multiple API instances.
 - Add metrics, structured logs, tracing, backups and restore drills before production.
