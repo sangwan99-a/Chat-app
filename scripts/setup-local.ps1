@@ -48,6 +48,7 @@ try {
 
 Write-Host ""
 Write-Host "Chat local setup is complete."
+Write-Host "Local services: PostgreSQL :5432 | Redis :6379 | MinIO :9000"
 Write-Host "Start the API: cd apps/api; npm run start:dev"
 Write-Host "Run the app: cd apps/mobile; flutter run -d chrome"
 Write-Host "No third-party account or API key was used."
