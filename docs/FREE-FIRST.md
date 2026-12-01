@@ -21,8 +21,8 @@ This is a mandatory product constraint for Chat.
 ## Current architecture consequences
 
 - PostgreSQL, Redis and MinIO run locally through Docker Compose.
-- The API and Flutter client must remain usable without Firebase credentials.
-- Firebase Cloud Messaging is not a default dependency for working push delivery: its current sender requires a Firebase project/service account and the native client requires Firebase configuration. Keep this integration optional and disabled unless the user explicitly changes the no-account rule. Investigate self-hosted push options, while clearly documenting platform restrictions.
+- The API and Flutter client must remain usable without Firebase credentials or any external push-provider account.
+- Firebase SDKs and sender integration have been removed from the default build. Realtime delivery works while connected; background push is deferred until a genuinely account-free, platform-compatible design is proven.
 - Hosted LiveKit is not the default. Prefer a self-hosted WebRTC/SFU path only if it can be run and maintained without a paid account or key.
 - S3-compatible media storage should use the local MinIO service in development; no cloud storage account is assumed.
 - Production hosting is not promised to be free. Document self-hosting on hardware the user controls and the network, domain, electricity, backup and bandwidth trade-offs.
