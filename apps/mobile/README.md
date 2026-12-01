@@ -26,6 +26,14 @@ Signal Protocol, device identity/prekey generation, peer identity verification, 
 Access tokens expire after 15 minutes. The Flutter client stores both access and refresh tokens with flutter_secure_storage, rotates refresh tokens automatically after an authenticated request receives 401, retries that request once, and revokes the refresh session on sign-out. Web secure storage requires HTTPS or localhost.
 
 
+## Device key API transport (public material only)
+
+The Flutter API client now exposes transport methods for authenticated device registration, listing this account's active devices, uploading one-time prekeys, and retrieving a user's public key bundles. These methods are plumbing only: they do not generate keys, create sessions, verify signatures, or establish trust.
+
+Only public protocol material produced by the eventual reviewed cryptography implementation may be passed to `registerDevice` or `uploadOneTimePreKeys`. Never pass private identity keys, private prekeys, session state, recovery secrets, plaintext, or locally encrypted storage blobs to the API. Before using a fetched bundle, the client must verify its signed-prekey signature and authenticate the identity key through the user-verification flow. The server currently returns public bundle data but does not validate its cryptographic signatures.
+
+No production UI currently calls these registration methods; device registration remains blocked until the approved cryptography library, secure private-key storage, device lifecycle, and peer-verification flows are implemented and tested.
+
 ## Realtime Flutter client
 
 The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays envelope metadata only; it intentionally does not decode or display payloads as plaintext. The API cannot cryptographically verify that a submitted base64 payload is ciphertext. Message composition remains disabled until verified client-side encryption keys and a reviewed protocol implementation are available.
