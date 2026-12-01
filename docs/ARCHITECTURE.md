@@ -40,5 +40,5 @@ The initial repository scaffold is not yet an E2EE-secure messaging product. Do 
 - Use stable message IDs and idempotency keys.
 - Support reconnect with cursor-based message synchronization.
 - Use transactional outbox/background delivery to avoid lost events.
-- Integrate Redis-backed throttling and a Socket.IO Redis adapter before running multiple API instances.
+- Use Redis-backed throttling and the Socket.IO Redis adapter for shared rate limits and cross-instance room broadcasts. Add presence leases, metrics, structured logs, tracing, backups and restore drills before production.
 - Add metrics, structured logs, tracing, backups and restore drills before production.
