@@ -45,3 +45,6 @@ No production `E2eeEngine` or `E2eeSessionStore` implementation is currently reg
 ## Current implementation evaluation
 
 A native-only encrypted SQLite prototype is implemented in `apps/mobile/lib/services/sqlite_e2ee_session_store.dart`, using the sqlite3 package with SQLite3MultipleCiphers. It is deliberately not registered in the app or crypto engine. Its caller-supplied key manager, real-device validation, crash-recovery testing and web adapter are still missing. See [E2EE-SESSION-STORE-OPTIONS.md](E2EE-SESSION-STORE-OPTIONS.md).
+
+
+The separate `E2eePrivateMaterialVault` supports scoped deletion of all stored private-material records for a device or account. This cleanup is sequential and is not atomic; a platform storage failure may leave partial records. Callers must surface failure and retry. It must not be treated as a substitute for secure key lifecycle, key rotation or recovery.
