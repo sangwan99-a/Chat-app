@@ -1,7 +1,7 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, PushPlatform } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
-import { RegisterDeviceDto, RegisterPushTokenDto } from './device.dto';
+import { RegisterDeviceDto, RegisterPushTokenDto, UploadOneTimePreKeysDto } from './device.dto';
 
 @Injectable()
 export class DevicesService {
@@ -32,6 +32,45 @@ export class DevicesService {
       },
     });
     return { device };
+  }
+
+  async uploadOneTimePreKeys(userId: string, deviceId: string, dto: UploadOneTimePreKeysDto) {
+    const keyIds = dto.oneTimePreKeys.map((key) => key.keyId);
+    if (new Set(keyIds).size !== keyIds.length) {
+      throw new BadRequestException('One-time prekey IDs must be unique within a batch');
+    }
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        // Touching the owned device row serializes concurrent replenishment and revocation.
+        const active = await tx.device.updateMany({
+          where: { id: deviceId, userId, revokedAt: null },
+          data: { lastSeenAt: new Date() },
+        });
+        if (active.count !== 1) throw new NotFoundException('Active device not found');
+
+        const pendingCount = await tx.oneTimePreKey.count({
+          where: { deviceId, consumedAt: null },
+        });
+        if (pendingCount + dto.oneTimePreKeys.length > 100) {
+          throw new BadRequestException('At most 100 unconsumed one-time prekeys are allowed per device');
+        }
+
+        const inserted = await tx.oneTimePreKey.createMany({
+          data: dto.oneTimePreKeys.map((key) => ({
+            deviceId,
+            keyId: key.keyId,
+            publicKey: key.publicKey,
+          })),
+        });
+        return { uploaded: inserted.count, remaining: pendingCount + inserted.count };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('A one-time prekey ID is already registered for this device');
+      }
+      throw error;
+    }
   }
 
   async listMine(userId: string) {
