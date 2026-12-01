@@ -21,7 +21,8 @@ describe('RealtimeGateway', () => {
   };
   let gateway: RealtimeGateway;
 
-  const socket = () => ({
+  const socket = (id = 'socket-default') => ({
+    id,
     handshake: { headers: {}, auth: {} },
     data: {} as Record<string, unknown>,
     disconnect: jest.fn(),
@@ -76,8 +77,7 @@ describe('RealtimeGateway', () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
       jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
-      const client = socket();
-      client.id = 'socket-1';
+      const client = socket('socket-1');
       client.handshake.auth = { token: 'valid-token' };
 
       await gateway.handleConnection(client);
@@ -97,8 +97,7 @@ describe('RealtimeGateway', () => {
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
       jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
       redis.removeSocketPresence.mockResolvedValue(true);
-      const client = socket();
-      client.id = 'socket-2';
+      const client = socket('socket-2');
       client.handshake.auth = { token: 'valid-token' };
 
       await gateway.handleConnection(client);
