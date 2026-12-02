@@ -177,6 +177,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (index < 0) return;
     setState(() {
       _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'pinnedAt': null, 'pinnedById': null};
+      _pinnedMessages.removeWhere((message) => message['id'] == event['id']);
     });
   }
 
@@ -199,8 +200,25 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (messageId is! String) return;
     final index = _messages.indexWhere((message) => message['id'] == messageId);
     if (index < 0) return;
-    setState(() => _messages[index] = {..._messages[index],
-      'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']});
+    final updated = {..._messages[index],
+      'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']};
+    setState(() {
+      _messages[index] = updated;
+      _pinnedMessages.removeWhere((message) => message['id'] == messageId);
+      if (event['pinnedAt'] != null && updated['deletedAt'] == null) {
+        _pinnedMessages.insert(0, {
+          'id': messageId,
+          'senderId': updated['senderId'],
+          'senderDeviceId': updated['senderDeviceId'],
+          'kind': updated['kind'],
+          'protocolVersion': updated['protocolVersion'],
+          'createdAt': updated['createdAt'],
+          'pinnedAt': event['pinnedAt'],
+          'pinnedById': event['pinnedById'],
+        });
+        if (_pinnedMessages.length > 100) _pinnedMessages.removeLast();
+      }
+    });
   }
 
   Future<void> _refreshPinnedMessages() async {
