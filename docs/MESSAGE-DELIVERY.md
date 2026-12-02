@@ -11,4 +11,3 @@
 - Background push is intentionally deferred under the free-first policy. Realtime delivery requires an active connection; do not add provider credentials, paid services or content-bearing notifications as a shortcut.
 
 - `GET /api/v1/conversations/:conversationId/messages/pinned` returns up to 100 active pinned message metadata records to current members; ciphertext and content are deliberately omitted. The mobile thread shows a compact pinned-message tray and metadata-only list.
-\n- Realtime pin/unpin events update the pinned tray on every connected member's client; deletion removes the message from that tray immediately. The tray remains capped at the API's 100-item window.\n
