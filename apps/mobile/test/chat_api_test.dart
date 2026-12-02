@@ -229,6 +229,21 @@ void main() {
     api.dispose();
   });
 
+  test('message deletion uses the authenticated conversation-scoped endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages/message-1');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      return jsonResponse(200, {'deleted': true, 'messageId': 'message-1'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.deleteMessage(conversationId: 'conversation-1', messageId: 'message-1');
+    api.dispose();
+  });
+
   test('read receipts use the authenticated conversation message endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
