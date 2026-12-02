@@ -122,6 +122,15 @@ class ChatApi {
 
   Future<Map<String, dynamic>> me() => _request('GET', '/auth/me');
 
+  Future<List<Map<String, dynamic>>> searchUsers(String query) async {
+    final normalized = query.trim();
+    if (normalized.length < 3) return const [];
+    final result = await _request('GET',
+      '/users/search?query=${Uri.encodeQueryComponent(normalized)}');
+    final items = result['users'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
   Future<List<Map<String, dynamic>>> conversations() async {
     final result = await _request('GET', '/conversations');
     final items = result['conversations'];
