@@ -11,9 +11,43 @@ export class MessagesService {
   private async assertMember(userId: string, conversationId: string) {
     const membership = await this.prisma.membership.findFirst({
       where: { userId, conversationId, leftAt: null },
-      select: { id: true },
+      select: { id: true, role: true, conversation: { select: { type: true } } },
     });
     if (!membership) throw new ForbiddenException('You are not an active member of this conversation');
+    return membership;
+  }
+
+  async setPinned(userId: string, conversationId: string, messageId: string, pinned: boolean) {
+    const membership = await this.assertMember(userId, conversationId);
+    if (membership.conversation.type === 'GROUP' && membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+      throw new ForbiddenException('Only group owners and admins can pin messages');
+    }
+    const existing = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId, deletedAt: null },
+      select: { id: true, pinnedAt: true, pinnedById: true },
+    });
+    if (!existing) throw new NotFoundException('Message not found');
+    if (pinned && existing.pinnedAt) return { pinned: true, messageId, pinnedAt: existing.pinnedAt, pinnedById: existing.pinnedById };
+    if (!pinned && !existing.pinnedAt) return { pinned: false, messageId, pinnedAt: null, pinnedById: null };
+    const pinnedAt = pinned ? new Date() : null;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.message.updateMany({
+        where: { id: messageId, conversationId, deletedAt: null, ...(pinned ? { pinnedAt: null } : { pinnedAt: { not: null } }) },
+        data: { pinnedAt, pinnedById: pinned ? userId : null },
+      });
+      if (changed.count === 1) {
+        await tx.outboxEvent.create({ data: {
+          eventType: 'message:pinned', aggregateId: conversationId,
+          payload: { messageId, conversationId, pinned, pinnedAt, pinnedById: pinned ? userId : null },
+        } });
+      }
+      return changed.count;
+    });
+    if (result === 0) {
+      const latest = await this.prisma.message.findFirst({ where: { id: messageId, conversationId }, select: { pinnedAt: true, pinnedById: true } });
+      return { pinned: Boolean(latest?.pinnedAt), messageId, pinnedAt: latest?.pinnedAt ?? null, pinnedById: latest?.pinnedById ?? null };
+    }
+    return { pinned, messageId, pinnedAt, pinnedById: pinned ? userId : null };
   }
 
   async send(userId: string, conversationId: string, dto: SendMessageDto) {
@@ -196,6 +230,8 @@ export class MessagesService {
         createdAt: true,
         editedAt: true,
         deletedAt: true,
+        pinnedAt: true,
+        pinnedById: true,
         receipts: {
           select: { userId: true, deliveredAt: true, readAt: true },
         },

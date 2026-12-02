@@ -18,8 +18,8 @@ describe('MessagesService', () => {
 
   beforeEach(() => {
     prisma = {
-      membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) },
-      message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
+      membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', role: 'MEMBER', conversation: { type: 'DIRECT' } }) },
+      message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), updateMany: jest.fn() },
       reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
@@ -195,6 +195,46 @@ describe('MessagesService', () => {
       prisma.reaction.deleteMany.mockResolvedValue({ count: 0 });
       await expect(service.removeReaction(userId, conversationId, 'message-1')).resolves.toEqual({ removed: false });
       expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('message pinning', () => {
+    it('allows direct-conversation members to pin and emits a transactional outbox event', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt: null, pinnedById: null });
+      prisma.message.updateMany.mockResolvedValue({ count: 1 });
+      const result = await service.setPinned(userId, conversationId, 'message-1', true);
+      expect(result).toMatchObject({ pinned: true, messageId: 'message-1', pinnedAt: expect.any(Date), pinnedById: userId });
+      expect(prisma.message.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'message-1', conversationId, deletedAt: null, pinnedAt: null },
+        data: { pinnedAt: expect.any(Date), pinnedById: userId },
+      }));
+      expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'message:pinned', aggregateId: conversationId,
+          payload: expect.objectContaining({ messageId: 'message-1', pinned: true, pinnedById: userId }) }),
+      }));
+    });
+    it('restricts group pinning to owners and admins', async () => {
+      prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1', role: 'MEMBER', conversation: { type: 'GROUP' } });
+      await expect(service.setPinned(userId, conversationId, 'message-1', true)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.message.findFirst).not.toHaveBeenCalled();
+    });
+    it('allows group admins to unpin and rejects missing or deleted messages', async () => {
+      prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1', role: 'ADMIN', conversation: { type: 'GROUP' } });
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt: new Date(), pinnedById: userId });
+      prisma.message.updateMany.mockResolvedValue({ count: 1 });
+      await expect(service.setPinned(userId, conversationId, 'message-1', false)).resolves.toEqual({
+        pinned: false, messageId: 'message-1', pinnedAt: null, pinnedById: null,
+      });
+      prisma.message.findFirst.mockResolvedValue(null);
+      await expect(service.setPinned(userId, conversationId, 'missing', true)).rejects.toBeInstanceOf(NotFoundException);
+    });
+    it('keeps repeated pin operations idempotent', async () => {
+      const pinnedAt = new Date();
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt, pinnedById: userId });
+      await expect(service.setPinned(userId, conversationId, 'message-1', true)).resolves.toEqual({
+        pinned: true, messageId: 'message-1', pinnedAt, pinnedById: userId,
+      });
+      expect(prisma.message.updateMany).not.toHaveBeenCalled();
     });
   });
 
