@@ -208,16 +208,81 @@ class _ConversationsPageState extends State<ConversationsPage> {
 
   Future<void> _newChat() async {
     _username.clear();
-    final name = await showDialog<String>(context: context, builder: (context) => AlertDialog(
-      title: const Text('Start a conversation'),
-      content: TextField(controller: _username, autofocus: true,
-        decoration: const InputDecoration(labelText: 'Username'),
-        onSubmitted: (v) => Navigator.pop(context, v.trim())),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, _username.text.trim()),
-          child: const Text('Continue')),
-      ]));
+    var results = <Map<String, dynamic>>[];
+    var searching = false;
+    var query = '';
+    String? searchError;
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Start a conversation'),
+          content: SizedBox(width: 420, child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _username,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Search people',
+                  hintText: 'Enter a username or name',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) async {
+                  query = value.trim();
+                  if (query.length < 3) {
+                    setDialogState(() { results = []; searching = false; searchError = null; });
+                    return;
+                  }
+                  setDialogState(() { searching = true; searchError = null; });
+                  final requested = query;
+                  try {
+                    final found = await widget.api.searchUsers(requested);
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { results = found; searching = false; });
+                    }
+                  } on ChatApiException catch (e) {
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { searchError = e.message; searching = false; });
+                    }
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              if (searching) const LinearProgressIndicator(),
+              if (searchError != null) Text(searchError!,
+                style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
+              if (query.length < 3) const Text('Type at least 3 characters to find people.'),
+              if (query.length >= 3 && !searching && searchError == null && results.isEmpty)
+                const Text('No matching people found.'),
+              if (results.isNotEmpty) SizedBox(
+                height: 240,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: results.length,
+                  itemBuilder: (context, index) {
+                    final user = results[index];
+                    final display = user['displayName'] as String? ?? user['username'] as String? ?? 'User';
+                    final username = user['username'] as String? ?? '';
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
+                      title: Text(display, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('@$username'),
+                      onTap: () => Navigator.pop(dialogContext, user),
+                    );
+                  },
+                ),
+              ),
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          ],
+        ),
+      ),
+    );
+    final name = selected?['username'] as String?;
     if (name == null || name.isEmpty || !mounted) return;
     setState(() => _creating = true);
     try {
