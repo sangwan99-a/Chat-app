@@ -33,6 +33,19 @@ export class DevicesController {
     return this.devices.revoke(user.id, deviceId);
   }
 
+  @Get('installations/me')
+  listInstallations(@CurrentUser() user: AuthenticatedUser) {
+    return this.devices.listInstallations(user.id);
+  }
+
+  @Delete('installations/:installationId')
+  revokeInstallation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('installationId') installationId: string,
+  ) {
+    return this.devices.revokeInstallation(user.id, installationId);
+  }
+
   @Get('keys/:username')
   getKeyBundle(@Param('username') username: string) {
     return this.devices.getKeyBundle(username);
