@@ -55,7 +55,7 @@ export class JwtAuthGuard implements CanActivate {
         throw new UnauthorizedException('Invalid access token');
       }
       const activeFamily = await this.prisma.refreshSession.findFirst({
-        where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { revokedAt: null } },
+        where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { is: { revokedAt: null } } },
         select: { id: true },
       });
       if (!activeFamily) throw new UnauthorizedException('Session has been revoked');
