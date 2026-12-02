@@ -1,5 +1,5 @@
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength, Matches } from 'class-validator';
-import { ConversationType } from '@prisma/client';
+import { ConversationType, MemberRole } from '@prisma/client';
 
 export class CreateConversationDto {
   @IsEnum(ConversationType)
@@ -22,6 +22,11 @@ export class UpdateGroupDto {
   @IsNotEmpty()
   @MaxLength(100)
   title!: string;
+}
+
+export class UpdateGroupMemberRoleDto {
+  @IsEnum([MemberRole.ADMIN, MemberRole.MEMBER])
+  role!: MemberRole.ADMIN | MemberRole.MEMBER;
 }
 
 export class AddGroupMembersDto {

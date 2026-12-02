@@ -331,6 +331,33 @@ void main() {
     api.dispose();
   });
 
+  test('group member role changes use the authenticated role endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/conversations/group-1/members/alice/role');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'role': 'ADMIN'});
+      return jsonResponse(200, {'updated': true, 'username': 'alice', 'role': 'ADMIN'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await api.updateGroupMemberRole('group-1', 'alice', 'ADMIN');
+    api.dispose();
+  });
+
+  test('group member role changes reject owner assignment locally', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var requests = 0;
+    final client = MockClient((_) async { requests++; return jsonResponse(200, {}); });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.updateGroupMemberRole('group-1', 'alice', 'OWNER'),
+      throwsA(isA<ChatApiException>()));
+    expect(requests, 0);
+    api.dispose();
+  });
+
   test('expired access token is refreshed and the request is retried once', () async {
     final store = MemoryTokenStore()
       ..token = 'expired-access'

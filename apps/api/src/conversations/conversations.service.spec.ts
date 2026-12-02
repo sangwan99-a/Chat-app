@@ -139,6 +139,35 @@ describe('ConversationsService group management', () => {
     expect(prisma.membership.update).not.toHaveBeenCalled();
   });
 
+  it('allows only the owner to promote or demote active group members', async () => {
+    await expect(service.updateGroupMemberRole(ownerId, conversationId, 'alice', MemberRole.ADMIN))
+      .resolves.toEqual({ updated: true, username: 'alice', role: MemberRole.ADMIN });
+    expect(prisma.membership.update).toHaveBeenCalledWith({
+      where: { id: 'membership-2' }, data: { role: MemberRole.ADMIN },
+    });
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: conversationId, type: ConversationType.GROUP, memberships: [{ role: MemberRole.ADMIN }],
+    });
+    await expect(service.updateGroupMemberRole('admin-1', conversationId, 'alice', MemberRole.MEMBER))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('does not allow changing the owner role or modifying a missing member', async () => {
+    prisma.membership.findFirst.mockResolvedValue({ id: 'owner-membership', userId: ownerId, role: MemberRole.OWNER });
+    await expect(service.updateGroupMemberRole(ownerId, conversationId, 'owner', MemberRole.ADMIN))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    prisma.membership.findFirst.mockResolvedValue(null);
+    await expect(service.updateGroupMemberRole(ownerId, conversationId, 'missing', MemberRole.ADMIN))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('returns without writing when a member already has the requested role', async () => {
+    await expect(service.updateGroupMemberRole(ownerId, conversationId, 'alice', MemberRole.MEMBER))
+      .resolves.toEqual({ updated: false, username: 'alice', role: MemberRole.MEMBER });
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
   it('returns not found when the target is not an active member', async () => {
     prisma.membership.findFirst.mockResolvedValue(null);
     await expect(service.removeGroupMember(ownerId, conversationId, 'unknown'))

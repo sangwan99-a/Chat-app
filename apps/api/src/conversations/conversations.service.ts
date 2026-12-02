@@ -119,6 +119,30 @@ export class ConversationsService {
     return { added: users.map(({ id, username }) => ({ id, username })) };
   }
 
+  async updateGroupMemberRole(actorId: string, conversationId: string, username: string,
+    role: MemberRole.ADMIN | MemberRole.MEMBER) {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, type: true, memberships: {
+        where: { userId: actorId, leftAt: null }, select: { role: true },
+      } },
+    });
+    if (!conversation) throw new NotFoundException('Conversation not found');
+    if (conversation.type !== ConversationType.GROUP) throw new BadRequestException('This action is only available in groups');
+    if (conversation.memberships[0]?.role !== MemberRole.OWNER) {
+      throw new ForbiddenException('Only the group owner can change member roles');
+    }
+    const target = await this.prisma.membership.findFirst({
+      where: { conversationId, leftAt: null, user: { username: username.toLowerCase() } },
+      select: { id: true, userId: true, role: true },
+    });
+    if (!target) throw new NotFoundException('Active group member not found');
+    if (target.role === MemberRole.OWNER) throw new ForbiddenException('The group owner role cannot be changed here');
+    if (target.role === role) return { updated: false, username: username.toLowerCase(), role };
+    await this.prisma.membership.update({ where: { id: target.id }, data: { role } });
+    return { updated: true, username: username.toLowerCase(), role };
+  }
+
   async removeGroupMember(actorId: string, conversationId: string, username: string) {
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },

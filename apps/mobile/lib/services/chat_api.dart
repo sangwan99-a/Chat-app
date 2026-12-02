@@ -240,6 +240,15 @@ class ChatApi {
       body: {'usernames': usernames});
   }
 
+  Future<void> updateGroupMemberRole(String conversationId, String username, String role) async {
+    if (role != 'ADMIN' && role != 'MEMBER') {
+      throw const ChatApiException('Unsupported group member role.');
+    }
+    await _request('PATCH',
+      '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}/role',
+      body: {'role': role});
+  }
+
   Future<void> removeGroupMember(String conversationId, String username) async {
     await _request('DELETE',
       '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}');

@@ -445,11 +445,62 @@ class _ConversationsPageState extends State<ConversationsPage> {
           onTap: () => Navigator.pop(sheetContext, 'rename')),
         ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
           onTap: () => Navigator.pop(sheetContext, 'add')),
+        ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Manage member roles'),
+          onTap: () => Navigator.pop(sheetContext, 'roles')),
         ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
           onTap: () => Navigator.pop(sheetContext, 'remove')),
       ])),
     );
     if (action == null || !mounted) return;
+
+    if (action == 'roles') {
+      final memberships = item['memberships'];
+      final entries = memberships is List
+          ? memberships.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+      final members = entries.map((entry) => entry['user']).whereType<Map<String, dynamic>>()
+          .where((user) => user['username'] is String).toList();
+      if (members.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('There are no other active members yet.')));
+        return;
+      }
+      final selected = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Manage member roles'),
+          content: SizedBox(width: 420, child: ListView(shrinkWrap: true,
+            children: members.map((member) {
+              final username = member['username'] as String;
+              final entry = entries.firstWhere((value) =>
+                (value['user'] as Map?)?['username'] == username);
+              final role = entry['role'] as String? ?? 'MEMBER';
+              final display = member['displayName'] as String? ?? username;
+              final nextRole = role == 'ADMIN' ? 'MEMBER' : 'ADMIN';
+              return ListTile(title: Text(display),
+                subtitle: Text('$username · ${role.toLowerCase()}'),
+                trailing: TextButton(
+                  onPressed: () => Navigator.pop(dialogContext,
+                    {'username': username, 'role': nextRole}),
+                  child: Text(role == 'ADMIN' ? 'Demote' : 'Promote')));
+            }).toList(),
+          )),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'))],
+        ),
+      );
+      if (selected == null || !mounted) return;
+      try {
+        await widget.api.updateGroupMemberRole(id, selected['username']!, selected['role']!);
+        await _refresh();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${selected['username']} is now ${selected['role']!.toLowerCase()}.'),
+        ));
+      } on ChatApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
 
     if (action == 'add') {
       final members = await _pickGroupMembers(title: 'Add members');
