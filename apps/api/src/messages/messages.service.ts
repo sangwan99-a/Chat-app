@@ -70,6 +70,33 @@ export class MessagesService {
     }
   }
 
+  async deleteMessage(userId: string, conversationId: string, messageId: string) {
+    await this.assertMember(userId, conversationId);
+    const existing = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, senderId: true, deletedAt: true },
+    });
+    if (!existing) throw new NotFoundException('Message not found');
+    if (existing.senderId !== userId) throw new ForbiddenException('Only the message sender can delete this message');
+    if (existing.deletedAt) return { deleted: true, messageId, deletedAt: existing.deletedAt };
+
+    const deletedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.message.update({
+        where: { id: messageId },
+        data: { deletedAt, ciphertext: Buffer.alloc(0) },
+      });
+      await tx.outboxEvent.create({
+        data: {
+          eventType: 'message:deleted',
+          aggregateId: conversationId,
+          payload: { id: messageId, conversationId, senderId: userId, deletedAt },
+        },
+      });
+    });
+    return { deleted: true, messageId, deletedAt };
+  }
+
   async recordReceipt(userId: string, conversationId: string, messageId: string, status: 'delivered' | 'read') {
     await this.assertMember(userId, conversationId);
     const message = await this.prisma.message.findFirst({
