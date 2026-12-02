@@ -1,0 +1,148 @@
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ConversationType, MemberRole } from '@prisma/client';
+import { ConversationsService } from './conversations.service';
+
+describe('ConversationsService group management', () => {
+  const ownerId = 'owner-1';
+  const conversationId = 'group-1';
+  let prisma: any;
+  let service: ConversationsService;
+
+  beforeEach(() => {
+    prisma = {
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 'user-2', username: 'alice' }]) },
+      conversation: {
+        findUnique: jest.fn().mockResolvedValue({
+          id: conversationId, type: ConversationType.GROUP,
+          memberships: [{ role: MemberRole.OWNER }],
+        }),
+        update: jest.fn().mockResolvedValue({ id: conversationId, title: 'Updated', type: ConversationType.GROUP }),
+      },
+      membership: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'membership-2', userId: 'user-2', role: MemberRole.MEMBER,
+        }),
+        update: jest.fn().mockResolvedValue({}),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn().mockImplementation((operations: unknown[]) => Promise.all(operations as Promise<unknown>[])),
+    };
+    service = new ConversationsService(prisma);
+  });
+
+  it('rejects group management when the conversation does not exist', async () => {
+    prisma.conversation.findUnique.mockResolvedValue(null);
+    await expect(service.updateGroup(ownerId, conversationId, 'Updated'))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.conversation.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects group management on a direct conversation', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: conversationId, type: ConversationType.DIRECT, memberships: [{ role: MemberRole.OWNER }],
+    });
+    await expect(service.updateGroup(ownerId, conversationId, 'Updated'))
+      .rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('requires an active owner or admin to rename a group', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: conversationId, type: ConversationType.GROUP, memberships: [],
+    });
+    await expect(service.updateGroup(ownerId, conversationId, 'Updated'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.conversation.update).not.toHaveBeenCalled();
+  });
+
+  it('trims and persists the group title for an authorized manager', async () => {
+    await service.updateGroup(ownerId, conversationId, '  Updated  ');
+    expect(prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: conversationId },
+      data: { title: 'Updated' },
+      select: { id: true, type: true, title: true, updatedAt: true },
+    });
+  });
+
+  it('rejects duplicate usernames before querying or writing memberships', async () => {
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice', 'ALICE'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects unknown users without changing membership', async () => {
+    prisma.user.findMany.mockResolvedValue([]);
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['missing'] }))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects adding the acting owner as a participant', async () => {
+    prisma.user.findMany.mockResolvedValue([{ id: ownerId, username: 'owner' }]);
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['owner'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rejects users who are already active members', async () => {
+    prisma.membership.findMany.mockResolvedValue([{ userId: 'user-2' }]);
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
+  it('adds validated users in a transaction and restores previously left memberships', async () => {
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
+      .resolves.toEqual({ added: [{ id: 'user-2', username: 'alice' }] });
+    expect(prisma.membership.upsert).toHaveBeenCalledWith({
+      where: { conversationId_userId: { conversationId, userId: 'user-2' } },
+      create: { conversationId, userId: 'user-2', role: MemberRole.MEMBER },
+      update: { role: MemberRole.MEMBER, leftAt: null, joinedAt: expect.any(Date) },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows a regular member to leave but not remove someone else', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: conversationId, type: ConversationType.GROUP, memberships: [{ role: MemberRole.MEMBER }],
+    });
+    await expect(service.removeGroupMember(ownerId, conversationId, 'alice'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'self-membership', userId: ownerId, role: MemberRole.MEMBER,
+    });
+    await expect(service.removeGroupMember(ownerId, conversationId, 'owner'))
+      .resolves.toEqual({ removed: true, username: 'owner' });
+    expect(prisma.membership.update).toHaveBeenCalledWith({
+      where: { id: 'self-membership' }, data: { leftAt: expect.any(Date) },
+    });
+  });
+
+  it('prevents admins from removing another admin and protects the owner', async () => {
+    prisma.conversation.findUnique.mockResolvedValue({
+      id: conversationId, type: ConversationType.GROUP, memberships: [{ role: MemberRole.ADMIN }],
+    });
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'admin-membership', userId: 'admin-2', role: MemberRole.ADMIN,
+    });
+    await expect(service.removeGroupMember(ownerId, conversationId, 'admin'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'owner-membership', userId: 'owner-2', role: MemberRole.OWNER,
+    });
+    await expect(service.removeGroupMember(ownerId, conversationId, 'owner'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('returns not found when the target is not an active member', async () => {
+    prisma.membership.findFirst.mockResolvedValue(null);
+    await expect(service.removeGroupMember(ownerId, conversationId, 'unknown'))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+});
