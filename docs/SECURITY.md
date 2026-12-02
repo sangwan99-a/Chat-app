@@ -22,7 +22,7 @@
 - Refresh-session rows are associated with a `ClientInstallation`; access JWTs include its ID. Protected REST requests and Socket.IO handshakes verify both the active session family and active installation ownership.
 - `DELETE /api/v1/installations/:installationId` atomically revokes that installation and only its refresh sessions. Other installations for the same account remain active. Connected sockets re-check database state every 30 seconds.
 - The installation UUID is an app-instance identifier, not hardware attestation or a cryptographic device identity. A copied identifier may be cloned; the client must keep it in secure storage and E2EE keys must later be bound to it.
-- The separate E2EE `Device` key-bundle record is not yet linked to `ClientInstallation`. Its legacy revoke endpoint still uses account-wide session revocation as a conservative fallback. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
+- Each E2EE `Device` key-bundle record is linked to its authenticated client installation. Key bundles are returned only for active linked installations; revoking an installation also withdraws its device records and one-time prekeys. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
 
 ## Deployment requirements
 
