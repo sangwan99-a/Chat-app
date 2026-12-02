@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -19,6 +20,7 @@ class SecureTokenStore implements RefreshTokenStore {
   final FlutterSecureStorage _storage;
   static const _accessKey = 'chat.access_token';
   static const _refreshKey = 'chat.refresh_token';
+  static const _installationKey = 'chat.installation_id';
 
   @override
   Future<String?> read() => _storage.read(key: _accessKey);
@@ -28,6 +30,8 @@ class SecureTokenStore implements RefreshTokenStore {
   Future<String?> readRefresh() => _storage.read(key: _refreshKey);
   @override
   Future<void> writeRefresh(String token) => _storage.write(key: _refreshKey, value: token);
+  Future<String?> readInstallationId() => _storage.read(key: _installationKey);
+  Future<void> writeInstallationId(String id) => _storage.write(key: _installationKey, value: id);
   @override
   Future<void> clear() async {
     await _storage.delete(key: _accessKey);
@@ -65,7 +69,9 @@ class ChatApi {
       {'identifier': identifier, 'password': password});
 
   Future<Map<String, dynamic>> _authenticate(String path, Map<String, dynamic> body) async {
-    final result = await _request('POST', path, body: body, authenticated: false,
+    final installationId = await _installationId();
+    final result = await _request('POST', path, body: {...body,
+      'installationId': installationId, 'installationLabel': 'Chat app'}, authenticated: false,
       allowRefresh: false);
     final access = result['accessToken'] as String?;
     if (access == null || access.isEmpty) {
@@ -77,6 +83,39 @@ class ChatApi {
       await (tokenStore as RefreshTokenStore).writeRefresh(refresh);
     }
     return result;
+  }
+
+  Future<String> _installationId() async {
+    final storage = tokenStore;
+    if (storage is SecureTokenStore) {
+      final existing = await storage.readInstallationId();
+      if (existing != null && existing.isNotEmpty) return existing;
+      final id = _newUuidV4();
+      await storage.writeInstallationId(id);
+      return id;
+    }
+    return _fallbackInstallationId ??= _newUuidV4();
+  }
+
+  String? _fallbackInstallationId;
+
+  String _newUuidV4() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<List<Map<String, dynamic>>> installations() async {
+    final result = await _request('GET', '/installations/me');
+    final items = result['installations'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<void> revokeInstallation(String installationId) async {
+    await _request('DELETE', '/installations/${Uri.encodeComponent(installationId)}');
   }
 
   Future<Map<String, dynamic>> me() => _request('GET', '/auth/me');
