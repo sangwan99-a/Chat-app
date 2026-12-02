@@ -11,7 +11,7 @@ export class DevicesController {
 
   @Post('devices')
   register(@CurrentUser() user: AuthenticatedUser, @Body() dto: RegisterDeviceDto) {
-    return this.devices.register(user.id, dto);
+    return this.devices.register(user.id, user.installationId, dto);
   }
 
   @Post('devices/:deviceId/one-time-prekeys')
