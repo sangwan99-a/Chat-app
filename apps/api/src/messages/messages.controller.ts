@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
@@ -17,6 +17,15 @@ export class MessagesController {
     @Body() dto: SendMessageDto,
   ) {
     return this.messages.send(user.id, conversationId, dto);
+  }
+
+  @Delete(':messageId')
+  delete(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string,
+  ) {
+    return this.messages.deleteMessage(user.id, conversationId, messageId);
   }
 
   @Post(':messageId/receipt')
