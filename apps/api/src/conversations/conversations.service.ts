@@ -120,7 +120,7 @@ export class ConversationsService {
   }
 
   async updateGroupMemberRole(actorId: string, conversationId: string, username: string,
-    role: MemberRole.ADMIN | MemberRole.MEMBER) {
+    role: 'ADMIN' | 'MEMBER') {
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { id: true, type: true, memberships: {

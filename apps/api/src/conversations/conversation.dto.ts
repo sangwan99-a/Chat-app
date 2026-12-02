@@ -26,7 +26,7 @@ export class UpdateGroupDto {
 
 export class UpdateGroupMemberRoleDto {
   @IsIn([MemberRole.ADMIN, MemberRole.MEMBER])
-  role!: MemberRole.ADMIN | MemberRole.MEMBER;
+  role!: 'ADMIN' | 'MEMBER';
 }
 
 export class AddGroupMembersDto {
