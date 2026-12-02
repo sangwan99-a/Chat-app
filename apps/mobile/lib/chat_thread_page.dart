@@ -320,14 +320,24 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       const Icon(Icons.lock_outline_rounded, size: 18),
                       const SizedBox(width: 10),
                       Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(_kindLabel(message['kind']),
+                        Text(message['deletedAt'] != null ? 'Message deleted' : _kindLabel(message['kind']),
                           style: const TextStyle(fontWeight: FontWeight.w600)),
-                        Text('Content unavailable · $time',
+                        if (message['deletedAt'] == null) Text('Content unavailable · $time',
                           style: theme.textTheme.labelSmall),
                         if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message) ?? 'Sent',
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.primary)),
                       ])),
+                      if (ownMessage && message['deletedAt'] == null) PopupMenuButton<String>(
+                        tooltip: 'Message actions',
+                        onSelected: (action) {
+                          if (action == 'delete') _deleteMessage(message);
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
+                        ],
+                        icon: const Icon(Icons.more_vert, size: 18),
+                      ),
                     ]),
                   ));
               },
