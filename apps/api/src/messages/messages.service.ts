@@ -206,6 +206,17 @@ export class MessagesService {
     return { receipt };
   }
 
+  async listPinned(userId: string, conversationId: string) {
+    await this.assertMember(userId, conversationId);
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId, pinnedAt: { not: null }, deletedAt: null },
+      take: 100,
+      orderBy: [{ pinnedAt: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true, pinnedAt: true, pinnedById: true },
+    });
+    return { messages };
+  }
+
   async list(userId: string, conversationId: string, before?: string) {
     await this.assertMember(userId, conversationId);
     let cursor: { id: string } | undefined;

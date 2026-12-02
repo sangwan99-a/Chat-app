@@ -61,6 +61,11 @@ export class MessagesController {
     return this.messages.recordReceipt(user.id, conversationId, messageId, dto.status);
   }
 
+  @Get('pinned')
+  listPinned(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string) {
+    return this.messages.listPinned(user.id, conversationId);
+  }
+
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,

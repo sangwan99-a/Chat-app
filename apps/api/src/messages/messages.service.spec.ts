@@ -238,6 +238,22 @@ describe('MessagesService', () => {
     });
   });
 
+  describe('listPinned', () => {
+    it('requires membership and returns only active pinned message metadata', async () => {
+      const pinned = [{ id: 'message-1', pinnedAt: new Date(), kind: 'TEXT' }];
+      prisma.message.findMany.mockResolvedValue(pinned);
+      await expect(service.listPinned(userId, conversationId)).resolves.toEqual({ messages: pinned });
+      expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { conversationId, pinnedAt: { not: null }, deletedAt: null }, take: 100,
+      }));
+    });
+    it('rejects non-members before querying pinned messages', async () => {
+      prisma.membership.findFirst.mockResolvedValue(null);
+      await expect(service.listPinned(userId, conversationId)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.message.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('recordReceipt', () => {
     it('requires active conversation membership', async () => {
       prisma.membership.findFirst.mockResolvedValue(null);

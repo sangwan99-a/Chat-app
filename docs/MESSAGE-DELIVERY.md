@@ -9,3 +9,5 @@
 - `DELETE /api/v1/conversations/:conversationId/messages/:messageId` is author-only. It atomically marks the message deleted, clears the stored ciphertext bytes, and publishes a content-free tombstone. Repeated deletion is idempotent; clients retain only the tombstone in history.
 - Reactions are separate account-scoped metadata, not message edits: one emoji per account per message, with a strict server-side allowlist. `PUT` replaces the account's current reaction; `DELETE` removes it. Deleted messages cannot be reacted to. Reaction changes use the transactional outbox and contain no message content.
 - Background push is intentionally deferred under the free-first policy. Realtime delivery requires an active connection; do not add provider credentials, paid services or content-bearing notifications as a shortcut.
+
+- `GET /api/v1/conversations/:conversationId/messages/pinned` returns up to 100 active pinned message metadata records to current members; ciphertext and content are deliberately omitted. The mobile thread shows a compact pinned-message tray and metadata-only list.

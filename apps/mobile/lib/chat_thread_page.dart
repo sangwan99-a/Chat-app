@@ -24,6 +24,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
   final List<Map<String, dynamic>> _messages = [];
+  List<Map<String, dynamic>> _pinnedMessages = [];
+  bool _loadingPinned = false;
   final Set<String> _receiptRequests = {};
   bool _connected = false;
   bool _presenceKnown = false;
@@ -46,6 +48,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       final profile = await widget.api.me();
       _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
       final result = await widget.api.messages(_conversationId);
+      await _refreshPinnedMessages();
       if (mounted) setState(() {
         _messages..clear()..addAll(result.reversed);
         _error = null;
@@ -200,6 +203,36 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']});
   }
 
+  Future<void> _refreshPinnedMessages() async {
+    if (_loadingPinned) return;
+    _loadingPinned = true;
+    try {
+      final pinned = await widget.api.pinnedMessages(_conversationId);
+      if (mounted) setState(() => _pinnedMessages = pinned);
+    } catch (_) {
+      // Supplementary pinned metadata must not block normal message history.
+    } finally {
+      _loadingPinned = false;
+    }
+  }
+
+  void _showPinnedMessages() {
+    showModalBottomSheet<void>(context: context, showDragHandle: true,
+      builder: (context) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Pinned messages', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          if (_pinnedMessages.isEmpty) const Text('No pinned messages.'),
+          for (final message in _pinnedMessages)
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.push_pin_outlined),
+              title: Text(_kindLabel(message['kind'])),
+              subtitle: Text('Encrypted message · ${message['pinnedAt'] ?? ''}')),
+        ]),
+      )),
+    );
+  }
+
   Future<void> _togglePin(Map<String, dynamic> message) async {
     final id = message['id'];
     if (id is! String || message['deletedAt'] != null) return;
@@ -210,6 +243,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       } else {
         await widget.api.pinMessage(conversationId: _conversationId, messageId: id);
       }
+      await _refreshPinnedMessages();
       _applyPin({'conversationId': _conversationId, 'messageId': id,
         'pinnedAt': pinned ? null : DateTime.now().toUtc().toIso8601String(),
         'pinnedById': pinned ? null : _currentUserId});
@@ -331,6 +365,20 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
       ])),
       body: Column(children: [
+        if (_pinnedMessages.isNotEmpty)
+          Material(color: theme.colorScheme.tertiaryContainer,
+            child: InkWell(onTap: _showPinnedMessages,
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(children: [
+                  Icon(Icons.push_pin_outlined, size: 18, color: theme.colorScheme.onTertiaryContainer),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${_pinnedMessages.length} pinned message${_pinnedMessages.length == 1 ? '' : 's'}',
+                    style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onTertiaryContainer))),
+                  Icon(Icons.chevron_right, color: theme.colorScheme.onTertiaryContainer),
+                ]),
+              ),
+            ),
+          ),
         Container(
           width: double.infinity,
           margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
