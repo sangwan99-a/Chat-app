@@ -40,7 +40,7 @@ export class AuthService {
         },
         select: { id: true, username: true, displayName: true, createdAt: true },
       });
-      return { user, ...(await this.createSession(user.id, user.username)) };
+      return { user, ...(await this.createSession(user.id, user.username, dto.installationId, dto.installationLabel)) };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Username or email is already in use');
@@ -70,7 +70,7 @@ export class AuthService {
 
     return {
       user: { id: user.id, username: user.username, displayName: user.displayName },
-      ...(await this.createSession(user.id, user.username)),
+      ...(await this.createSession(user.id, user.username, dto.installationId, dto.installationLabel)),
     };
   }
 
@@ -78,10 +78,10 @@ export class AuthService {
     const tokenHash = this.hashToken(rawToken);
     const existing = await this.prisma.refreshSession.findUnique({
       where: { tokenHash },
-      include: { user: { select: { id: true, username: true, displayName: true } } },
+      include: { user: { select: { id: true, username: true, displayName: true } }, installation: true },
     });
     const now = new Date();
-    if (!existing) {
+    if (!existing || !existing.installationId || !existing.installation || existing.installation.revokedAt) {
       throw new UnauthorizedException('Refresh token is invalid or expired');
     }
     if (existing.revokedAt) {
@@ -107,7 +107,7 @@ export class AuthService {
     try {
       await this.prisma.$transaction(async (tx) => {
         const claimed = await tx.refreshSession.updateMany({
-          where: { id: existing.id, revokedAt: null, expiresAt: { gt: now } },
+          where: { id: existing.id, revokedAt: null, expiresAt: { gt: now }, installationId: existing.installationId },
           data: { revokedAt: now },
         });
         if (claimed.count !== 1) {
@@ -117,6 +117,7 @@ export class AuthService {
           data: {
             userId: existing.userId,
             familyId: existing.familyId,
+            installationId: existing.installationId,
             tokenHash: nextHash,
             expiresAt: nextExpiry,
           },
@@ -129,7 +130,7 @@ export class AuthService {
 
     return {
       user: existing.user,
-      ...(await this.issueAccessToken(existing.user.id, existing.user.username, existing.familyId)),
+      ...(await this.issueAccessToken(existing.user.id, existing.user.username, existing.familyId, existing.installationId)),
       refreshToken: nextToken,
       refreshTokenExpiresAt: nextExpiry.toISOString(),
     };
@@ -149,20 +150,35 @@ export class AuthService {
     return { revoked: true };
   }
 
-  private async createSession(userId: string, username: string) {
+  private async createSession(userId: string, username: string, installationId: string, installationLabel?: string) {
     const refreshToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_SESSION_MS);
     const familyId = randomUUID();
-    await this.prisma.refreshSession.create({
-      data: {
-        userId,
-        familyId,
-        tokenHash: this.hashToken(refreshToken),
-        expiresAt,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      const existing = await tx.clientInstallation.findUnique({ where: { id: installationId } });
+      if (existing && existing.userId !== userId) {
+        throw new UnauthorizedException('Installation is already registered to another account');
+      }
+      if (existing?.revokedAt) {
+        throw new UnauthorizedException('This installation has been revoked; clear app data to register again');
+      }
+      await tx.clientInstallation.upsert({
+        where: { id: installationId },
+        create: { id: installationId, userId, label: installationLabel?.trim() || 'Chat client' },
+        update: { lastSeenAt: new Date(), ...(installationLabel?.trim() ? { label: installationLabel.trim() } : {}) },
+      });
+      await tx.refreshSession.create({
+        data: {
+          userId,
+          familyId,
+          installationId,
+          tokenHash: this.hashToken(refreshToken),
+          expiresAt,
+        },
+      });
     });
     return {
-      ...(await this.issueAccessToken(userId, username, familyId)),
+      ...(await this.issueAccessToken(userId, username, familyId, installationId)),
       refreshToken,
       refreshTokenExpiresAt: expiresAt.toISOString(),
     };
@@ -172,13 +188,13 @@ export class AuthService {
     return createHash('sha256').update(token).digest('hex');
   }
 
-  private async issueAccessToken(userId: string, username: string, familyId: string) {
+  private async issueAccessToken(userId: string, username: string, familyId: string, installationId: string) {
     const secret = this.config.get<string>('JWT_ACCESS_SECRET');
     if (!secret || secret.length < 32) {
       throw new Error('JWT_ACCESS_SECRET must be configured with at least 32 characters');
     }
     const accessToken = await this.jwt.signAsync(
-      { sub: userId, username, typ: 'access', sid: familyId },
+      { sub: userId, username, typ: 'access', sid: familyId, did: installationId },
       { secret, expiresIn: '15m', issuer: 'chat-api', audience: 'chat-clients' },
     );
     return { accessToken, tokenType: 'Bearer', expiresIn: 900 };
