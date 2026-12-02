@@ -124,6 +124,38 @@ describe('DevicesService', () => {
     expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
   });
 
+  it('revokes only the selected installation and its refresh sessions', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.revokeInstallation('user-1', 'installation-1');
+
+    expect(result).toEqual({ revoked: true, installationSessionsRevoked: true });
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', installationId: 'installation-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not revoke sessions when an installation is not owned or active', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      refreshSession: { updateMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.revokeInstallation('user-1', 'other-installation'))
+      .rejects.toThrow('Active installation not found');
+    expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
+  });
+
   it('claims one one-time prekey and returns only its public material', async () => {
     const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
     const tx = {
