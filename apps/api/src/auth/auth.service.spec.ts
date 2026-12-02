@@ -98,6 +98,40 @@ describe('AuthService refresh and logout', () => {
     expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
   });
 
+  it('rejects unknown refresh tokens without changing session state', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue(null);
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects legacy refresh tokens that are not bound to an installation', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      ...activeSession(),
+      installationId: null,
+      installation: null,
+    });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('revokes an expired refresh token without issuing a replacement', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      ...activeSession(),
+      expiresAt: new Date(Date.now() - 1000),
+    });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { id: 'refresh-row-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('does not create a replacement if another request already rotated the token', async () => {
     prisma.refreshSession.updateMany.mockResolvedValue({ count: 0 });
 
