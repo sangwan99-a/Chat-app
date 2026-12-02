@@ -105,7 +105,7 @@ export class DevicesService {
       if (result.count !== 1) throw new NotFoundException('Active device not found');
       await tx.oneTimePreKey.deleteMany({ where: { deviceId } });
     });
-    return { revoked: true, accountSessionsRevoked: true };
+    return { revoked: true, accountSessionsRevoked: false };
   }
 
   async listInstallations(userId: string) {
