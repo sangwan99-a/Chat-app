@@ -5,8 +5,19 @@ describe('UsersService', () => {
   let service: UsersService;
 
   beforeEach(() => {
-    prisma = { user: { findMany: jest.fn().mockResolvedValue([]) } };
+    prisma = { user: { findMany: jest.fn().mockResolvedValue([]), update: jest.fn() } };
     service = new UsersService(prisma);
+  });
+
+  it('updates the authenticated user's display name and returns only public profile fields', async () => {
+    prisma.user.update.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil Sangwan', avatarKey: null });
+    await expect(service.updateProfile('me', '  Sahil Sangwan  ')).resolves.toEqual({ user: { id: 'me', username: 'sahil', displayName: 'Sahil Sangwan', avatarKey: null } });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'me' }, data: { displayName: 'Sahil Sangwan' }, select: { id: true, username: true, displayName: true, avatarKey: true } });
+  });
+
+  it('rejects an empty display name without writing', async () => {
+    await expect(service.updateProfile('me', '   ')).rejects.toThrow('Display name must contain 1 to 80 characters.');
+    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
   it('returns no results for a query shorter than three characters', async () => {

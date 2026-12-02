@@ -195,6 +195,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
   late Future<List<Map<String, dynamic>>> _items;
   final _username = TextEditingController();
   bool _creating = false;
+  bool _profileBusy = false;
   @override
   void initState() { super.initState(); _items = widget.api.conversations(); }
   @override
@@ -204,6 +205,34 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final next = widget.api.conversations();
     setState(() => _items = next);
     await next;
+  }
+
+  Future<void> _editProfile() async {
+    if (_profileBusy) return;
+    setState(() => _profileBusy = true);
+    TextEditingController? controller;
+    try {
+      final profile = await widget.api.me();
+      if (!mounted) return;
+      controller = TextEditingController(text: profile['displayName'] as String? ?? '');
+      final formKey = GlobalKey<FormState>();
+      final name = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit profile'),
+        content: Form(key: formKey, child: TextFormField(controller: controller, autofocus: true, maxLength: 80,
+          textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Display name'),
+          validator: (value) { final valueTrimmed = value?.trim() ?? ''; return valueTrimmed.isEmpty ? 'Enter a display name.' : valueTrimmed.length > 80 ? 'Use 80 characters or fewer.' : null; })),
+        actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
+          FilledButton(onPressed: () { if (formKey.currentState?.validate() == true) Navigator.of(dialogContext).pop(controller!.text.trim()); }, child: const Text('Save'))],
+      ));
+      if (name == null || name.trim().isEmpty) return;
+      await widget.api.updateProfile(displayName: name.trim());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile updated.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      controller?.dispose();
+      if (mounted) setState(() => _profileBusy = false);
+    }
   }
 
   Future<void> _newChat() async {
@@ -564,7 +593,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
-        actions: [IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
+        actions: [IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
+          IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
           onPressed: _creating ? null : _newGroup),
           IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(

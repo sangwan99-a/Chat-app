@@ -122,6 +122,13 @@ class ChatApi {
 
   Future<Map<String, dynamic>> me() => _request('GET', '/auth/me');
 
+  Future<Map<String, dynamic>> updateProfile({required String displayName}) async {
+    final result = await _request('PATCH', '/users/me', body: {'displayName': displayName});
+    final user = result['user'];
+    if (user is! Map<String, dynamic>) throw const ChatApiException('The server returned an invalid profile.');
+    return user;
+  }
+
   Future<List<Map<String, dynamic>>> searchUsers(String query) async {
     final normalized = query.trim();
     if (normalized.length < 3) return const [];
