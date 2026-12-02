@@ -27,7 +27,7 @@ docs/           Architecture, security and API decisions
 
 ## Development status
 
-Implemented foundations include account authentication with rotating refresh sessions, device public-key/prekey registration, conversations, ciphertext-envelope APIs, Socket.IO events, a transactional outbox and message receipts. The Flutter client supports sign-in, conversation history, reconnect synchronization and read receipts. Background push notifications are not enabled; no external push provider is required. The secure composer remains disabled: end-to-end encryption must use an audited protocol implementation, with key verification and encrypted message flows tested before enabling message composition. Desktop targets remain part of the product scope and require platform-specific build/release validation.
+Implemented foundations include account authentication with rotating refresh sessions, self-service display-name editing, device public-key/prekey registration, conversations, ciphertext-envelope APIs, Socket.IO events, a transactional outbox, message receipts, reactions and pinned-message synchronization. The Flutter client supports sign-in, conversation history, reconnect synchronization and read receipts. Background push notifications are not enabled; no external push provider is required. The secure composer remains disabled: end-to-end encryption must use an audited protocol implementation, with key verification and encrypted message flows tested before enabling message composition. Desktop targets remain part of the product scope and require platform-specific build/release validation.
 
 ## Cost and integration policy
 

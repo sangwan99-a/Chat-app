@@ -15,7 +15,7 @@ Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS 
 - **WebRTC calling** is a planned feature. Use a self-hosted open-source SFU only after selecting and validating a solution; no hosted LiveKit account is assumed.
 - **Notifications:** Socket.IO delivers events while clients are connected; REST synchronization recovers missed messages after reconnect. Background push is not implemented, and no third-party push SDK or provider account is required.
 
-## Architecture approach
+## User profile\n\nAuthenticated users can update their display name through `PATCH /api/v1/users/me`. The API trims and validates the value (1–80 characters), scopes the write to the authenticated account, and returns only public profile fields. The Flutter conversations screen exposes this through its profile action. Email changes, avatar uploads and account recovery are not part of this endpoint.\n\n## Architecture approach
 
 Start with a modular monolith for the API. Keep module boundaries explicit so high-load components can be extracted later. Use REST for durable commands and queries, Socket.IO for realtime delivery, and background jobs for media processing and other durable asynchronous tasks.
 
