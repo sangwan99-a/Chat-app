@@ -16,7 +16,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   late Future<List<Map<String, dynamic>>> _history;
   RealtimeClient? _realtime;
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
-  StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
+  StreamSubscription<Map<String, dynamic>>? _receiptSubscription;\n  StreamSubscription<Map<String, dynamic>>? _deletionSubscription;
   StreamSubscription<bool>? _connectionSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
@@ -78,7 +78,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final client = RealtimeClient(baseUrl: widget.api.baseUrl, token: token);
     _realtime = client;
     _messageSubscription = client.messages.listen(_appendMessage);
-    _receiptSubscription = client.receipts.listen(_applyReceipt);
+    _receiptSubscription = client.receipts.listen(_applyReceipt);\n    _deletionSubscription = client.messageDeletions.listen(_applyDeletion);
     _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
     _presenceSnapshotSubscription = client.presenceSnapshots.listen(_applyPresenceSnapshot);
     _connectionSubscription = client.connectionChanges.listen((connected) {
@@ -161,7 +161,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     });
   }
 
-  void _appendMessage(Map<String, dynamic> message) {
+  void _applyDeletion(Map<String, dynamic> event) {\n    if (event['conversationId'] != _conversationId || event['id'] is! String || !mounted) return;\n    final index = _messages.indexWhere((message) => message['id'] == event['id']);\n    if (index < 0) return;\n    setState(() {\n      _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': ''};\n    });\n  }\n\n  Future<void> _deleteMessage(Map<String, dynamic> message) async {\n    final messageId = message['id'];\n    if (messageId is! String || message['senderId'] != _currentUserId || message['deletedAt'] != null) return;\n    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(\n      title: const Text('Delete message?'),\n      content: const Text('This removes the stored encrypted message for everyone in this conversation.'),\n      actions: [\n        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),\n        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete for everyone')),\n      ],\n    ));\n    if (confirmed != true || !mounted) return;\n    try {\n      await widget.api.deleteMessage(conversationId: _conversationId, messageId: messageId);\n      _applyDeletion({'id': messageId, 'conversationId': _conversationId, 'deletedAt': DateTime.now().toUtc().toIso8601String()});\n    } catch (error) {\n      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete message: $error')));\n    }\n  }\n\n  void _appendMessage(Map<String, dynamic> message) {
     if (message['conversationId'] != _conversationId) return;
     if (_messages.any((item) => item['id'] == message['id'])) return;
     if (mounted) setState(() => _messages.add(message));
@@ -191,7 +191,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   @override
   void dispose() {
     _messageSubscription?.cancel();
-    _receiptSubscription?.cancel();
+    _receiptSubscription?.cancel();\n    _deletionSubscription?.cancel();
     _connectionSubscription?.cancel();
     _presenceUpdateSubscription?.cancel();
     _presenceSnapshotSubscription?.cancel();
@@ -292,7 +292,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                           style: const TextStyle(fontWeight: FontWeight.w600)),
                         Text('Content unavailable · $time',
                           style: theme.textTheme.labelSmall),
-                        if (ownMessage) Text(_receiptLabel(message) ?? 'Sent',
+                        if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message) ?? 'Sent',
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.primary)),
                       ])),
