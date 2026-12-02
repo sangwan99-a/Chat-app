@@ -44,7 +44,7 @@ describe('JwtAuthGuard', () => {
       audience: 'chat-clients',
     });
     expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
-      where: { familyId: 'family-1', userId: 'user-123', installationId: 'installation-1', revokedAt: null, expiresAt: { gt: expect.any(Date) }, installation: { revokedAt: null } },
+      where: { familyId: 'family-1', userId: 'user-123', installationId: 'installation-1', revokedAt: null, expiresAt: { gt: expect.any(Date) }, installation: { is: { revokedAt: null } } },
       select: { id: true },
     });
     expect(request.user).toEqual({ id: 'user-123', username: 'chat_user', installationId: 'installation-1' });
