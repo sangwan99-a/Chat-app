@@ -416,6 +416,27 @@ void main() {
     api.dispose();
   });
 
+  test('updates profile display name through authenticated profile endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/users/me');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'displayName': 'Sahil Sangwan'});
+      return jsonResponse(200, {'user': {
+        'id': 'user-1', 'username': 'sahil', 'displayName': 'Sahil Sangwan',
+        'avatarKey': null,
+      }});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final profile = await api.updateProfile(displayName: 'Sahil Sangwan');
+
+    expect(profile['displayName'], 'Sahil Sangwan');
+    api.dispose();
+  });
+
   test('failed refresh clears both saved tokens', () async {
     final store = MemoryTokenStore()
       ..token = 'expired-access'
