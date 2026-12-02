@@ -144,7 +144,7 @@ describe('RealtimeGateway', () => {
     });
 
     it('accepts an access token and attaches its user identity', async () => {
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1' });
       const client = socket();
       client.handshake.auth = { token: 'valid-token' };
       await gateway.handleConnection(client);
