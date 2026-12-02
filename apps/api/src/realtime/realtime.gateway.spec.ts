@@ -79,7 +79,7 @@ describe('RealtimeGateway', () => {
     it('announces online and offline status to shared conversation rooms', async () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1', did: 'installation-1' });
       const client = socket('socket-1');
       client.handshake.auth = { token: 'valid-token' };
 
@@ -98,7 +98,7 @@ describe('RealtimeGateway', () => {
     it('does not announce offline while another device remains connected', async () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1', did: 'installation-1' });
       redis.removeSocketPresence.mockResolvedValue(true);
       const client = socket('socket-2');
       client.handshake.auth = { token: 'valid-token' };
@@ -144,7 +144,7 @@ describe('RealtimeGateway', () => {
     });
 
     it('accepts an access token and attaches its user identity', async () => {
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1', did: 'installation-1' });
       const client = socket();
       client.handshake.auth = { token: 'valid-token' };
       await gateway.handleConnection(client);
@@ -153,19 +153,19 @@ describe('RealtimeGateway', () => {
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      expect(client.data).toMatchObject({ userId, username: 'alice', sessionFamilyId: 'family-1' });
+      expect(client.data).toMatchObject({ userId, username: 'alice', sessionFamilyId: 'family-1', installationId: 'installation-1' });
       expect(redis.registerSocketPresence).toHaveBeenCalledWith(userId, expect.any(String));
       expect(client.disconnect).not.toHaveBeenCalled();
     });
 
     it('rejects an access token whose refresh-session family was revoked', async () => {
       prisma.refreshSession.findFirst.mockResolvedValue(null);
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'revoked-family' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'revoked-family', did: 'installation-1' });
       const client = socket();
       client.handshake.auth = { token: 'revoked-token' };
       await gateway.handleConnection(client);
       expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
-        where: { familyId: 'revoked-family', userId, revokedAt: null, expiresAt: { gt: expect.any(Date) } },
+        where: { familyId: 'revoked-family', userId, installationId: 'installation-1', revokedAt: null, expiresAt: { gt: expect.any(Date) }, installation: { revokedAt: null } },
         select: { id: true },
       });
       expect(client.disconnect).toHaveBeenCalledWith(true);
