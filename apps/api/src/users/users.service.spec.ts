@@ -9,7 +9,7 @@ describe('UsersService', () => {
     service = new UsersService(prisma);
   });
 
-  it('updates the authenticated user's display name and returns only public profile fields', async () => {
+  it("updates the authenticated user's display name and returns only public profile fields", async () => {
     prisma.user.update.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil Sangwan', avatarKey: null });
     await expect(service.updateProfile('me', '  Sahil Sangwan  ')).resolves.toEqual({ user: { id: 'me', username: 'sahil', displayName: 'Sahil Sangwan', avatarKey: null } });
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'me' }, data: { displayName: 'Sahil Sangwan' }, select: { id: true, username: true, displayName: true, avatarKey: true } });
