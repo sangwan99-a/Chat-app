@@ -246,6 +246,51 @@ void main() {
     api.dispose();
   });
 
+  test('group creation sends title and participant usernames', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/conversations');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {
+        'type': 'GROUP', 'title': 'Project team',
+        'participantUsernames': ['alice', 'bob'],
+      });
+      return jsonResponse(201, {'conversation': {'id': 'group-1'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    expect(await api.createGroupConversation(title: 'Project team',
+      participantUsernames: ['alice', 'bob']), 'group-1');
+    api.dispose();
+  });
+
+  test('group rename, add and remove use authenticated endpoints', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      if (request.method == 'PATCH') {
+        expect(request.url.path, '/api/v1/conversations/group-1/group');
+        expect(jsonDecode(request.body), {'title': 'New name'});
+      } else if (request.method == 'POST') {
+        expect(request.url.path, '/api/v1/conversations/group-1/members');
+        expect(jsonDecode(request.body), {'usernames': ['alice', 'bob']});
+      } else {
+        expect(request.method, 'DELETE');
+        expect(request.url.path, '/api/v1/conversations/group-1/members/alice');
+      }
+      return jsonResponse(200, {'ok': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.updateGroupTitle('group-1', 'New name');
+    await api.addGroupMembers('group-1', ['alice', 'bob']);
+    await api.removeGroupMember('group-1', 'alice');
+    api.dispose();
+  });
+
   test('expired access token is refreshed and the request is retried once', () async {
     final store = MemoryTokenStore()
       ..token = 'expired-access'
