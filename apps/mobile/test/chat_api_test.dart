@@ -74,6 +74,40 @@ void main() {
     api.dispose();
   });
 
+  test('user search encodes the query and returns only decoded user results', () async {
+    final store = MemoryTokenStore()..token = 'saved-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.headers['Authorization'], 'Bearer saved-token');
+      expect(request.url.path, '/api/v1/users/search');
+      expect(request.url.queryParameters['query'], 'Alice Example');
+      return jsonResponse(200, {'users': [
+        {'id': 'user-2', 'username': 'alice', 'displayName': 'Alice Example', 'avatarKey': null}
+      ]});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final users = await api.searchUsers(' Alice Example ');
+
+    expect(users.single['username'], 'alice');
+    api.dispose();
+  });
+
+  test('user search avoids a network request for fewer than three characters', () async {
+    var calls = 0;
+    final client = MockClient((_) async {
+      calls++;
+      return jsonResponse(200, {'users': []});
+    });
+    final api = ChatApi(client: client, tokenStore: MemoryTokenStore(),
+      baseUrl: 'https://chat.example/api/v1');
+
+    expect(await api.searchUsers(' ab '), isEmpty);
+    expect(calls, 0);
+    api.dispose();
+  });
+
   test('conversation requests include the saved bearer token', () async {
     final store = MemoryTokenStore()..token = 'saved-token';
     final client = MockClient((request) async {
