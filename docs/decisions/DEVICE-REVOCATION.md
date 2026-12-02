@@ -1,6 +1,6 @@
 # Device revocation and session lifecycle
 
-**Status: client-installation session binding implemented; end-to-end cryptographic device lifecycle remains incomplete.**
+**Status: installation-scoped sessions and cryptographic device-to-installation linkage implemented; client E2EE key generation and verification remain incomplete.**
 
 ## Current implementation
 
@@ -14,18 +14,18 @@ The API exposes:
 
 Revoking an installation atomically marks only that installation revoked and revokes only its refresh sessions. Other installations belonging to the account remain signed in. The Flutter API client now persists the installation ID and exposes list/revoke methods.
 
-The separate `Device` record still represents published E2EE public-key material. Its older `DELETE /devices/:deviceId` operation retains the conservative account-wide session revocation behavior until cryptographic device records are explicitly linked to client installations. Do not confuse an installation ID with an E2EE identity key or claim that this work activates encryption.
+Each E2EE `Device` record is now linked to the authenticated `ClientInstallation` that registered it. Registration derives the installation ID from the verified access token; clients cannot submit another installation ID. Public key bundles are served only for devices linked to active installations. Revoking an installation also revokes its linked E2EE device records and deletes their one-time prekeys. Revoking a single E2EE device marks only that key record revoked and deletes its one-time prekeys without signing out other installations. Legacy key records without an installation link are no longer published in key bundles. The installation ID remains an app-instance identifier, not hardware attestation or an E2EE identity key; no claim is made that this activates encryption.
 
 Legacy refresh sessions without an installation association are rejected by protected REST/realtime authentication and cannot be refreshed. Users with such sessions must sign in again through a client version that sends an installation ID.
 
 ## Remaining production requirements
 
 1. Link the cryptographic E2EE device record to its owning client installation without allowing clients to claim another installation's keys.
-2. Revoke key bundles and prekeys belonging to the installation when it is revoked; ensure peer clients receive an identity-key change warning.
+2. Ensure peer clients receive an authenticated identity-key change warning and require re-verification when a device is revoked or replaced.
 3. Add durable cross-instance socket disconnect events. Current connected sockets re-check PostgreSQL state every 30 seconds.
 4. Implement verified local private-key/session-store cleanup with visible, retryable failure handling. Remote revocation cannot erase secrets from an offline or compromised device.
 5. Test concurrent refresh/revocation, multi-device account behavior, reconnect after revocation, offline clients, account deletion, and identity-key replacement.
-6. Add client UI for viewing and revoking installations; the API client methods exist, but the UI is not yet complete.
+6. Add device-key inventory UI and a verified local private-key/session cleanup flow.
 
 ## Zero-account constraint
 
