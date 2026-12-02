@@ -110,6 +110,31 @@ export class DevicesService {
     return { revoked: true, accountSessionsRevoked: true };
   }
 
+  async listInstallations(userId: string) {
+    const installations = await this.prisma.clientInstallation.findMany({
+      where: { userId, revokedAt: null },
+      orderBy: { lastSeenAt: 'desc' },
+      select: { id: true, label: true, createdAt: true, lastSeenAt: true },
+    });
+    return { installations };
+  }
+
+  async revokeInstallation(userId: string, installationId: string) {
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.clientInstallation.updateMany({
+        where: { id: installationId, userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      if (revoked.count !== 1) throw new NotFoundException('Active installation not found');
+      await tx.refreshSession.updateMany({
+        where: { userId, installationId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+    return { revoked: true, installationSessionsRevoked: true };
+  }
+
   async getKeyBundle(username: string) {
     const user = await this.prisma.user.findUnique({
       where: { username: username.toLowerCase() },
