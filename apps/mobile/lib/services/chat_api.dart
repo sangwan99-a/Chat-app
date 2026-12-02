@@ -324,6 +324,10 @@ class ChatApi {
         return await _client.patch(uri, headers: headers, body: jsonEncode(body))
           .timeout(const Duration(seconds: 20));
       }
+      if (method == 'PUT') {
+        return await _client.put(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 20));
+      }
       if (method == 'DELETE') {
         return await _client.delete(uri, headers: headers)
           .timeout(const Duration(seconds: 20));
