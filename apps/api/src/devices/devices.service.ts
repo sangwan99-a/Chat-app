@@ -7,10 +7,13 @@ import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
 export class DevicesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async register(userId: string, dto: RegisterDeviceDto) {
+  async register(userId: string, installationId: string, dto: RegisterDeviceDto) {
+    const installation = await this.prisma.clientInstallation.findFirst({ where: { id: installationId, userId, revokedAt: null }, select: { id: true } });
+    if (!installation) throw new NotFoundException('Active client installation not found');
     const device = await this.prisma.device.create({
       data: {
         userId,
+        installationId,
         deviceLabel: dto.deviceLabel,
         identityKey: dto.identityKey,
         signedPreKey: dto.signedPreKey,
@@ -100,12 +103,7 @@ export class DevicesService {
         data: { revokedAt: now },
       });
       if (result.count !== 1) throw new NotFoundException('Active device not found');
-      // Until sessions are cryptographically bound to individual device records,
-      // revoke every account session rather than leave a possibly compromised one active.
-      await tx.refreshSession.updateMany({
-        where: { userId, revokedAt: null },
-        data: { revokedAt: now },
-      });
+      await tx.oneTimePreKey.deleteMany({ where: { deviceId } });
     });
     return { revoked: true, accountSessionsRevoked: true };
   }
@@ -127,10 +125,10 @@ export class DevicesService {
         data: { revokedAt: now },
       });
       if (revoked.count !== 1) throw new NotFoundException('Active installation not found');
-      await tx.refreshSession.updateMany({
-        where: { userId, installationId, revokedAt: null },
-        data: { revokedAt: now },
-      });
+      await tx.refreshSession.updateMany({ where: { userId, installationId, revokedAt: null }, data: { revokedAt: now } });
+      const devices = await tx.device.findMany({ where: { userId, installationId }, select: { id: true } });
+      await tx.device.updateMany({ where: { userId, installationId, revokedAt: null }, data: { revokedAt: now } });
+      await tx.oneTimePreKey.deleteMany({ where: { deviceId: { in: devices.map((device) => device.id) } } });
     });
     return { revoked: true, installationSessionsRevoked: true };
   }
@@ -146,6 +144,7 @@ export class DevicesService {
       where: {
         userId: user.id,
         revokedAt: null,
+        OR: [{ installationId: null }, { installation: { is: { revokedAt: null } } }],
         identityKey: { not: null },
         signedPreKey: { not: null },
         signedPreKeySignature: { not: null },
