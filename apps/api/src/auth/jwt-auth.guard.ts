@@ -12,6 +12,7 @@ import { PrismaService } from '../database/prisma.service';
 export interface AuthenticatedUser {
   id: string;
   username: string;
+  installationId: string;
 }
 
 type AccessTokenPayload = {
@@ -19,6 +20,7 @@ type AccessTokenPayload = {
   username?: string;
   typ?: string;
   sid?: string;
+  did?: string;
 };
 
 type AuthenticatedRequest = Request & { user: AuthenticatedUser };
@@ -49,15 +51,15 @@ export class JwtAuthGuard implements CanActivate {
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid) {
+      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid || !payload.did) {
         throw new UnauthorizedException('Invalid access token');
       }
       const activeFamily = await this.prisma.refreshSession.findFirst({
-        where: { familyId: payload.sid, userId: payload.sub, revokedAt: null, expiresAt: { gt: new Date() } },
+        where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { revokedAt: null } },
         select: { id: true },
       });
       if (!activeFamily) throw new UnauthorizedException('Session has been revoked');
-      request.user = { id: payload.sub, username: payload.username };
+      request.user = { id: payload.sub, username: payload.username, installationId: payload.did };
       return true;
     } catch {
       throw new UnauthorizedException('Invalid or expired access token');
