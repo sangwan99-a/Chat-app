@@ -293,77 +293,198 @@ class _ConversationsPageState extends State<ConversationsPage> {
     } finally { if (mounted) setState(() => _creating = false); }
   }
 
+  Future<List<Map<String, dynamic>>?> _pickGroupMembers({String title = 'Select group members'}) async {
+    final searchController = TextEditingController();
+    var query = '';
+    var results = <Map<String, dynamic>>[];
+    final selected = <String, Map<String, dynamic>>{};
+    var searching = false;
+    String? searchError;
+    final picked = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(width: 440, height: 420, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Find people',
+                  hintText: 'Search by name or username',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) async {
+                  query = value.trim();
+                  if (query.length < 3) {
+                    setDialogState(() { results = []; searching = false; searchError = null; });
+                    return;
+                  }
+                  final requested = query;
+                  setDialogState(() { searching = true; searchError = null; });
+                  try {
+                    final found = await widget.api.searchUsers(requested);
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { results = found; searching = false; });
+                    }
+                  } on ChatApiException catch (e) {
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { searchError = e.message; searching = false; });
+                    }
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              if (selected.isNotEmpty) Wrap(spacing: 6, runSpacing: 2, children: [
+                for (final entry in selected.entries)
+                  InputChip(
+                    label: Text('@${entry.key}'),
+                    onDeleted: () => setDialogState(() => selected.remove(entry.key)),
+                  ),
+              ]),
+              if (searching) const LinearProgressIndicator(),
+              if (searchError != null) Text(searchError!,
+                style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
+              if (query.length < 3) const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('Type at least 3 characters to search.')),
+              if (query.length >= 3 && !searching && searchError == null && results.isEmpty)
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('No matching people found.')),
+              Expanded(child: ListView.builder(
+                itemCount: results.length,
+                itemBuilder: (context, index) {
+                  final user = results[index];
+                  final username = user['username'] as String? ?? '';
+                  final display = user['displayName'] as String? ?? username;
+                  final isSelected = selected.containsKey(username);
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
+                    title: Text(display, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('@$username'),
+                    trailing: Icon(isSelected ? Icons.check_circle : Icons.add_circle_outline,
+                      color: isSelected ? Theme.of(context).colorScheme.primary : null),
+                    onTap: () => setDialogState(() {
+                      if (isSelected) {
+                        selected.remove(username);
+                      } else if (username.isNotEmpty) {
+                        selected[username] = user;
+                      }
+                    }),
+                  );
+                },
+              )),
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel')),
+            FilledButton(
+              onPressed: selected.isEmpty ? null
+                : () => Navigator.pop(dialogContext, selected.values.toList()),
+              child: Text('Select ${selected.length}'),
+            ),
+          ],
+        ),
+      ),
+    );
+    searchController.dispose();
+    return picked;
+  }
+
   Future<void> _newGroup() async {
     final titleController = TextEditingController();
-    final membersController = TextEditingController();
-    final form = await showDialog<Map<String, String>>(
+    final title = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Create a group'),
-        content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: titleController, maxLength: 100,
-            decoration: const InputDecoration(labelText: 'Group name')),
-          const SizedBox(height: 12),
-          TextField(controller: membersController, minLines: 1, maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Member usernames',
-              hintText: 'alice, bob, charlie', helperText: 'Separate usernames with commas.')),
-        ])),
+        content: SizedBox(width: 420, child: TextField(
+          controller: titleController, autofocus: true, maxLength: 100,
+          decoration: const InputDecoration(labelText: 'Group name'))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          FilledButton(onPressed: () {
-            final names = membersController.text.split(',').map((s) => s.trim())
-              .where((s) => s.isNotEmpty).toSet().toList();
-            if (titleController.text.trim().isEmpty || names.isEmpty) return;
-            Navigator.pop(dialogContext, {'title': titleController.text.trim(), 'members': names.join(',')});
-          }, child: const Text('Create group')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final value = titleController.text.trim();
+              if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+            },
+            child: const Text('Continue'),
+          ),
         ],
       ),
     );
     titleController.dispose();
-    membersController.dispose();
-    if (form == null || !mounted) return;
+    if (title == null || !mounted) return;
+    final members = await _pickGroupMembers();
+    if (members == null || members.isEmpty || !mounted) return;
     setState(() => _creating = true);
     try {
-      await widget.api.createGroupConversation(title: form['title']!,
-        participantUsernames: form['members']!.split(','));
+      await widget.api.createGroupConversation(
+        title: title,
+        participantUsernames: members.map((user) => user['username'] as String).toList(),
+      );
       await _refresh();
     } on ChatApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-    } finally { if (mounted) setState(() => _creating = false); }
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
   }
 
   Future<void> _manageGroup(Map<String, dynamic> item) async {
     final id = item['id'] as String?;
     if (id == null) return;
-    final action = await showModalBottomSheet<String>(context: context, builder: (sheetContext) =>
-      SafeArea(child: Wrap(children: [
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(child: Wrap(children: [
         ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename group'),
           onTap: () => Navigator.pop(sheetContext, 'rename')),
         ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
           onTap: () => Navigator.pop(sheetContext, 'add')),
         ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
           onTap: () => Navigator.pop(sheetContext, 'remove')),
-      ])));
+      ])),
+    );
     if (action == null || !mounted) return;
+
+    if (action == 'add') {
+      final members = await _pickGroupMembers(title: 'Add members');
+      if (members == null || members.isEmpty || !mounted) return;
+      try {
+        final usernames = members.map((user) => user['username'] as String).toList();
+        await widget.api.addGroupMembers(id, usernames);
+        await _refresh();
+      } on ChatApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+
     final value = TextEditingController();
-    final label = action == 'rename' ? 'New group name' :
-      action == 'add' ? 'Usernames (comma separated)' : 'Username to remove';
-    final answer = await showDialog<String>(context: context, builder: (dialogContext) =>
-      AlertDialog(title: Text(label), content: TextField(controller: value,
-        autofocus: true, decoration: InputDecoration(hintText: action == 'rename' ? 'Team' : 'alice, bob')),
+    final label = action == 'rename' ? 'New group name' : 'Username to remove';
+    final answer = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label),
+        content: TextField(controller: value, autofocus: true,
+          decoration: InputDecoration(hintText: action == 'rename' ? 'Team' : 'alice')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(dialogContext, value.text.trim()),
             child: const Text('Save')),
-        ]));
+        ],
+      ),
+    );
     value.dispose();
     if (answer == null || answer.isEmpty || !mounted) return;
     try {
       if (action == 'rename') {
         await widget.api.updateGroupTitle(id, answer);
-      } else if (action == 'add') {
-        await widget.api.addGroupMembers(id, answer.split(',').map((s) => s.trim())
-          .where((s) => s.isNotEmpty).toSet().toList());
       } else {
         await widget.api.removeGroupMember(id, answer);
       }
