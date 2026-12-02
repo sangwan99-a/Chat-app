@@ -309,19 +309,22 @@ class InstallationsPage extends StatefulWidget {
 
 class _InstallationsPageState extends State<InstallationsPage> {
   late Future<List<Map<String, dynamic>>> _installations;
+  late Future<List<Map<String, dynamic>>> _devices;
   late Future<String> _currentId;
 
   @override
   void initState() {
     super.initState();
     _installations = widget.api.installations();
+    _devices = widget.api.devices();
     _currentId = widget.api.currentInstallationId();
   }
 
   Future<void> _refresh() async {
     final next = widget.api.installations();
-    setState(() => _installations = next);
-    await next;
+    final nextDevices = widget.api.devices();
+    setState(() { _installations = next; _devices = nextDevices; });
+    await Future.wait([next, nextDevices]);
   }
 
   Future<void> _revoke(Map<String, dynamic> item) async {
@@ -353,13 +356,41 @@ class _InstallationsPageState extends State<InstallationsPage> {
     }
   }
 
+  Future<void> _revokeKeyDevice(Map<String, dynamic> device) async {
+    final id = device['id'] as String?;
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Withdraw encryption device?'),
+        content: const Text('This removes the device public-key bundle and its unused one-time prekeys. The app installation itself stays signed in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true),
+            child: const Text('Withdraw device')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.api.revokeDevice(id);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Encryption device withdrawn.')));
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Devices and sessions')),
       body: FutureBuilder<List<dynamic>>(
-        future: Future.wait<dynamic>([_installations, _currentId]),
+        future: Future.wait<dynamic>([_installations, _currentId, _devices]),
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -376,7 +407,8 @@ class _InstallationsPageState extends State<InstallationsPage> {
           }
           final items = snapshot.data![0] as List<Map<String, dynamic>>;
           final currentId = snapshot.data![1] as String;
-          if (items.isEmpty) {
+          final devices = snapshot.data![2] as List<Map<String, dynamic>>;
+          if (items.isEmpty && devices.isEmpty) {
             return const Center(child: Text('No active installations found.'));
           }
           return RefreshIndicator(
@@ -413,6 +445,33 @@ class _InstallationsPageState extends State<InstallationsPage> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 24),
+                Text('Encryption devices',
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('Public key registrations associated with this account. Private keys never belong on the server.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant)),
+                if (devices.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Text('No encryption devices registered yet. Secure messaging remains disabled until verified client key setup is complete.'),
+                  )
+                else
+                  for (final device in devices) ...[
+                    Card(
+                      child: ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.key_rounded)),
+                        title: Text(device['deviceLabel'] as String? ?? 'Encryption device'),
+                        subtitle: Text('Unused one-time keys: ${(device['_count'] as Map?)?['oneTimePreKeys'] ?? 0}'),
+                        trailing: IconButton(
+                          tooltip: 'Withdraw encryption device',
+                          color: theme.colorScheme.error,
+                          onPressed: () => _revokeKeyDevice(device),
+                          icon: const Icon(Icons.remove_circle_outline_rounded)),
+                      ),
+                    ),
+                  ],
                 const SizedBox(height: 12),
                 Text('Note: installation IDs identify app instances; they are not hardware attestation. Revocation cannot erase secrets from an offline device.',
                   style: theme.textTheme.bodySmall?.copyWith(
