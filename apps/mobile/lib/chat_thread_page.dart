@@ -173,7 +173,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final index = _messages.indexWhere((message) => message['id'] == event['id']);
     if (index < 0) return;
     setState(() {
-      _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': ''};
+      _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'pinnedAt': null, 'pinnedById': null};
     });
   }
 
