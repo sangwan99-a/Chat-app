@@ -81,19 +81,29 @@ export class MessagesService {
     if (existing.deletedAt) return { deleted: true, messageId, deletedAt: existing.deletedAt };
 
     const deletedAt = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      await tx.message.update({
-        where: { id: messageId },
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.message.updateMany({
+        where: { id: messageId, conversationId, senderId: userId, deletedAt: null },
         data: { deletedAt, ciphertext: Buffer.alloc(0) },
       });
-      await tx.outboxEvent.create({
-        data: {
-          eventType: 'message:deleted',
-          aggregateId: conversationId,
-          payload: { id: messageId, conversationId, senderId: userId, deletedAt },
-        },
-      });
+      if (result.count === 1) {
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'message:deleted',
+            aggregateId: conversationId,
+            payload: { id: messageId, conversationId, senderId: userId, deletedAt },
+          },
+        });
+      }
+      return result.count;
     });
+    if (changed === 0) {
+      const latest = await this.prisma.message.findUnique({
+        where: { id: messageId },
+        select: { deletedAt: true },
+      });
+      return { deleted: true, messageId, deletedAt: latest?.deletedAt ?? deletedAt };
+    }
     return { deleted: true, messageId, deletedAt };
   }
 
