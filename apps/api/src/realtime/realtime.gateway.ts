@@ -17,7 +17,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../database/prisma.service';
 
-type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: string };
+type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: string; did?: string };
 
 @WebSocketGateway({
   namespace: '/realtime',
@@ -72,13 +72,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid) { client.disconnect(true); return; }
+      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid || !payload.did) { client.disconnect(true); return; }
       const activeFamily = await this.prisma.refreshSession.findFirst({
-        where: { familyId: payload.sid, userId: payload.sub, revokedAt: null, expiresAt: { gt: new Date() } },
+        where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { revokedAt: null } },
         select: { id: true },
       });
       if (!activeFamily) { client.disconnect(true); return; }
       client.data.sessionFamilyId = payload.sid;
+      client.data.installationId = payload.did;
       client.data.userId = payload.sub;
       client.data.username = payload.username;
     } catch {
@@ -91,7 +92,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       const becameOnline = await this.redis.registerSocketPresence(userId, client.id);
       const timer = setInterval(() => {
         void this.prisma.refreshSession.findFirst({
-          where: { familyId: client.data.sessionFamilyId as string, userId, revokedAt: null, expiresAt: { gt: new Date() } },
+          where: { familyId: client.data.sessionFamilyId as string, userId, installationId: client.data.installationId as string, revokedAt: null, expiresAt: { gt: new Date() }, installation: { revokedAt: null } },
           select: { id: true },
         }).then((active) => {
           if (!active) client.disconnect(true);
