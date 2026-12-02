@@ -256,6 +256,60 @@ describe('DevicesService', () => {
     });
   });
 
+  it('retries a one-time prekey claim when another request wins the race', async () => {
+    const candidates = [
+      { id: 'prekey-row-1', keyId: 41, publicKey: 'claimed-by-another-request' },
+      { id: 'prekey-row-2', keyId: 42, publicKey: 'available-public-key' },
+    ];
+    const tx = {
+      oneTimePreKey: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce(candidates[0])
+          .mockResolvedValueOnce(candidates[1]),
+        updateMany: jest.fn()
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 1 }),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.getKeyBundle('Alice');
+
+    expect(result.devices[0].oneTimePreKey).toEqual({
+      keyId: 42,
+      publicKey: 'available-public-key',
+    });
+    expect(tx.oneTimePreKey.findFirst).toHaveBeenCalledTimes(2);
+    expect(tx.oneTimePreKey.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'prekey-row-1', consumedAt: null },
+      data: { consumedAt: expect.any(Date) },
+    });
+    expect(tx.oneTimePreKey.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'prekey-row-2', consumedAt: null },
+      data: { consumedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not publish key bundles for revoked or unlinked installations', async () => {
+    const tx = {
+      oneTimePreKey: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await service.getKeyBundle('Alice');
+
+    expect(prisma.device.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        installationId: { not: null },
+        installation: { is: { revokedAt: null } },
+        revokedAt: null,
+      }),
+    }));
+  });
+
   it('returns null when a device has no unconsumed one-time prekeys', async () => {
     const tx = {
       oneTimePreKey: {
