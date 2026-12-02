@@ -9,6 +9,7 @@ describe('DevicesService', () => {
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'user-1' }) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{
         id: 'device-1',
+        installationId: 'installation-1',
         identityKey: 'identity-public',
         signedPreKey: 'signed-prekey-public',
         signedPreKeyId: 7,
@@ -180,6 +181,7 @@ describe('DevicesService', () => {
       username: 'alice',
       devices: [{
         id: 'device-1',
+        installationId: 'installation-1',
         identityKey: 'identity-public',
         signedPreKey: 'signed-prekey-public',
         signedPreKeyId: 7,
