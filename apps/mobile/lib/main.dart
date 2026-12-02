@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'services/chat_api.dart';
 import 'chat_thread_page.dart';
+import 'services/conversation_list.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -198,6 +199,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
   bool _profileBusy = false;
   @override
   void initState() { super.initState(); _items = widget.api.conversations(); }
+  String _conversationQuery = '';
+
   @override
   void dispose() { _username.dispose(); super.dispose(); }
 
@@ -622,27 +625,52 @@ class _ConversationsPageState extends State<ConversationsPage> {
                 if (list.isEmpty) return _EmptyState(icon: Icons.forum_rounded,
                   title: 'Your chats will appear here',
                   subtitle: 'Start a conversation to say hello.');
-                return RefreshIndicator(onRefresh: _refresh, child: ListView.separated(
-                  itemCount: list.length, separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
-                  itemBuilder: (context, i) {
-                    final title = _title(list[i]);
-                    return ListTile(contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                      leading: CircleAvatar(radius: 25, backgroundColor: theme.colorScheme.primaryContainer,
-                        child: Text(title.isEmpty ? '?' : title.substring(0, 1).toUpperCase(),
-                          style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold))),
-                      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                      subtitle: const Text('Conversation · message encryption setup pending'),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (list[i]['type'] == 'GROUP')
-                          IconButton(tooltip: 'Manage group', icon: const Icon(Icons.more_vert),
-                            onPressed: () => _manageGroup(list[i])),
-                        const Icon(Icons.chevron_right_rounded),
-                      ]),
-                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => ChatThreadPage(api: widget.api, conversation: {...list[i], 'title': title}),
-                      )));
-                  }));
+                final filtered = ConversationList.filter(list, _conversationQuery);
+                return Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
+                    child: TextField(
+                      onChanged: (value) => setState(() => _conversationQuery = value),
+                      decoration: InputDecoration(
+                        hintText: 'Search conversations or people',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _conversationQuery.isEmpty ? null : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(() => _conversationQuery = ''),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(child: filtered.isEmpty
+                    ? _EmptyState(icon: Icons.search_off_rounded,
+                        title: 'No matching conversations',
+                        subtitle: 'Try another name or username.')
+                    : RefreshIndicator(onRefresh: _refresh, child: ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                      itemBuilder: (context, i) {
+                        final conversation = filtered[i];
+                        final title = _title(conversation);
+                        return ListTile(contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                          leading: CircleAvatar(radius: 25, backgroundColor: theme.colorScheme.primaryContainer,
+                            child: Text(title.isEmpty ? '?' : title.substring(0, 1).toUpperCase(),
+                              style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold))),
+                          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text(ConversationList.preview(conversation)),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (conversation['type'] == 'GROUP')
+                              IconButton(tooltip: 'Manage group', icon: const Icon(Icons.more_vert),
+                                onPressed: () => _manageGroup(conversation)),
+                            const Icon(Icons.chevron_right_rounded),
+                          ]),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => ChatThreadPage(api: widget.api,
+                              conversation: {...conversation, 'title': title}),
+                          )));
+                      }))),
+                ]);
               })),
           ])))),
       floatingActionButton: FloatingActionButton.extended(onPressed: _creating ? null : _newChat,
