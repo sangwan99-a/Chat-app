@@ -8,31 +8,36 @@ export class DevicesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async register(userId: string, installationId: string, dto: RegisterDeviceDto) {
-    const installation = await this.prisma.clientInstallation.findFirst({ where: { id: installationId, userId, revokedAt: null }, select: { id: true } });
-    if (!installation) throw new NotFoundException('Active client installation not found');
-    const device = await this.prisma.device.create({
-      data: {
-        userId,
-        installationId,
-        deviceLabel: dto.deviceLabel,
-        identityKey: dto.identityKey,
-        signedPreKey: dto.signedPreKey,
-        signedPreKeyId: dto.signedPreKeyId,
-        signedPreKeySignature: dto.signedPreKeySignature,
-        oneTimePreKeys: {
-          create: dto.oneTimePreKeys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey })),
+    const device = await this.prisma.$transaction(async (tx) => {
+      const active = await tx.clientInstallation.updateMany({
+        where: { id: installationId, userId, revokedAt: null },
+        data: { lastSeenAt: new Date() },
+      });
+      if (active.count !== 1) throw new NotFoundException('Active client installation not found');
+      return tx.device.create({
+        data: {
+          userId,
+          installationId,
+          deviceLabel: dto.deviceLabel,
+          identityKey: dto.identityKey,
+          signedPreKey: dto.signedPreKey,
+          signedPreKeyId: dto.signedPreKeyId,
+          signedPreKeySignature: dto.signedPreKeySignature,
+          oneTimePreKeys: {
+            create: dto.oneTimePreKeys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey })),
+          },
         },
-      },
-      select: {
-        id: true,
-        deviceLabel: true,
-        identityKey: true,
-        signedPreKey: true,
-        signedPreKeyId: true,
-        signedPreKeySignature: true,
-        createdAt: true,
-        _count: { select: { oneTimePreKeys: true } },
-      },
+        select: {
+          id: true,
+          deviceLabel: true,
+          identityKey: true,
+          signedPreKey: true,
+          signedPreKeyId: true,
+          signedPreKeySignature: true,
+          createdAt: true,
+          _count: { select: { oneTimePreKeys: true } },
+        },
+      });
     });
     return { device };
   }
