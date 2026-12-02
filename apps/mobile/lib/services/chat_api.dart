@@ -204,6 +204,37 @@ class ChatApi {
       body: {'type': 'DIRECT', 'participantUsernames': [username]});
   }
 
+  Future<String> createGroupConversation({
+    required String title,
+    required List<String> participantUsernames,
+  }) async {
+    final result = await _request('POST', '/conversations', body: {
+      'type': 'GROUP',
+      'title': title.trim(),
+      'participantUsernames': participantUsernames,
+    });
+    final conversation = result['conversation'];
+    if (conversation is! Map<String, dynamic> || conversation['id'] is! String) {
+      throw const ChatApiException('The server returned an invalid group conversation.');
+    }
+    return conversation['id'] as String;
+  }
+
+  Future<void> updateGroupTitle(String conversationId, String title) async {
+    await _request('PATCH', '/conversations/${Uri.encodeComponent(conversationId)}/group',
+      body: {'title': title.trim()});
+  }
+
+  Future<void> addGroupMembers(String conversationId, List<String> usernames) async {
+    await _request('POST', '/conversations/${Uri.encodeComponent(conversationId)}/members',
+      body: {'usernames': usernames});
+  }
+
+  Future<void> removeGroupMember(String conversationId, String username) async {
+    await _request('DELETE',
+      '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}');
+  }
+
   Future<void> logout() async {
     final refresh = tokenStore is RefreshTokenStore
         ? await (tokenStore as RefreshTokenStore).readRefresh() : null;
