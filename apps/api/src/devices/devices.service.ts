@@ -144,7 +144,8 @@ export class DevicesService {
       where: {
         userId: user.id,
         revokedAt: null,
-        OR: [{ installationId: null }, { installation: { is: { revokedAt: null } } }],
+        installationId: { not: null },
+        installation: { is: { revokedAt: null } },
         identityKey: { not: null },
         signedPreKey: { not: null },
         signedPreKeySignature: { not: null },
