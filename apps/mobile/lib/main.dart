@@ -247,7 +247,10 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
-        actions: [IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded),
+        actions: [IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => InstallationsPage(api: widget.api))),),
+          IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded),
           onPressed: () async { await widget.api.logout(); widget.onSignOut(); })]),
       body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
         child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
@@ -292,6 +295,133 @@ class _ConversationsPageState extends State<ConversationsPage> {
         icon: _creating ? const SizedBox(width: 18, height: 18,
           child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
           : const Icon(Icons.edit_rounded), label: const Text('New chat')),
+    );
+  }
+}
+
+class InstallationsPage extends StatefulWidget {
+  const InstallationsPage({super.key, required this.api});
+  final ChatApi api;
+
+  @override
+  State<InstallationsPage> createState() => _InstallationsPageState();
+}
+
+class _InstallationsPageState extends State<InstallationsPage> {
+  late Future<List<Map<String, dynamic>>> _installations;
+  late Future<String> _currentId;
+
+  @override
+  void initState() {
+    super.initState();
+    _installations = widget.api.installations();
+    _currentId = widget.api.currentInstallationId();
+  }
+
+  Future<void> _refresh() async {
+    final next = widget.api.installations();
+    setState(() => _installations = next);
+    await next;
+  }
+
+  Future<void> _revoke(Map<String, dynamic> item) async {
+    final id = item['id'] as String?;
+    if (id == null) return;
+    final label = item['label'] as String? ?? 'This installation';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revoke this installation?'),
+        content: Text('$label will be signed out and its registered encryption keys will be withdrawn. Other installations remain signed in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true),
+            child: const Text('Revoke')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.api.revokeInstallation(id);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Installation revoked.')));
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Devices and sessions')),
+      body: FutureBuilder<List<dynamic>>(
+        future: Future.wait<dynamic>([_installations, _currentId]),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.cloud_off_rounded, size: 40),
+                const SizedBox(height: 12),
+                Text('Could not load sessions: ${snapshot.error}',
+                  textAlign: TextAlign.center),
+                TextButton(onPressed: _refresh, child: const Text('Try again')),
+              ])));
+          }
+          final items = snapshot.data![0] as List<Map<String, dynamic>>;
+          final currentId = snapshot.data![1] as String;
+          if (items.isEmpty) {
+            return const Center(child: Text('No active installations found.'));
+          }
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text('Signed-in installations',
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('Revoke an installation you no longer use. Revocation blocks its refresh tokens, API access and realtime connections.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 18),
+                for (final item in items) ...[
+                  Card(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      leading: CircleAvatar(
+                        backgroundColor: theme.colorScheme.primaryContainer,
+                        child: Icon(Icons.devices_rounded, color: theme.colorScheme.primary)),
+                      title: Text(item['label'] as String? ?? 'Chat installation',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text('Last active: ${item['lastSeenAt'] ?? 'Unknown'}')),
+                      trailing: (item['id'] == currentId)
+                        ? const Chip(label: Text('This device'))
+                        : IconButton(
+                            tooltip: 'Revoke installation',
+                            color: theme.colorScheme.error,
+                            onPressed: () => _revoke(item),
+                            icon: const Icon(Icons.remove_circle_outline_rounded)),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text('Note: installation IDs identify app instances; they are not hardware attestation. Revocation cannot erase secrets from an offline device.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
