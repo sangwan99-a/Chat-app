@@ -7,12 +7,14 @@ class RealtimeClient {
   final String token;
   IO.Socket? _socket;
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
-  final _receipts = StreamController<Map<String, dynamic>>.broadcast();\n  final _messageDeletions = StreamController<Map<String, dynamic>>.broadcast();
+  final _receipts = StreamController<Map<String, dynamic>>.broadcast();
+  final _messageDeletions = StreamController<Map<String, dynamic>>.broadcast();
   final _connection = StreamController<bool>.broadcast();
   final _presenceUpdates = StreamController<Map<String, dynamic>>.broadcast();
   final _presenceSnapshots = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get messages => _messages.stream;
-  Stream<Map<String, dynamic>> get receipts => _receipts.stream;\n  Stream<Map<String, dynamic>> get messageDeletions => _messageDeletions.stream;
+  Stream<Map<String, dynamic>> get receipts => _receipts.stream;
+  Stream<Map<String, dynamic>> get messageDeletions => _messageDeletions.stream;
   Stream<bool> get connectionChanges => _connection.stream;
   Stream<Map<String, dynamic>> get presenceUpdates => _presenceUpdates.stream;
   Stream<Map<String, dynamic>> get presenceSnapshots => _presenceSnapshots.stream;
@@ -36,7 +38,10 @@ class RealtimeClient {
     socket.on('message:new', (data) {
       if (data is Map) _messages.add(Map<String, dynamic>.from(data));
     });
-    socket.on('message:deleted', (data) {\n      if (data is Map) _messageDeletions.add(Map<String, dynamic>.from(data));\n    });\n    socket.on('message:receipt', (data) {
+    socket.on('message:deleted', (data) {
+      if (data is Map) _messageDeletions.add(Map<String, dynamic>.from(data));
+    });
+    socket.on('message:receipt', (data) {
       if (data is Map) _receipts.add(Map<String, dynamic>.from(data));
     });
     socket.on('presence:update', (data) {
@@ -51,7 +56,8 @@ class RealtimeClient {
     _socket?.dispose();
     _socket = null;
     _messages.close();
-    _receipts.close();\n    _messageDeletions.close();
+    _receipts.close();
+    _messageDeletions.close();
     _connection.close();
     _presenceUpdates.close();
     _presenceSnapshots.close();
