@@ -194,7 +194,7 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
-  Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
+  Future<void> deleteMessage({required String conversationId, required String messageId}) async {\n    await _request('DELETE', '/conversations/$conversationId/messages/$messageId');\n  }\n\n  Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
     await _request('POST', '/conversations/$conversationId/messages/$messageId/receipt',
       body: {'status': status});
   }
