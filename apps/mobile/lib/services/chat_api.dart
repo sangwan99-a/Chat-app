@@ -108,6 +108,8 @@ class ChatApi {
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
 
+  Future<String> currentInstallationId() => _installationId();
+
   Future<List<Map<String, dynamic>>> installations() async {
     final result = await _request('GET', '/installations/me');
     final items = result['installations'];
