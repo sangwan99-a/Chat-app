@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MessagesService } from './messages.service';
 
 describe('MessagesService', () => {
@@ -102,6 +102,63 @@ describe('MessagesService', () => {
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+  describe('deleteMessage', () => {
+    it('allows only the author to delete a message', async () => {
+      prisma.message.findFirst.mockResolvedValue({
+        id: 'message-1', senderId: 'another-user', deletedAt: null,
+      });
+      await expect(service.deleteMessage(userId, conversationId, 'message-1'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('returns not found for a message outside the conversation', async () => {
+      prisma.message.findFirst.mockResolvedValue(null);
+      await expect(service.deleteMessage(userId, conversationId, 'missing'))
+        .rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('clears stored ciphertext and writes a realtime tombstone atomically', async () => {
+      prisma.message.findFirst.mockResolvedValue({
+        id: 'message-1', senderId: userId, deletedAt: null,
+      });
+      const tx = {
+        message: { update: jest.fn().mockResolvedValue({}) },
+        outboxEvent: { create: jest.fn().mockResolvedValue({}) },
+      };
+      prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+      const result = await service.deleteMessage(userId, conversationId, 'message-1');
+
+      expect(result).toEqual({
+        deleted: true, messageId: 'message-1', deletedAt: expect.any(Date),
+      });
+      expect(tx.message.update).toHaveBeenCalledWith({
+        where: { id: 'message-1' },
+        data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0) },
+      });
+      expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          eventType: 'message:deleted',
+          aggregateId: conversationId,
+          payload: expect.objectContaining({ id: 'message-1', conversationId, senderId: userId }),
+        }),
+      }));
+    });
+
+    it('makes repeated deletion idempotent without publishing another event', async () => {
+      const deletedAt = new Date('2026-12-02T10:00:00.000Z');
+      prisma.message.findFirst.mockResolvedValue({
+        id: 'message-1', senderId: userId, deletedAt,
+      });
+
+      await expect(service.deleteMessage(userId, conversationId, 'message-1'))
+        .resolves.toEqual({ deleted: true, messageId: 'message-1', deletedAt });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 
   describe('recordReceipt', () => {
