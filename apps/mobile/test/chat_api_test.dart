@@ -142,6 +142,23 @@ void main() {
     api.dispose();
   });
 
+  test('pinned message listing uses the authenticated conversation endpoint', () async {
+    final store = MemoryTokenStore()..token = 'saved-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.headers['Authorization'], 'Bearer saved-token');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages/pinned');
+      return jsonResponse(200, {'messages': [
+        {'id': 'message-1', 'kind': 'TEXT', 'pinnedAt': '2026-12-02T10:00:00.000Z'}
+      ]});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    final messages = await api.pinnedMessages('conversation-1');
+    expect(messages.single['id'], 'message-1');
+    api.dispose();
+  });
+
   test('device registration sends public key material to the authenticated endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {

@@ -19,7 +19,7 @@ describe('MessagesService', () => {
   beforeEach(() => {
     prisma = {
       membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', role: 'MEMBER', conversation: { type: 'DIRECT' } }) },
-      message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+      message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), updateMany: jest.fn() },
       reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
