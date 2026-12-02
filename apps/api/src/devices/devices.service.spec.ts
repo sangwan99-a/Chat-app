@@ -20,6 +20,64 @@ describe('DevicesService', () => {
     service = new DevicesService(prisma);
   });
 
+  it('registers public key material only against the authenticated active installation', async () => {
+    const createdDevice = {
+      id: 'device-1',
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      _count: { oneTimePreKeys: 1 },
+    };
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      device: { create: jest.fn().mockResolvedValue(createdDevice) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.register('user-1', 'installation-1', {
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [{ keyId: 11, publicKey: 'one-time-public' }],
+    });
+
+    expect(result.device).toEqual(createdDevice);
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
+      data: { lastSeenAt: expect.any(Date) },
+    });
+    expect(tx.device.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        userId: 'user-1',
+        installationId: 'installation-1',
+        deviceLabel: 'My phone',
+      }),
+    }));
+  });
+
+  it('rejects key registration when the authenticated installation is revoked or unavailable', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      device: { create: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.register('user-1', 'revoked-installation', {
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [{ keyId: 11, publicKey: 'one-time-public' }],
+    })).rejects.toThrow('Active client installation not found');
+    expect(tx.device.create).not.toHaveBeenCalled();
+  });
+
   it('uploads additional one-time prekeys to an owned active device', async () => {
     const tx = {
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
