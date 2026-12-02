@@ -18,9 +18,11 @@
 
 ## Device revocation
 
-- Access JWTs include a refresh-session family ID. Protected REST requests and Socket.IO handshakes verify that the family remains active in PostgreSQL; logout revokes the family, invalidating its access tokens on the next protected request.
-- Device revocation currently marks the device revoked and revokes **all refresh-session families for the account** in one transaction. This is a conservative temporary mitigation because sessions are not yet bound to individual devices. Connected sockets poll family status every 30 seconds and disconnect after revocation.
-- This is not yet immediate cross-instance socket invalidation or per-device remote logout. Device-bound sessions, durable socket invalidation, peer identity-change handling and tests for race conditions are still required before production. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
+- Login and registration require a client installation UUID, generated with a cryptographically secure random source and stored in platform secure storage.
+- Refresh-session rows are associated with a `ClientInstallation`; access JWTs include its ID. Protected REST requests and Socket.IO handshakes verify both the active session family and active installation ownership.
+- `DELETE /api/v1/installations/:installationId` atomically revokes that installation and only its refresh sessions. Other installations for the same account remain active. Connected sockets re-check database state every 30 seconds.
+- The installation UUID is an app-instance identifier, not hardware attestation or a cryptographic device identity. A copied identifier may be cloned; the client must keep it in secure storage and E2EE keys must later be bound to it.
+- The separate E2EE `Device` key-bundle record is not yet linked to `ClientInstallation`. Its legacy revoke endpoint still uses account-wide session revocation as a conservative fallback. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
 
 ## Deployment requirements
 
