@@ -85,7 +85,7 @@ export class MessagesService {
     const changed = await this.prisma.$transaction(async (tx) => {
       const result = await tx.message.updateMany({
         where: { id: messageId, conversationId, senderId: userId, deletedAt: null },
-        data: { deletedAt, ciphertext: Buffer.alloc(0) },
+        data: { deletedAt, ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
       });
       if (result.count === 1) {
         await tx.outboxEvent.create({

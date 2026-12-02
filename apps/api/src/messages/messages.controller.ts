@@ -37,6 +37,20 @@ export class MessagesController {
   removeReaction(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string, @Param('messageId', new ParseUUIDPipe()) messageId: string) {
     return this.messages.removeReaction(user.id, conversationId, messageId);
   }
+  @Put(':messageId/pin')
+  pin(@CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string) {
+    return this.messages.setPinned(user.id, conversationId, messageId, true);
+  }
+
+  @Delete(':messageId/pin')
+  unpin(@CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string) {
+    return this.messages.setPinned(user.id, conversationId, messageId, false);
+  }
+
   @Post(':messageId/receipt')
   receipt(
     @CurrentUser() user: AuthenticatedUser,

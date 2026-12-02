@@ -19,6 +19,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
   StreamSubscription<Map<String, dynamic>>? _deletionSubscription;
   StreamSubscription<Map<String, dynamic>>? _reactionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _pinSubscription;
   StreamSubscription<bool>? _connectionSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
@@ -84,6 +85,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _receiptSubscription = client.receipts.listen(_applyReceipt);
     _deletionSubscription = client.messageDeletions.listen(_applyDeletion);
     _reactionSubscription = client.reactions.listen(_applyReaction);
+    _pinSubscription = client.pins.listen(_applyPin);
     _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
     _presenceSnapshotSubscription = client.presenceSnapshots.listen(_applyPresenceSnapshot);
     _connectionSubscription = client.connectionChanges.listen((connected) {
@@ -188,6 +190,35 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     message['reactions'] = reactions;
     setState(() => _messages[index] = message);
   }
+  void _applyPin(Map<String, dynamic> event) {
+    if (event['conversationId'] != _conversationId || !mounted) return;
+    final messageId = event['messageId'];
+    if (messageId is! String) return;
+    final index = _messages.indexWhere((message) => message['id'] == messageId);
+    if (index < 0) return;
+    setState(() => _messages[index] = {..._messages[index],
+      'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']});
+  }
+
+  Future<void> _togglePin(Map<String, dynamic> message) async {
+    final id = message['id'];
+    if (id is! String || message['deletedAt'] != null) return;
+    final pinned = message['pinnedAt'] != null;
+    try {
+      if (pinned) {
+        await widget.api.unpinMessage(conversationId: _conversationId, messageId: id);
+      } else {
+        await widget.api.pinMessage(conversationId: _conversationId, messageId: id);
+      }
+      _applyPin({'conversationId': _conversationId, 'messageId': id,
+        'pinnedAt': pinned ? null : DateTime.now().toUtc().toIso8601String(),
+        'pinnedById': pinned ? null : _currentUserId});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not ${pinned ? 'unpin' : 'pin'} message: $error')));
+    }
+  }
+
   Future<void> _toggleReaction(Map<String, dynamic> message, String emoji) async {
     final id = message['id'];
     if (id is! String || message['deletedAt'] != null) return;
@@ -260,6 +291,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _receiptSubscription?.cancel();
     _deletionSubscription?.cancel();
     _reactionSubscription?.cancel();
+    _pinSubscription?.cancel();
     _connectionSubscription?.cancel();
     _presenceUpdateSubscription?.cancel();
     _presenceSnapshotSubscription?.cancel();
@@ -360,6 +392,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                           style: const TextStyle(fontWeight: FontWeight.w600)),
                         if (message['deletedAt'] == null) Text('Content unavailable · $time',
                           style: theme.textTheme.labelSmall),
+                        if (message['pinnedAt'] != null) Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.push_pin, size: 13, color: theme.colorScheme.primary),
+                          const SizedBox(width: 4), Text('Pinned', style: theme.textTheme.labelSmall),
+                        ]),
                         if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message) ?? 'Sent',
                           style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary)),
                         if (message['deletedAt'] == null && (message['reactions'] as List? ?? const []).isNotEmpty)
@@ -380,9 +416,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                         onSelected: (action) {
                           if (action == 'delete') _deleteMessage(message);
                           else if (action.startsWith('react:')) _toggleReaction(message, action.substring(6));
+                          else if (action == 'pin') _togglePin(message);
                         },
                         itemBuilder: (context) => [
                           for (final emoji in _reactionEmojis) PopupMenuItem(value: 'react:$emoji', child: Text('React $emoji')),
+                          PopupMenuItem(value: 'pin', child: Text(message['pinnedAt'] == null ? 'Pin message' : 'Unpin message')),
                           if (ownMessage) const PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
                         ],
                         icon: const Icon(Icons.more_vert, size: 18),

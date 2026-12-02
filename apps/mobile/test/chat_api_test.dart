@@ -358,6 +358,27 @@ void main() {
     api.dispose();
   });
 
+  test('pin and unpin message use authenticated message endpoints', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final methods = <String>[];
+    final paths = <String>[];
+    final client = MockClient((request) async {
+      methods.add(request.method);
+      paths.add(request.url.path);
+      return jsonResponse(200, {'pinned': request.method == 'PUT'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await api.pinMessage(conversationId: 'group-1', messageId: 'message-1');
+    await api.unpinMessage(conversationId: 'group-1', messageId: 'message-1');
+    expect(methods, ['PUT', 'DELETE']);
+    expect(paths, [
+      '/api/v1/conversations/group-1/messages/message-1/pin',
+      '/api/v1/conversations/group-1/messages/message-1/pin',
+    ]);
+    api.dispose();
+  });
+
   test('expired access token is refreshed and the request is retried once', () async {
     final store = MemoryTokenStore()
       ..token = 'expired-access'

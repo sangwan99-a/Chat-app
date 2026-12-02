@@ -188,6 +188,12 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     this.server.to(this.room(conversationId)).emit('message:reaction', reaction);
     return true;
   }
+  publishPinned(conversationId: string, event: Record<string, unknown>): boolean {
+    if (!this.server) return false;
+    this.server.to(this.room(conversationId)).emit('message:pinned', event);
+    return true;
+  }
+
   publishReceipt(conversationId: string, receipt: Record<string, unknown>): boolean {
     if (!this.server) return false;
     this.server.to(this.room(conversationId)).emit('message:receipt', receipt);

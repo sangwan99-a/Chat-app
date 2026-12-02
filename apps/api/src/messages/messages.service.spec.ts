@@ -139,7 +139,7 @@ describe('MessagesService', () => {
       });
       expect(tx.message.updateMany).toHaveBeenCalledWith({
         where: { id: 'message-1', conversationId, senderId: userId, deletedAt: null },
-        data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0) },
+        data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
       });
       expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
