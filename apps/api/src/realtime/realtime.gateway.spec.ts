@@ -165,7 +165,7 @@ describe('RealtimeGateway', () => {
       client.handshake.auth = { token: 'revoked-token' };
       await gateway.handleConnection(client);
       expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
-        where: { familyId: 'revoked-family', userId, installationId: 'installation-1', revokedAt: null, expiresAt: { gt: expect.any(Date) }, installation: { revokedAt: null } },
+        where: { familyId: 'revoked-family', userId, installationId: 'installation-1', revokedAt: null, expiresAt: { gt: expect.any(Date) }, installation: { is: { revokedAt: null } } },
         select: { id: true },
       });
       expect(client.disconnect).toHaveBeenCalledWith(true);
