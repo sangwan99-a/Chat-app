@@ -244,6 +244,31 @@ void main() {
     api.dispose();
   });
 
+  test('setting a message reaction uses the authenticated endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'PUT');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages/message-1/reaction');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'emoji': '👍'});
+      return jsonResponse(200, {'reaction': {'emoji': '👍'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    await api.setReaction(conversationId: 'conversation-1', messageId: 'message-1', emoji: '👍');
+    api.dispose();
+  });
+  test('removing a message reaction uses the authenticated endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages/message-1/reaction');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      return jsonResponse(200, {'removed': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    await api.removeReaction(conversationId: 'conversation-1', messageId: 'message-1');
+    api.dispose();
+  });
   test('read receipts use the authenticated conversation message endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {

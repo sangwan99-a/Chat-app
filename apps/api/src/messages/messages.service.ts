@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, Injectable, NotFoundException 
 import { MessageKind, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { SendMessageDto } from './message.dto';
+import { SetMessageReactionDto } from './reaction.dto';
 
 @Injectable()
 export class MessagesService {
@@ -107,6 +108,31 @@ export class MessagesService {
     return { deleted: true, messageId, deletedAt };
   }
 
+  async setReaction(userId: string, conversationId: string, messageId: string, dto: SetMessageReactionDto) {
+    await this.assertMember(userId, conversationId);
+    const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
+    if (!message) throw new NotFoundException('Message not found');
+    return this.prisma.$transaction(async (tx) => {
+      const reaction = await tx.reaction.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: { messageId, userId, emoji: dto.emoji },
+        update: { emoji: dto.emoji },
+        select: { id: true, messageId: true, userId: true, emoji: true, createdAt: true },
+      });
+      await tx.outboxEvent.create({ data: { eventType: 'message:reaction', aggregateId: conversationId, payload: { ...reaction, conversationId, action: 'added' } } });
+      return { reaction };
+    });
+  }
+  async removeReaction(userId: string, conversationId: string, messageId: string) {
+    await this.assertMember(userId, conversationId);
+    const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
+    if (!message) throw new NotFoundException('Message not found');
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.reaction.deleteMany({ where: { messageId, userId } });
+      if (result.count === 1) await tx.outboxEvent.create({ data: { eventType: 'message:reaction', aggregateId: conversationId, payload: { messageId, conversationId, userId, action: 'removed' } } });
+      return { removed: result.count === 1 };
+    });
+  }
   async recordReceipt(userId: string, conversationId: string, messageId: string, status: 'delivered' | 'read') {
     await this.assertMember(userId, conversationId);
     const message = await this.prisma.message.findFirst({
@@ -172,6 +198,10 @@ export class MessagesService {
         deletedAt: true,
         receipts: {
           select: { userId: true, deliveredAt: true, readAt: true },
+        },
+        reactions: {
+          select: { id: true, userId: true, emoji: true, createdAt: true },
+          orderBy: { createdAt: 'asc' },
         },
       },
     });

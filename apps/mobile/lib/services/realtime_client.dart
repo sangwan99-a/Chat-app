@@ -9,12 +9,14 @@ class RealtimeClient {
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _receipts = StreamController<Map<String, dynamic>>.broadcast();
   final _messageDeletions = StreamController<Map<String, dynamic>>.broadcast();
+  final _reactions = StreamController<Map<String, dynamic>>.broadcast();
   final _connection = StreamController<bool>.broadcast();
   final _presenceUpdates = StreamController<Map<String, dynamic>>.broadcast();
   final _presenceSnapshots = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get messages => _messages.stream;
   Stream<Map<String, dynamic>> get receipts => _receipts.stream;
   Stream<Map<String, dynamic>> get messageDeletions => _messageDeletions.stream;
+  Stream<Map<String, dynamic>> get reactions => _reactions.stream;
   Stream<bool> get connectionChanges => _connection.stream;
   Stream<Map<String, dynamic>> get presenceUpdates => _presenceUpdates.stream;
   Stream<Map<String, dynamic>> get presenceSnapshots => _presenceSnapshots.stream;
@@ -41,6 +43,9 @@ class RealtimeClient {
     socket.on('message:deleted', (data) {
       if (data is Map) _messageDeletions.add(Map<String, dynamic>.from(data));
     });
+    socket.on('message:reaction', (data) {
+      if (data is Map) _reactions.add(Map<String, dynamic>.from(data));
+    });
     socket.on('message:receipt', (data) {
       if (data is Map) _receipts.add(Map<String, dynamic>.from(data));
     });
@@ -58,6 +63,7 @@ class RealtimeClient {
     _messages.close();
     _receipts.close();
     _messageDeletions.close();
+    _reactions.close();
     _connection.close();
     _presenceUpdates.close();
     _presenceSnapshots.close();

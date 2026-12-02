@@ -20,6 +20,7 @@ describe('MessagesService', () => {
     prisma = {
       membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }) },
       message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn() },
+      reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
@@ -158,6 +159,42 @@ describe('MessagesService', () => {
       await expect(service.deleteMessage(userId, conversationId, 'message-1'))
         .resolves.toEqual({ deleted: true, messageId: 'message-1', deletedAt });
       expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('message reactions', () => {
+    it('upserts one reaction per account and emits an outbox event', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1' });
+      const reaction = { id: 'reaction-1', messageId: 'message-1', userId, emoji: '👍', createdAt: new Date() };
+      prisma.reaction.upsert.mockResolvedValue(reaction);
+      await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' })).resolves.toEqual({ reaction });
+      expect(prisma.reaction.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        where: { messageId_userId: { messageId: 'message-1', userId } },
+        create: { messageId: 'message-1', userId, emoji: '👍' }, update: { emoji: '👍' },
+      }));
+      expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'message:reaction', aggregateId: conversationId, payload: expect.objectContaining({ action: 'added', emoji: '👍' }) }),
+      }));
+    });
+    it('rejects reactions to missing or deleted messages', async () => {
+      prisma.message.findFirst.mockResolvedValue(null);
+      await expect(service.setReaction(userId, conversationId, 'missing', { emoji: '❤️' })).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.reaction.upsert).not.toHaveBeenCalled();
+    });
+    it('removes the current account reaction and publishes the change', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1' });
+      prisma.reaction.deleteMany.mockResolvedValue({ count: 1 });
+      await expect(service.removeReaction(userId, conversationId, 'message-1')).resolves.toEqual({ removed: true });
+      expect(prisma.reaction.deleteMany).toHaveBeenCalledWith({ where: { messageId: 'message-1', userId } });
+      expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'message:reaction', payload: expect.objectContaining({ action: 'removed' }) }),
+      }));
+    });
+    it('does not publish when no reaction existed', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1' });
+      prisma.reaction.deleteMany.mockResolvedValue({ count: 0 });
+      await expect(service.removeReaction(userId, conversationId, 'message-1')).resolves.toEqual({ removed: false });
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
     });
   });
 

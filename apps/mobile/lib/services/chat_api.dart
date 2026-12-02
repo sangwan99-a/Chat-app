@@ -198,6 +198,12 @@ class ChatApi {
     await _request('DELETE', '/conversations/$conversationId/messages/$messageId');
   }
 
+  Future<void> setReaction({required String conversationId, required String messageId, required String emoji}) async {
+    await _request('PUT', '/conversations/$conversationId/messages/$messageId/reaction', body: {'emoji': emoji});
+  }
+  Future<void> removeReaction({required String conversationId, required String messageId}) async {
+    await _request('DELETE', '/conversations/$conversationId/messages/$messageId/reaction');
+  }
   Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
     await _request('POST', '/conversations/$conversationId/messages/$messageId/receipt',
       body: {'status': status});

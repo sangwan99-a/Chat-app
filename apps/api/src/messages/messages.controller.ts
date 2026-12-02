@@ -1,8 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Post, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
 import { SendMessageDto } from './message.dto';
+import { SetMessageReactionDto } from './reaction.dto';
 import { MessagesService } from './messages.service';
 
 @Controller('conversations/:conversationId/messages')
@@ -28,6 +29,14 @@ export class MessagesController {
     return this.messages.deleteMessage(user.id, conversationId, messageId);
   }
 
+  @Put(':messageId/reaction')
+  setReaction(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string, @Param('messageId', new ParseUUIDPipe()) messageId: string, @Body() dto: SetMessageReactionDto) {
+    return this.messages.setReaction(user.id, conversationId, messageId, dto);
+  }
+  @Delete(':messageId/reaction')
+  removeReaction(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string, @Param('messageId', new ParseUUIDPipe()) messageId: string) {
+    return this.messages.removeReaction(user.id, conversationId, messageId);
+  }
   @Post(':messageId/receipt')
   receipt(
     @CurrentUser() user: AuthenticatedUser,

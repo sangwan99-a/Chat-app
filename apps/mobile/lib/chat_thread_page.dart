@@ -18,6 +18,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
   StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
   StreamSubscription<Map<String, dynamic>>? _deletionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _reactionSubscription;
   StreamSubscription<bool>? _connectionSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
@@ -30,6 +31,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   String? _error;
   String? _currentUserId;
   String get _conversationId => widget.conversation['id'] as String;
+  static const _reactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏'];
 
   @override
   void initState() {
@@ -81,6 +83,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _messageSubscription = client.messages.listen(_appendMessage);
     _receiptSubscription = client.receipts.listen(_applyReceipt);
     _deletionSubscription = client.messageDeletions.listen(_applyDeletion);
+    _reactionSubscription = client.reactions.listen(_applyReaction);
     _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
     _presenceSnapshotSubscription = client.presenceSnapshots.listen(_applyPresenceSnapshot);
     _connectionSubscription = client.connectionChanges.listen((connected) {
@@ -172,6 +175,38 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     });
   }
 
+  void _applyReaction(Map<String, dynamic> event) {
+    if (event['conversationId'] != _conversationId || !mounted) return;
+    final messageId = event['messageId'], userId = event['userId'], emoji = event['emoji'];
+    if (messageId is! String || userId is! String) return;
+    final index = _messages.indexWhere((m) => m['id'] == messageId);
+    if (index < 0) return;
+    final message = Map<String, dynamic>.from(_messages[index]);
+    final reactions = (message['reactions'] as List? ?? const []).whereType<Map>().map((m) => Map<String,dynamic>.from(m)).toList();
+    reactions.removeWhere((m) => m['userId'] == userId);
+    if (event['action'] == 'added' && emoji is String) reactions.add({'userId': userId, 'emoji': emoji});
+    message['reactions'] = reactions;
+    setState(() => _messages[index] = message);
+  }
+  Future<void> _toggleReaction(Map<String, dynamic> message, String emoji) async {
+    final id = message['id'];
+    if (id is! String || message['deletedAt'] != null) return;
+    Map? mine;
+    for (final r in (message['reactions'] as List? ?? const []).whereType<Map>()) {
+      if (r['userId'] == _currentUserId) { mine = r; break; }
+    }
+    try {
+      if (mine != null && mine['emoji'] == emoji) {
+        await widget.api.removeReaction(conversationId: _conversationId, messageId: id);
+        _applyReaction({'conversationId': _conversationId, 'messageId': id, 'userId': _currentUserId, 'action': 'removed'});
+      } else {
+        await widget.api.setReaction(conversationId: _conversationId, messageId: id, emoji: emoji);
+        _applyReaction({'conversationId': _conversationId, 'messageId': id, 'userId': _currentUserId, 'emoji': emoji, 'action': 'added'});
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not update reaction: $error')));
+    }
+  }
   Future<void> _deleteMessage(Map<String, dynamic> message) async {
     final messageId = message['id'];
     if (messageId is! String || message['senderId'] != _currentUserId || message['deletedAt'] != null) return;
@@ -224,6 +259,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
     _deletionSubscription?.cancel();
+    _reactionSubscription?.cancel();
     _connectionSubscription?.cancel();
     _presenceUpdateSubscription?.cancel();
     _presenceSnapshotSubscription?.cancel();
@@ -325,16 +361,29 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                         if (message['deletedAt'] == null) Text('Content unavailable · $time',
                           style: theme.textTheme.labelSmall),
                         if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message) ?? 'Sent',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.primary)),
+                          style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary)),
+                        if (message['deletedAt'] == null && (message['reactions'] as List? ?? const []).isNotEmpty)
+                          Wrap(spacing: 4, children: (() {
+                            final counts = <String,int>{};
+                            for (final r in (message['reactions'] as List).whereType<Map>()) {
+                              final e = r['emoji']; if (e is String) counts[e] = (counts[e] ?? 0) + 1;
+                            }
+                            return counts.entries.map((e) => ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('${e.key} ${e.value}'),
+                              onPressed: () => _toggleReaction(message, e.key),
+                            )).toList();
+                          })()),
                       ])),
-                      if (ownMessage && message['deletedAt'] == null) PopupMenuButton<String>(
+                      if (message['deletedAt'] == null) PopupMenuButton<String>(
                         tooltip: 'Message actions',
                         onSelected: (action) {
                           if (action == 'delete') _deleteMessage(message);
+                          else if (action.startsWith('react:')) _toggleReaction(message, action.substring(6));
                         },
-                        itemBuilder: (context) => const [
-                          PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
+                        itemBuilder: (context) => [
+                          for (final emoji in _reactionEmojis) PopupMenuItem(value: 'react:$emoji', child: Text('React $emoji')),
+                          if (ownMessage) const PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
                         ],
                         icon: const Icon(Icons.more_vert, size: 18),
                       ),

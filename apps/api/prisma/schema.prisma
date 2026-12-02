@@ -43,6 +43,7 @@ model User {
   refreshSessions RefreshSession[]
   installations   ClientInstallation[]
   messageReceipts MessageReceipt[]
+  messageReactions Reaction[]
 }
 
 model RefreshSession {
@@ -151,6 +152,7 @@ model Message {
   sender          User         @relation("MessageSender", fields: [senderId], references: [id], onDelete: Restrict)
   senderDevice    Device?      @relation("DeviceMessages", fields: [senderDeviceId], references: [id], onDelete: SetNull)
   receipts        MessageReceipt[]
+  reactions       Reaction[]
 
   @@unique([senderId, clientMessageId])
   @@index([conversationId, createdAt, id])
@@ -170,6 +172,17 @@ model MessageReceipt {
   @@index([userId, readAt])
 }
 
+model Reaction {
+  id String @id @default(uuid()) @db.Uuid
+  messageId String @db.Uuid
+  userId String @db.Uuid
+  emoji String @db.VarChar(16)
+  createdAt DateTime @default(now())
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([messageId, userId])
+  @@index([messageId, createdAt])
+}
 model OutboxEvent {
   id            String   @id @default(uuid()) @db.Uuid
   eventType     String   @db.VarChar(80)
