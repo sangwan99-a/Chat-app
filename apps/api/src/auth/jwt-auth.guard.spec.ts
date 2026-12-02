@@ -34,7 +34,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('validates token claims and attaches the authenticated identity', async () => {
-    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access', sid: 'family-1' } as never);
+    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access', sid: 'family-1', did: 'installation-1' } as never);
     const { context, request } = contextFor('Bearer signed-token');
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
@@ -44,14 +44,14 @@ describe('JwtAuthGuard', () => {
       audience: 'chat-clients',
     });
     expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
-      where: { familyId: 'family-1', userId: 'user-123', revokedAt: null, expiresAt: { gt: expect.any(Date) } },
+      where: { familyId: 'family-1', userId: 'user-123', installationId: 'installation-1', revokedAt: null, expiresAt: { gt: expect.any(Date) }, installation: { revokedAt: null } },
       select: { id: true },
     });
-    expect(request.user).toEqual({ id: 'user-123', username: 'chat_user' });
+    expect(request.user).toEqual({ id: 'user-123', username: 'chat_user', installationId: 'installation-1' });
   });
 
   it('rejects tokens whose refresh-session family has been revoked', async () => {
-    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access', sid: 'family-1' } as never);
+    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'access', sid: 'family-1', did: 'installation-1' } as never);
     prisma.refreshSession.findFirst.mockResolvedValue(null);
     const { context } = contextFor('Bearer signed-token');
 
@@ -59,7 +59,7 @@ describe('JwtAuthGuard', () => {
   });
 
   it('rejects tokens with the wrong token type', async () => {
-    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'refresh', sid: 'family-1' } as never);
+    jwt.verifyAsync.mockResolvedValue({ sub: 'user-123', username: 'chat_user', typ: 'refresh', sid: 'family-1', did: 'installation-1' } as never);
     const { context } = contextFor('Bearer signed-token');
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
   });
