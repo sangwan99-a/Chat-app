@@ -1,7 +1,7 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { CreateConversationDto } from './conversation.dto';
+import { AddGroupMembersDto, CreateConversationDto, UpdateGroupDto } from './conversation.dto';
 import { ConversationsService } from './conversations.service';
 
 @Controller('conversations')
@@ -17,5 +17,23 @@ export class ConversationsController {
   @Get()
   listMine(@CurrentUser() user: AuthenticatedUser) {
     return this.conversations.listMine(user.id);
+  }
+
+  @Patch(':conversationId/group')
+  updateGroup(@CurrentUser() user: AuthenticatedUser, @Param('conversationId') id: string,
+    @Body() dto: UpdateGroupDto) {
+    return this.conversations.updateGroup(user.id, id, dto.title);
+  }
+
+  @Post(':conversationId/members')
+  addGroupMembers(@CurrentUser() user: AuthenticatedUser, @Param('conversationId') id: string,
+    @Body() dto: AddGroupMembersDto) {
+    return this.conversations.addGroupMembers(user.id, id, dto);
+  }
+
+  @Delete(':conversationId/members/:username')
+  removeGroupMember(@CurrentUser() user: AuthenticatedUser, @Param('conversationId') id: string,
+    @Param('username') username: string) {
+    return this.conversations.removeGroupMember(user.id, id, username);
   }
 }
