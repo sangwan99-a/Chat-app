@@ -98,7 +98,7 @@ describe('RealtimeGateway', () => {
     it('does not announce offline while another device remains connected', async () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
-      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access' });
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1' });
       redis.removeSocketPresence.mockResolvedValue(true);
       const client = socket('socket-2');
       client.handshake.auth = { token: 'valid-token' };
