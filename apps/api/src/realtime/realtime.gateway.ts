@@ -74,7 +74,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       });
       if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid || !payload.did) { client.disconnect(true); return; }
       const activeFamily = await this.prisma.refreshSession.findFirst({
-        where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { revokedAt: null } },
+        where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { is: { revokedAt: null } } },
         select: { id: true },
       });
       if (!activeFamily) { client.disconnect(true); return; }
@@ -92,7 +92,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       const becameOnline = await this.redis.registerSocketPresence(userId, client.id);
       const timer = setInterval(() => {
         void this.prisma.refreshSession.findFirst({
-          where: { familyId: client.data.sessionFamilyId as string, userId, installationId: client.data.installationId as string, revokedAt: null, expiresAt: { gt: new Date() }, installation: { revokedAt: null } },
+          where: { familyId: client.data.sessionFamilyId as string, userId, installationId: client.data.installationId as string, revokedAt: null, expiresAt: { gt: new Date() }, installation: { is: { revokedAt: null } } },
           select: { id: true },
         }).then((active) => {
           if (!active) client.disconnect(true);
