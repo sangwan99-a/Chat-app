@@ -45,6 +45,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
             if (!this.realtime.publishMessage(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
           } else if (event.eventType === 'message:receipt') {
             if (!this.realtime.publishReceipt(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+          } else if (event.eventType === 'message:deleted') {
+            if (!this.realtime.publishMessageDeleted(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
           } else {
             this.logger.warn(`Unknown outbox event type: ${event.eventType}`);
           }
