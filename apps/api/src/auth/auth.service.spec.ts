@@ -1,0 +1,124 @@
+import { UnauthorizedException } from '@nestjs/common';
+import { AuthService } from './auth.service';
+
+describe('AuthService refresh and logout', () => {
+  let prisma: any;
+  let jwt: any;
+  let config: any;
+  let service: AuthService;
+
+  const installation = { id: 'installation-1', userId: 'user-1', revokedAt: null };
+  const activeSession = () => ({
+    id: 'refresh-row-1',
+    userId: 'user-1',
+    familyId: 'family-1',
+    installationId: 'installation-1',
+    tokenHash: 'stored-hash',
+    revokedAt: null,
+    expiresAt: new Date(Date.now() + 60_000),
+    user: { id: 'user-1', username: 'alice', displayName: 'Alice' },
+    installation,
+  });
+
+  beforeEach(() => {
+    prisma = {
+      refreshSession: {
+        findUnique: jest.fn().mockResolvedValue(activeSession()),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+        create: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn(),
+    };
+    jwt = { signAsync: jest.fn().mockResolvedValue('signed-access-token') };
+    config = { get: jest.fn().mockReturnValue('s'.repeat(48)) };
+    prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
+      refreshSession: {
+        updateMany: prisma.refreshSession.updateMany,
+        create: prisma.refreshSession.create,
+      },
+    }));
+    service = new AuthService(prisma, jwt, config);
+  });
+
+  it('rotates a valid refresh token and binds the replacement to the same family and installation', async () => {
+    const result = await service.refresh('r'.repeat(64));
+
+    expect(result.user).toEqual({ id: 'user-1', username: 'alice', displayName: 'Alice' });
+    expect(result.accessToken).toBe('signed-access-token');
+    expect(result.refreshToken).toMatch(/^[A-Za-z0-9_-]{64}$/);
+    expect(result.refreshToken).not.toBe('r'.repeat(64));
+    expect(result.refreshTokenExpiresAt).toBeTruthy();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'refresh-row-1',
+        revokedAt: null,
+        expiresAt: { gt: expect.any(Date) },
+        installationId: 'installation-1',
+      },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.refreshSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        userId: 'user-1',
+        familyId: 'family-1',
+        installationId: 'installation-1',
+        tokenHash: expect.any(String),
+        expiresAt: expect.any(Date),
+      }),
+    });
+    expect(jwt.signAsync).toHaveBeenCalledWith(
+      { sub: 'user-1', username: 'alice', typ: 'access', sid: 'family-1', did: 'installation-1' },
+      expect.objectContaining({ issuer: 'chat-api', audience: 'chat-clients' }),
+    );
+  });
+
+  it('revokes the remaining family when a previously rotated token is replayed', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      ...activeSession(),
+      revokedAt: new Date(Date.now() - 1000),
+    });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { familyId: 'family-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects refresh tokens associated with a revoked installation', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      ...activeSession(),
+      installation: { ...installation, revokedAt: new Date() },
+    });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not create a replacement if another request already rotated the token', async () => {
+    prisma.refreshSession.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('revokes all active refresh tokens in the presented token family on logout', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue({ familyId: 'family-1' });
+
+    await expect(service.logout('r'.repeat(64))).resolves.toEqual({ revoked: true });
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { familyId: 'family-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('keeps logout idempotent when the refresh token is unknown', async () => {
+    prisma.refreshSession.findUnique.mockResolvedValue(null);
+
+    await expect(service.logout('r'.repeat(64))).resolves.toEqual({ revoked: true });
+    expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+  });
+});
