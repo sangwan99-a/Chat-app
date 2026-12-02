@@ -293,6 +293,86 @@ class _ConversationsPageState extends State<ConversationsPage> {
     } finally { if (mounted) setState(() => _creating = false); }
   }
 
+  Future<void> _newGroup() async {
+    final titleController = TextEditingController();
+    final membersController = TextEditingController();
+    final form = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Create a group'),
+        content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: titleController, maxLength: 100,
+            decoration: const InputDecoration(labelText: 'Group name')),
+          const SizedBox(height: 12),
+          TextField(controller: membersController, minLines: 1, maxLines: 3,
+            decoration: const InputDecoration(labelText: 'Member usernames',
+              hintText: 'alice, bob, charlie', helperText: 'Separate usernames with commas.')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () {
+            final names = membersController.text.split(',').map((s) => s.trim())
+              .where((s) => s.isNotEmpty).toSet().toList();
+            if (titleController.text.trim().isEmpty || names.isEmpty) return;
+            Navigator.pop(dialogContext, {'title': titleController.text.trim(), 'members': names.join(',')});
+          }, child: const Text('Create group')),
+        ],
+      ),
+    );
+    titleController.dispose();
+    membersController.dispose();
+    if (form == null || !mounted) return;
+    setState(() => _creating = true);
+    try {
+      await widget.api.createGroupConversation(title: form['title']!,
+        participantUsernames: form['members']!.split(','));
+      await _refresh();
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _creating = false); }
+  }
+
+  Future<void> _manageGroup(Map<String, dynamic> item) async {
+    final id = item['id'] as String?;
+    if (id == null) return;
+    final action = await showModalBottomSheet<String>(context: context, builder: (sheetContext) =>
+      SafeArea(child: Wrap(children: [
+        ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename group'),
+          onTap: () => Navigator.pop(sheetContext, 'rename')),
+        ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
+          onTap: () => Navigator.pop(sheetContext, 'add')),
+        ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
+          onTap: () => Navigator.pop(sheetContext, 'remove')),
+      ])));
+    if (action == null || !mounted) return;
+    final value = TextEditingController();
+    final label = action == 'rename' ? 'New group name' :
+      action == 'add' ? 'Usernames (comma separated)' : 'Username to remove';
+    final answer = await showDialog<String>(context: context, builder: (dialogContext) =>
+      AlertDialog(title: Text(label), content: TextField(controller: value,
+        autofocus: true, decoration: InputDecoration(hintText: action == 'rename' ? 'Team' : 'alice, bob')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, value.text.trim()),
+            child: const Text('Save')),
+        ]));
+    value.dispose();
+    if (answer == null || answer.isEmpty || !mounted) return;
+    try {
+      if (action == 'rename') {
+        await widget.api.updateGroupTitle(id, answer);
+      } else if (action == 'add') {
+        await widget.api.addGroupMembers(id, answer.split(',').map((s) => s.trim())
+          .where((s) => s.isNotEmpty).toSet().toList());
+      } else {
+        await widget.api.removeGroupMember(id, answer);
+      }
+      await _refresh();
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
   String _title(Map<String, dynamic> item) {
     final title = item['title'] as String?;
     if (title != null && title.isNotEmpty) return title;
@@ -312,7 +392,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
-        actions: [IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),
+        actions: [IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
+          onPressed: _creating ? null : _newGroup),
+          IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => InstallationsPage(api: widget.api))),),
           IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded),
@@ -349,7 +431,12 @@ class _ConversationsPageState extends State<ConversationsPage> {
                       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                       subtitle: const Text('Conversation · message encryption setup pending'),
-                      trailing: const Icon(Icons.chevron_right_rounded),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (list[i]['type'] == 'GROUP')
+                          IconButton(tooltip: 'Manage group', icon: const Icon(Icons.more_vert),
+                            onPressed: () => _manageGroup(list[i])),
+                        const Icon(Icons.chevron_right_rounded),
+                      ]),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(
                         builder: (_) => ChatThreadPage(api: widget.api, conversation: {...list[i], 'title': title}),
                       )));
