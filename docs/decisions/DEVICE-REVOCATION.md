@@ -1,35 +1,40 @@
 # Device revocation and session lifecycle
 
-**Status: required security design; not implemented end-to-end.**
+**Status: client-installation session binding implemented; end-to-end cryptographic device lifecycle remains incomplete.**
 
-## Current behavior
+## Current implementation
 
-The authenticated device API can register a device, list the caller's active devices, upload one-time prekeys, and mark a device revoked. Revocation removes the device from active public-key-bundle discovery and blocks subsequent one-time-prekey replenishment.
+Authentication requires a client-generated UUID installation ID. The Flutter client creates it with a cryptographically secure random generator and persists it in platform secure storage. Registration and login submit this ID and a display label.
 
-**Current conservative mitigation:** access JWTs now carry a refresh-session family ID. Protected REST requests and Socket.IO handshakes check that family against PostgreSQL. Revoking any device atomically revokes every active refresh-session family for that account. Existing sockets re-check the family every 30 seconds and disconnect when it is no longer active. Logout also revokes the whole token family, so its access tokens stop working on the next protected request.
+The API stores a separate `ClientInstallation` record, associates every refresh-session row with it, and includes the installation ID (`did`) in access JWTs. Refresh rotation preserves that association. Protected REST requests and Socket.IO handshakes require an active session family and an active installation owned by the same user. Connected sockets re-check that state every 30 seconds and disconnect after revocation.
 
-This intentionally signs the account out on all devices because sessions are not yet cryptographically bound to individual device records. It is safer than leaving a possibly compromised session alive, but is not the final per-device experience. The Flutter app does not yet register a cryptographic device or bind its login session to one. Server-side revocation cannot erase private keys already copied from a device. The local vault's explicit cleanup is a separate client operation and is sequential, not atomic.
+The API exposes:
+- `GET /api/v1/installations/me`
+- `DELETE /api/v1/installations/:installationId`
 
-Do not describe the current endpoint as cryptographic key destruction or complete device compromise recovery.
+Revoking an installation atomically marks only that installation revoked and revokes only its refresh sessions. Other installations belonging to the account remain signed in. The Flutter API client now persists the installation ID and exposes list/revoke methods.
 
-## Required implementation before production
+The separate `Device` record still represents published E2EE public-key material. Its older `DELETE /devices/:deviceId` operation retains the conservative account-wide session revocation behavior until cryptographic device records are explicitly linked to client installations. Do not confuse an installation ID with an E2EE identity key or claim that this work activates encryption.
 
-1. **Bind authentication to a device.** Replace the temporary account-wide revocation mitigation with a login/session associated with a stable registered device ID. Access tokens must carry that device ID; refresh-session records must persist it.
-2. **Enforce device state on every channel.** Reject refresh and authenticated REST requests for revoked devices. Socket.IO must validate device ownership and active status at handshake and receive prompt cross-instance revocation invalidation while connected. Current account-family validation is database-backed and polls connected sockets every 30 seconds.
-3. **Revoke atomically.** In one database transaction, mark the device revoked and revoke only its refresh-session families. Publish a durable outbox event after commit so every API instance can disconnect that device's sockets.
-4. **Handle already-issued access tokens.** Because JWTs are otherwise stateless, enforce active-device checks on protected requests or use a revocation/version mechanism with a clearly bounded cache lifetime. A 15-minute expiry alone is not immediate revocation.
-5. **Rotate peer trust.** Clients must show a visible identity-key change warning when a device is revoked/replaced, and require user verification before trusting replacement identity keys. Never silently accept a new key.
-6. **Clean local material safely.** On a device's explicit local removal flow, stop crypto operations, close the encrypted session database, delete device-scoped private material, report partial cleanup failures and allow retry. Ordinary sign-out must not destroy identity keys unless the user explicitly chooses device removal.
-7. **Test races and recovery.** Cover concurrent refresh/revocation, socket reconnect after revocation, multi-device account behavior, offline clients, partial local deletion, key changes, backup/restore and account deletion.
+Legacy refresh sessions without an installation association are rejected by protected REST/realtime authentication and cannot be refreshed. Users with such sessions must sign in again through a client version that sends an installation ID.
+
+## Remaining production requirements
+
+1. Link the cryptographic E2EE device record to its owning client installation without allowing clients to claim another installation's keys.
+2. Revoke key bundles and prekeys belonging to the installation when it is revoked; ensure peer clients receive an identity-key change warning.
+3. Add durable cross-instance socket disconnect events. Current connected sockets re-check PostgreSQL state every 30 seconds.
+4. Implement verified local private-key/session-store cleanup with visible, retryable failure handling. Remote revocation cannot erase secrets from an offline or compromised device.
+5. Test concurrent refresh/revocation, multi-device account behavior, reconnect after revocation, offline clients, account deletion, and identity-key replacement.
+6. Add client UI for viewing and revoking installations; the API client methods exist, but the UI is not yet complete.
 
 ## Zero-account constraint
 
-Implement this with the existing PostgreSQL, Redis, NestJS and Socket.IO stack. Do not introduce a hosted identity provider, push vendor, paid revocation service, or new API-key requirement.
+Use the existing PostgreSQL, Redis, NestJS and Socket.IO stack. Do not introduce a hosted identity provider, push vendor, paid revocation service, new external account, or API-key requirement.
 
 ## Acceptance criteria
 
-- Revoked devices cannot refresh tokens, call protected APIs, join conversation rooms or retrieve public key bundles.
-- Existing sockets for the revoked device are disconnected promptly across API replicas.
-- Other devices belonging to the same account remain active.
-- Peer clients are informed of the identity-key change and cannot silently trust a replacement.
-- Local cleanup failures are visible and retryable; no false claim is made that remote revocation erases offline device secrets.
+- A revoked installation cannot refresh tokens, call protected APIs or join conversation rooms.
+- Existing sockets for the revoked installation disconnect within the documented polling interval.
+- Other installations belonging to the same account remain active.
+- Revoked E2EE keys are no longer offered to peers once the cryptographic device link is implemented.
+- No claim is made that remote revocation erases offline device secrets or that E2EE is active before client cryptography is verified.
