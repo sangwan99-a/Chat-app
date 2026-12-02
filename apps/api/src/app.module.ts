@@ -12,6 +12,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
 import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { RedisThrottlerStorage } from './redis/redis-throttler.storage';
     PrismaModule,
     HealthModule,
     AuthModule,
+    UsersModule,
     DevicesModule,
     ConversationsModule,
     MessagesModule,
