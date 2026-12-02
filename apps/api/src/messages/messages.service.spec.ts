@@ -126,7 +126,7 @@ describe('MessagesService', () => {
         id: 'message-1', senderId: userId, deletedAt: null,
       });
       const tx = {
-        message: { update: jest.fn().mockResolvedValue({}) },
+        message: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       };
       prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
@@ -136,8 +136,8 @@ describe('MessagesService', () => {
       expect(result).toEqual({
         deleted: true, messageId: 'message-1', deletedAt: expect.any(Date),
       });
-      expect(tx.message.update).toHaveBeenCalledWith({
-        where: { id: 'message-1' },
+      expect(tx.message.updateMany).toHaveBeenCalledWith({
+        where: { id: 'message-1', conversationId, senderId: userId, deletedAt: null },
         data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0) },
       });
       expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
