@@ -1,6 +1,14 @@
-import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterDto {
+  @IsUUID()
+  installationId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  installationLabel?: string;
+
   @IsString()
   @Matches(/^[a-zA-Z0-9_]{3,32}$/)
   username!: string;
@@ -22,6 +30,14 @@ export class RegisterDto {
 }
 
 export class LoginDto {
+  @IsUUID()
+  installationId!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  installationLabel?: string;
+
   @IsString()
   @MinLength(3)
   @MaxLength(254)
