@@ -254,6 +254,60 @@ describe('MessagesService', () => {
     });
   });
 
+  describe('list pagination', () => {
+    const makeMessage = (id: string, createdAt: Date) => ({
+      id, senderId: 'sender-1', senderDeviceId: 'device-1', clientMessageId: 'client-12345',
+      kind: 'TEXT', ciphertext: Buffer.from('opaque').toString('base64'), protocolVersion: 1,
+      createdAt, editedAt: null, deletedAt: null, pinnedAt: null, pinnedById: null,
+      receipts: [], reactions: [],
+    });
+
+    it('uses a stable compound cursor and fetches one extra row to determine has-more', async () => {
+      const cursorDate = new Date('2026-12-01T10:00:00.000Z');
+      prisma.message.findFirst.mockResolvedValue({ id: 'cursor-1', createdAt: cursorDate });
+      const rows = Array.from({ length: 51 }, (_, index) =>
+        makeMessage('message-' + (index + 1), new Date(cursorDate.getTime() - (index + 1) * 1000)));
+      prisma.message.findMany.mockResolvedValue(rows);
+
+      const result = await service.list(userId, conversationId, 'cursor-1');
+
+      expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: {
+          conversationId,
+          OR: [
+            { createdAt: { lt: cursorDate } },
+            { createdAt: cursorDate, id: { lt: 'cursor-1' } },
+          ],
+        },
+        take: 51,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      }));
+      expect(result.messages).toHaveLength(50);
+      expect(result.nextCursor).toBe('message-50');
+      expect(result.messages[0].ciphertext).toBe(Buffer.from('opaque').toString('base64'));
+    });
+
+    it('does not advertise another page when exactly 50 messages remain', async () => {
+      prisma.message.findMany.mockResolvedValue(
+        Array.from({ length: 50 }, (_, index) => makeMessage('message-' + (index + 1), new Date(2026, 11, 1, 10, 0, index))),
+      );
+
+      const result = await service.list(userId, conversationId);
+
+      expect(result.messages).toHaveLength(50);
+      expect(result.nextCursor).toBeNull();
+      expect(prisma.message.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('rejects a cursor that does not belong to the conversation', async () => {
+      prisma.message.findFirst.mockResolvedValue(null);
+
+      await expect(service.list(userId, conversationId, 'missing-cursor'))
+        .rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.message.findMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('recordReceipt', () => {
     it('requires active conversation membership', async () => {
       prisma.membership.findFirst.mockResolvedValue(null);

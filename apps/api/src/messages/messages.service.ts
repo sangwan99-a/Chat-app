@@ -219,16 +219,26 @@ export class MessagesService {
 
   async list(userId: string, conversationId: string, before?: string) {
     await this.assertMember(userId, conversationId);
-    let cursor: { id: string } | undefined;
+    let cursor: { id: string; createdAt: Date } | undefined;
     if (before) {
-      const exists = await this.prisma.message.findFirst({ where: { id: before, conversationId }, select: { id: true } });
+      const exists = await this.prisma.message.findFirst({
+        where: { id: before, conversationId },
+        select: { id: true, createdAt: true },
+      });
       if (!exists) throw new NotFoundException('Message cursor not found');
-      cursor = { id: exists.id };
+      cursor = { id: exists.id, createdAt: exists.createdAt };
     }
     const messages = await this.prisma.message.findMany({
-      where: { conversationId },
-      take: 50,
-      ...(cursor ? { cursor, skip: 1 } : {}),
+      where: {
+        conversationId,
+        ...(cursor ? {
+          OR: [
+            { createdAt: { lt: cursor.createdAt } },
+            { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+          ],
+        } : {}),
+      },
+      take: 51,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: {
         id: true,
@@ -252,9 +262,11 @@ export class MessagesService {
         },
       },
     });
+    const hasMore = messages.length > 50;
+    const page = hasMore ? messages.slice(0, 50) : messages;
     return {
-      messages: messages.map((message) => ({ ...message, ciphertext: Buffer.from(message.ciphertext).toString('base64') })),
-      nextCursor: messages.length === 50 ? messages[messages.length - 1].id : null,
+      messages: page.map((message) => ({ ...message, ciphertext: Buffer.from(message.ciphertext).toString('base64') })),
+      nextCursor: hasMore ? page[page.length - 1].id : null,
     };
   }
 }

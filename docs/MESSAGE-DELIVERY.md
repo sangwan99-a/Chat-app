@@ -11,3 +11,11 @@
 - Background push is intentionally deferred under the free-first policy. Realtime delivery requires an active connection; do not add provider credentials, paid services or content-bearing notifications as a shortcut.
 
 - `GET /api/v1/conversations/:conversationId/messages/pinned` returns up to 100 active pinned message metadata records to current members; ciphertext and content are deliberately omitted. The mobile thread shows a compact pinned-message tray and metadata-only list.
+
+
+## Message history pagination
+
+- `GET /api/v1/conversations/:conversationId/messages` returns at most 50 messages and a `nextCursor` only when another page exists.
+- The API reads 51 rows internally to distinguish a full final page from a page with more results; clients display only the first 50.
+- Cursors use the stable `(createdAt, id)` ordering boundary rather than a mutable offset. New messages arriving after a page is read do not shift older pages, and equal timestamps remain deterministically ordered.
+- The cursor must identify a message in the requested conversation. An unknown or cross-conversation cursor is rejected.
