@@ -482,16 +482,7 @@ void main() {
     expect(store.token, isNull);
     api.dispose();
   });
-}
 
-class _LegacyTokenStore implements TokenStore {
-  String? token;
-  @override
-  Future<String?> read() async => token;
-  @override
-  Future<void> write(String value) async { token = value; }
-  @override
-  Future<void> clear() async { token = null; }
   test('message history exposes the server next cursor and encodes before cursor', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
@@ -509,7 +500,7 @@ class _LegacyTokenStore implements TokenStore {
     expect(page.messages, hasLength(1));
     expect(page.nextCursor, 'message-1');
     expect(page.hasMore, isTrue);
-    api.close();
+    api.dispose();
   });
 
   test('message history marks the final page when next cursor is null', () async {
@@ -522,7 +513,16 @@ class _LegacyTokenStore implements TokenStore {
     final page = await api.messagesPage('conversation-1');
     expect(page.hasMore, isFalse);
     expect(page.nextCursor, isNull);
-    api.close();
+    api.dispose();
   });
+}
 
+class _LegacyTokenStore implements TokenStore {
+  String? token;
+  @override
+  Future<String?> read() async => token;
+  @override
+  Future<void> write(String value) async { token = value; }
+  @override
+  Future<void> clear() async { token = null; }
 }
