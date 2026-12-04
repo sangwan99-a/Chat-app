@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'services/chat_api.dart';
 import 'services/realtime_client.dart';
+import 'services/message_receipt_status.dart';
 
 class ChatThreadPage extends StatefulWidget {
   const ChatThreadPage({super.key, required this.api, required this.conversation});
@@ -343,13 +344,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     }
   }
 
-  String? _receiptLabel(Map<String, dynamic> message) {
-    final receipts = message['receipts'];
-    if (receipts is! List || receipts.isEmpty) return 'Sent';
-    final read = receipts.any((item) => item is Map && item['readAt'] != null);
-    if (read) return 'Seen';
-    final delivered = receipts.any((item) => item is Map && item['deliveredAt'] != null);
-    return delivered ? 'Delivered' : 'Sent';
+  String _receiptLabel(Map<String, dynamic> message) {
+    final memberships = widget.conversation['memberships'] as List? ?? const [];
+    return MessageReceiptStatus.label(
+      message: message,
+      recipientIds: memberships.whereType<Map>()
+        .map((membership) => (membership['user'] as Map?)?['id'])
+        .whereType<String>().toSet(),
+      isGroup: widget.conversation['type'] == 'GROUP',
+    );
   }
 
   @override
@@ -444,7 +447,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                           Icon(Icons.push_pin, size: 13, color: theme.colorScheme.primary),
                           const SizedBox(width: 4), Text('Pinned', style: theme.textTheme.labelSmall),
                         ]),
-                        if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message) ?? 'Sent',
+                        if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message),
                           style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary)),
                         if (message['deletedAt'] == null && (message['reactions'] as List? ?? const []).isNotEmpty)
                           Wrap(spacing: 4, children: (() {

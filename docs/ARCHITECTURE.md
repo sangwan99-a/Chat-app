@@ -42,3 +42,6 @@ The initial repository scaffold is not yet an E2EE-secure messaging product. Do 
 - Use transactional outbox/background delivery to avoid lost events.
 - Use Redis-backed throttling and the Socket.IO Redis adapter for shared rate limits and cross-instance room broadcasts. Add presence leases, metrics, structured logs, tracing, backups and restore drills before production.
 - Add metrics, structured logs, tracing, backups and restore drills before production.
+## Delivery and read receipts
+
+The Flutter thread summarizes receipts against the other active members returned with the conversation. Direct chats show Sent, Delivered or Seen; groups show recipient progress (for example, Seen by 2/5) and only say Seen by everyone when every active recipient has a read receipt. Receipts are delivery metadata only and never contain message plaintext. A departed member's stale receipt cannot inflate the current active-recipient count.
