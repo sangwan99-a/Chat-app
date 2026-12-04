@@ -49,6 +49,29 @@ export class AuthService {
     }
   }
 
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+    if (!user?.passwordHash || !(await argon2.verify(user.passwordHash, currentPassword))) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    if (currentPassword === newPassword) {
+      throw new UnauthorizedException('Choose a password different from your current password');
+    }
+    const passwordHash = await argon2.hash(newPassword, {
+      type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1,
+    });
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+      this.prisma.refreshSession.updateMany({
+        where: { userId, revokedAt: null }, data: { revokedAt: new Date() },
+      }),
+    ]);
+    return { changed: true, sessionsRevoked: true };
+  }
+
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },

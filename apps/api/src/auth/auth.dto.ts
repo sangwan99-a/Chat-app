@@ -58,3 +58,14 @@ export class RefreshTokenDto {
 }
 
 export class LogoutDto extends RefreshTokenDto {}
+export class ChangePasswordDto {
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  currentPassword!: string;
+
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  newPassword!: string;
+}

@@ -238,6 +238,53 @@ class _ConversationsPageState extends State<ConversationsPage> {
     }
   }
 
+  Future<void> _changePassword() async {
+    if (_profileBusy) return;
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    setState(() => _profileBusy = true);
+    try {
+      final values = await showDialog<List<String>>(context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Change password'),
+          content: SizedBox(width: 420, child: Form(key: formKey, child: Column(
+            mainAxisSize: MainAxisSize.min, children: [
+              TextFormField(controller: current, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Current password'),
+                validator: (value) => value == null || value.isEmpty ? 'Enter your current password.' : null),
+              const SizedBox(height: 12),
+              TextFormField(controller: next, obscureText: true,
+                decoration: const InputDecoration(labelText: 'New password'),
+                validator: (value) => value == null || value.length < 12
+                  ? 'Use at least 12 characters.' : value.length > 128 ? 'Password is too long.' : null),
+              const SizedBox(height: 12),
+              TextFormField(controller: confirm, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Confirm new password'),
+                validator: (value) => value != next.text ? 'Passwords do not match.' : null),
+            ]))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            FilledButton(onPressed: () { if (formKey.currentState?.validate() == true) {
+              Navigator.pop(dialogContext, [current.text, next.text]);
+            }}, child: const Text('Change password')),
+          ],
+        ));
+      if (values == null || !mounted) return;
+      await widget.api.changePassword(currentPassword: values[0], newPassword: values[1]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Password changed. Please sign in again on this and other devices.')));
+      widget.onSignOut();
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      current.dispose(); next.dispose(); confirm.dispose();
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
   Future<void> _newChat() async {
     _username.clear();
     var results = <Map<String, dynamic>>[];
@@ -597,6 +644,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
+          IconButton(tooltip: 'Change password', icon: const Icon(Icons.lock_reset_rounded), onPressed: _profileBusy ? null : _changePassword),
           IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
           onPressed: _creating ? null : _newGroup),
           IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),

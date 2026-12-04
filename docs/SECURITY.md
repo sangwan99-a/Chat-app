@@ -3,6 +3,7 @@
 ## Authentication
 
 - Passwords are hashed with Argon2id; plaintext passwords are never persisted.
+- Authenticated password changes require the current password, enforce the 12–128 character policy, and revoke every active refresh session so all devices must sign in again.
 - Access tokens are short-lived (15 minutes), signed with a deployment secret of at least 32 characters, and validated for issuer and audience.
 - Protected API routes must use the JWT guard. Never trust user IDs supplied in request bodies when an authenticated identity is available.
 - Global API throttling is enabled; registration and login have stricter per-route limits. Redis-backed counters are shared across API replicas. Socket.IO handshakes are also rate-limited through Redis.

@@ -416,6 +416,27 @@ void main() {
     api.dispose();
   });
 
+  test('password change uses the authenticated endpoint and clears local sessions', () async {
+    final store = MemoryTokenStore()..token = 'access-token'..refreshToken = 'refresh-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/auth/change-password');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {
+        'currentPassword': 'current-password-123',
+        'newPassword': 'new-password-456',
+      });
+      return jsonResponse(200, {'changed': true, 'sessionsRevoked': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await api.changePassword(currentPassword: 'current-password-123',
+      newPassword: 'new-password-456');
+    expect(store.token, isNull);
+    expect(store.refreshToken, isNull);
+    api.dispose();
+  });
+
   test('updates profile display name through authenticated profile endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {

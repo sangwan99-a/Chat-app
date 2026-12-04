@@ -120,6 +120,15 @@ class ChatApi {
     await _request('DELETE', '/installations/${Uri.encodeComponent(installationId)}');
   }
 
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    await _request('POST', '/auth/change-password', body: {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+    // The server revokes every refresh-session family after a password change.
+    await tokenStore.clear();
+  }
+
   Future<Map<String, dynamic>> me() => _request('GET', '/auth/me');
 
   Future<Map<String, dynamic>> updateProfile({required String displayName}) async {
