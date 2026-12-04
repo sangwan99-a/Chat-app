@@ -495,7 +495,7 @@ void main() {
         'nextCursor': 'message-1',
       });
     });
-    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://example.test');
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://example.test/api/v1');
     final page = await api.messagesPage('conversation-1', before: 'cursor / 1');
     expect(page.messages, hasLength(1));
     expect(page.nextCursor, 'message-1');
