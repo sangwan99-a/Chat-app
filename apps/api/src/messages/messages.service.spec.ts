@@ -257,7 +257,7 @@ describe('MessagesService', () => {
   describe('list pagination', () => {
     const makeMessage = (id: string, createdAt: Date) => ({
       id, senderId: 'sender-1', senderDeviceId: 'device-1', clientMessageId: 'client-12345',
-      kind: 'TEXT', ciphertext: Buffer.from('opaque').toString('base64'), protocolVersion: 1,
+      kind: 'TEXT', ciphertext: Buffer.from('opaque'), protocolVersion: 1,
       createdAt, editedAt: null, deletedAt: null, pinnedAt: null, pinnedById: null,
       receipts: [], reactions: [],
     });

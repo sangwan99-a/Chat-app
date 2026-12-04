@@ -492,4 +492,37 @@ class _LegacyTokenStore implements TokenStore {
   Future<void> write(String value) async { token = value; }
   @override
   Future<void> clear() async { token = null; }
+  test('message history exposes the server next cursor and encodes before cursor', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages');
+      expect(request.url.queryParameters['before'], 'cursor / 1');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      return jsonResponse(200, {
+        'messages': [{'id': 'message-1', 'ciphertext': 'Y2lwaGVydGV4dA=='}],
+        'nextCursor': 'message-1',
+      });
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://example.test');
+    final page = await api.messagesPage('conversation-1', before: 'cursor / 1');
+    expect(page.messages, hasLength(1));
+    expect(page.nextCursor, 'message-1');
+    expect(page.hasMore, isTrue);
+    api.close();
+  });
+
+  test('message history marks the final page when next cursor is null', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async => jsonResponse(200, {
+      'messages': [{'id': 'message-1'}],
+      'nextCursor': null,
+    }));
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://example.test');
+    final page = await api.messagesPage('conversation-1');
+    expect(page.hasMore, isFalse);
+    expect(page.nextCursor, isNull);
+    api.close();
+  });
+
 }

@@ -10,7 +10,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Realtime:** Socket.IO
 - **Database:** PostgreSQL + Prisma
 - **Realtime scaling:** Redis-backed atomic API throttling, cross-instance Socket.IO broadcasts and multi-device online presence are implemented
-- **History sync:** message history uses stable `(createdAt, id)` cursor pagination with 50-message pages and a next cursor only when more records exist
+- **History sync:** message history uses stable `(createdAt, id)` cursor pagination with 50-message pages; Flutter consumes the next cursor and hides the load-more control at the end
 - **Media:** local MinIO is available in development; the encrypted attachment protocol is specified, but upload/download APIs and client encryption are not implemented
 - **Calls:** planned WebRTC with a self-hosted SFU (no hosted LiveKit account)
 - **Notifications:** realtime while connected; no external push provider or account required

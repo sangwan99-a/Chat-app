@@ -46,6 +46,13 @@ class ChatApiException implements Exception {
   String toString() => message;
 }
 
+class MessagePage {
+  const MessagePage({required this.messages, required this.nextCursor});
+  final List<Map<String, dynamic>> messages;
+  final String? nextCursor;
+  bool get hasMore => nextCursor != null;
+}
+
 class ChatApi {
   ChatApi({http.Client? client, TokenStore? tokenStore, String? baseUrl})
       : _client = client ?? http.Client(),
@@ -153,12 +160,22 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
-  Future<List<Map<String, dynamic>>> messages(String conversationId, {String? before}) async {
+  Future<MessagePage> messagesPage(String conversationId, {String? before}) async {
     final query = before == null ? '' : '?before=${Uri.encodeQueryComponent(before)}';
     final result = await _request('GET', '/conversations/$conversationId/messages$query');
     final items = result['messages'];
-    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+    final messages = items is List
+        ? items.whereType<Map<String, dynamic>>().toList()
+        : <Map<String, dynamic>>[];
+    final cursor = result['nextCursor'];
+    return MessagePage(
+      messages: messages,
+      nextCursor: cursor is String && cursor.isNotEmpty ? cursor : null,
+    );
   }
+
+  Future<List<Map<String, dynamic>>> messages(String conversationId, {String? before}) async =>
+      (await messagesPage(conversationId, before: before)).messages;
 
   Future<List<Map<String, dynamic>>> pinnedMessages(String conversationId) async {
     final result = await _request('GET', '/conversations/$conversationId/messages/pinned');

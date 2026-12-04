@@ -32,6 +32,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _presenceKnown = false;
   final Set<String> _onlineUserIds = {};
   bool _loadingMore = false;
+  bool _hasMoreHistory = true;
   String? _error;
   String? _currentUserId;
   String get _conversationId => widget.conversation['id'] as String;
@@ -48,14 +49,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     try {
       final profile = await widget.api.me();
       _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
-      final result = await widget.api.messages(_conversationId);
+      final page = await widget.api.messagesPage(_conversationId);
       await _refreshPinnedMessages();
       if (mounted) setState(() {
-        _messages..clear()..addAll(result.reversed);
+        _messages..clear()..addAll(page.messages.reversed);
+        _hasMoreHistory = page.hasMore;
         _error = null;
       });
-      await _markIncomingRead(result);
-      return result;
+      await _markIncomingRead(page.messages);
+      return page.messages;
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
       rethrow;
@@ -139,15 +141,16 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   Future<void> _syncAfterReconnect() async {
     try {
-      final result = await widget.api.messages(_conversationId);
+      final page = await widget.api.messagesPage(_conversationId);
       if (!mounted) return;
       setState(() {
         final known = _messages.map((m) => m['id']).toSet();
-        for (final message in result.reversed) {
+        for (final message in page.messages.reversed) {
           if (!known.contains(message['id'])) _messages.add(message);
         }
+        _hasMoreHistory = page.hasMore;
       });
-      await _markIncomingRead(result);
+      await _markIncomingRead(page.messages);
     } catch (_) {}
   }
 
@@ -306,12 +309,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (cursor == null) return;
     setState(() => _loadingMore = true);
     try {
-      final older = await widget.api.messages(_conversationId, before: cursor);
+      final page = await widget.api.messagesPage(_conversationId, before: cursor);
       if (mounted) setState(() {
         final known = _messages.map((m) => m['id']).toSet();
-        _messages.insertAll(0, older.reversed.where((m) => !known.contains(m['id'])));
+        _messages.insertAll(0, page.messages.reversed.where((m) => !known.contains(m['id'])));
+        _hasMoreHistory = page.hasMore;
       });
-      await _markIncomingRead(older);
+      await _markIncomingRead(page.messages);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not load older messages: $error')));
@@ -415,13 +419,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             if (_messages.isEmpty) return const Center(child: Text('No messages yet.'));
             return ListView.builder(
               padding: const EdgeInsets.all(16),
-              itemCount: _messages.length + 1,
+              itemCount: _messages.length + (_hasMoreHistory ? 1 : 0),
               itemBuilder: (context, index) {
-                if (index == 0) return Center(child: Padding(
+                if (_hasMoreHistory && index == 0) return Center(child: Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: TextButton(onPressed: _loadingMore ? null : _loadOlder,
                     child: Text(_loadingMore ? 'Loading…' : 'Load older messages'))));
-                final message = _messages[index - 1];
+                final message = _messages[index - (_hasMoreHistory ? 1 : 0)];
                 final ownMessage = message['senderId'] == _currentUserId;
                 final created = DateTime.tryParse(message['createdAt']?.toString() ?? '');
                 final local = created?.toLocal();

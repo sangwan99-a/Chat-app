@@ -19,3 +19,8 @@
 - The API reads 51 rows internally to distinguish a full final page from a page with more results; clients display only the first 50.
 - Cursors use the stable `(createdAt, id)` ordering boundary rather than a mutable offset. New messages arriving after a page is read do not shift older pages, and equal timestamps remain deterministically ordered.
 - The cursor must identify a message in the requested conversation. An unknown or cross-conversation cursor is rejected.
+
+
+## Client pagination behavior
+
+The Flutter API client exposes the server `nextCursor` through `MessagePage`. Conversation threads only show **Load older messages** while a next page exists, update that state after loading, and preserve the cursor-based history boundary. Existing list-returning API callers remain supported.
