@@ -132,11 +132,54 @@ describe('AuthService refresh and logout', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('does not create a replacement if another request already rotated the token', async () => {
-    prisma.refreshSession.updateMany.mockResolvedValue({ count: 0 });
+  it('revokes the entire family when a concurrent request wins the refresh rotation race', async () => {
+    prisma.refreshSession.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
 
     await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
     expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+    expect(prisma.refreshSession.updateMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        id: 'refresh-row-1',
+        revokedAt: null,
+        expiresAt: { gt: expect.any(Date) },
+        installationId: 'installation-1',
+      },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.refreshSession.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { familyId: 'family-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not create a replacement when the rotation claim loses a race', async () => {
+    prisma.refreshSession.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(prisma.refreshSession.create).not.toHaveBeenCalled();
+  });
+
+  it('rolls back a claimed token if replacement creation fails', async () => {
+    prisma.refreshSession.create.mockRejectedValue(new Error('database unavailable'));
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toThrow('database unavailable');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    // The transaction must not run a family-revocation query after a DB failure.
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores only a SHA-256 digest of the opaque refresh token', async () => {
+    const raw = 'r'.repeat(64);
+    const result = await service.refresh(raw);
+    const created = prisma.refreshSession.create.mock.calls[0][0].data;
+
+    expect(created.tokenHash).not.toBe(raw);
+    expect(created.tokenHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(result.refreshToken).not.toBe(created.tokenHash);
   });
 
   it('revokes all active refresh tokens in the presented token family on logout', async () => {

@@ -127,28 +127,31 @@ export class AuthService {
     const nextHash = this.hashToken(nextToken);
     const nextExpiry = new Date(now.getTime() + REFRESH_SESSION_MS);
 
-    try {
-      await this.prisma.$transaction(async (tx) => {
-        const claimed = await tx.refreshSession.updateMany({
-          where: { id: existing.id, revokedAt: null, expiresAt: { gt: now }, installationId: existing.installationId },
-          data: { revokedAt: now },
-        });
-        if (claimed.count !== 1) {
-          throw new UnauthorizedException('Refresh token has already been used');
-        }
-        await tx.refreshSession.create({
-          data: {
-            userId: existing.userId,
-            familyId: existing.familyId,
-            installationId: existing.installationId,
-            tokenHash: nextHash,
-            expiresAt: nextExpiry,
-          },
-        });
+    const rotated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.refreshSession.updateMany({
+        where: { id: existing.id, revokedAt: null, expiresAt: { gt: now }, installationId: existing.installationId },
+        data: { revokedAt: now },
       });
-    } catch (error) {
-      if (error instanceof UnauthorizedException) throw error;
-      throw error;
+      if (claimed.count !== 1) return false;
+      await tx.refreshSession.create({
+        data: {
+          userId: existing.userId,
+          familyId: existing.familyId,
+          installationId: existing.installationId,
+          tokenHash: nextHash,
+          expiresAt: nextExpiry,
+        },
+      });
+      return true;
+    });
+    if (!rotated) {
+      // A concurrent request consumed this token after our initial read. Treat it
+      // as reuse and revoke the family, including any replacement it just created.
+      await this.prisma.refreshSession.updateMany({
+        where: { familyId: existing.familyId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      throw new UnauthorizedException('Refresh token reuse detected; sign in again');
     }
 
     return {
