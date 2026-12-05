@@ -13,8 +13,26 @@ describe('OutboxDispatcher', () => {
         update: jest.fn(),
       },
     };
-    realtime = { publishMessage: jest.fn().mockReturnValue(true), publishReceipt: jest.fn().mockReturnValue(true), publishMessageDeleted: jest.fn().mockReturnValue(true), publishReaction: jest.fn().mockReturnValue(true), publishPinned: jest.fn().mockReturnValue(true) };
+    realtime = {
+      publishMessage: jest.fn().mockReturnValue(true),
+      publishReceipt: jest.fn().mockReturnValue(true),
+      publishMessageDeleted: jest.fn().mockReturnValue(true),
+      publishReaction: jest.fn().mockReturnValue(true),
+      publishPinned: jest.fn().mockReturnValue(true),
+    };
     dispatcher = new OutboxDispatcher(prisma, realtime);
+    prisma.outboxEvent.findMany.mockResolvedValue([]);
+    prisma.outboxEvent.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  it('polls due, unprocessed events in creation order in bounded batches', async () => {
+    await dispatcher.dispatchPending();
+
+    expect(prisma.outboxEvent.findMany).toHaveBeenCalledWith({
+      where: { processedAt: null, nextAttemptAt: { lte: expect.any(Date) } },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+    });
   });
 
   it('claims and publishes a pending message event before marking it processed', async () => {
@@ -26,12 +44,12 @@ describe('OutboxDispatcher', () => {
       attempts: 0,
     };
     prisma.outboxEvent.findMany.mockResolvedValue([event]);
-    prisma.outboxEvent.updateMany.mockResolvedValue({ count: 1 });
 
     await dispatcher.dispatchPending();
 
     expect(prisma.outboxEvent.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'event-1', processedAt: null, attempts: 0, nextAttemptAt: { lte: expect.any(Date) } },
+      data: { attempts: { increment: 1 }, nextAttemptAt: expect.any(Date) },
     }));
     expect(realtime.publishMessage).toHaveBeenCalledWith('conversation-1', event.payload);
     expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
@@ -52,27 +70,11 @@ describe('OutboxDispatcher', () => {
     expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
   });
 
-  it('backs off and leaves an event pending when publication throws', async () => {
-    const event = {
-      id: 'event-3', eventType: 'message:receipt', aggregateId: 'conversation-1', payload: {}, attempts: 0,
-    };
-    prisma.outboxEvent.findMany.mockResolvedValue([event]);
-    prisma.outboxEvent.updateMany.mockResolvedValue({ count: 1 });
-    realtime.publishReceipt.mockImplementation(() => { throw new Error('socket unavailable'); });
-
-    await dispatcher.dispatchPending();
-
-    expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { id: 'event-3', processedAt: null },
-      data: { nextAttemptAt: expect.any(Date) },
-    }));
-    expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
-  });
-
   it.each([
     ['message:deleted', 'publishMessageDeleted'],
     ['message:reaction', 'publishReaction'],
     ['message:pinned', 'publishPinned'],
+    ['message:receipt', 'publishReceipt'],
   ])('dispatches %s through its matching realtime publisher', async (eventType, publisher) => {
     const event = {
       id: 'event-special',
@@ -82,7 +84,6 @@ describe('OutboxDispatcher', () => {
       attempts: 0,
     };
     prisma.outboxEvent.findMany.mockResolvedValue([event]);
-    prisma.outboxEvent.updateMany.mockResolvedValue({ count: 1 });
 
     await dispatcher.dispatchPending();
 
@@ -90,6 +91,106 @@ describe('OutboxDispatcher', () => {
     expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'event-special' },
       data: { processedAt: expect.any(Date) },
+    }));
+  });
+
+  it('retries when the realtime publisher reports that the server is unavailable', async () => {
+    const event = {
+      id: 'event-false', eventType: 'message:receipt', aggregateId: 'conversation-1', payload: {}, attempts: 0,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([event]);
+    realtime.publishReceipt.mockReturnValue(false);
+    const before = Date.now();
+
+    await dispatcher.dispatchPending();
+
+    const retry = prisma.outboxEvent.updateMany.mock.calls[1][0];
+    expect(retry.where).toEqual({ id: 'event-false', processedAt: null });
+    expect(retry.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + 29_900);
+    expect(retry.data.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now() + 30_100);
+    expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
+  });
+
+  it('does not permanently acknowledge an event type this server does not understand', async () => {
+    const event = {
+      id: 'event-future', eventType: 'message:future', aggregateId: 'conversation-1', payload: {}, attempts: 0,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([event]);
+
+    await dispatcher.dispatchPending();
+
+    expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: 'event-future', processedAt: null },
+      data: { nextAttemptAt: expect.any(Date) },
+    }));
+  });
+
+  it.each([
+    [0, 30_000],
+    [1, 60_000],
+    [2, 120_000],
+    [6, 1_920_000],
+    [12, 1_800_000],
+  ])('applies bounded exponential retry delay after attempt count %i', async (attempts, delayMs) => {
+    const event = {
+      id: 'event-backoff', eventType: 'message:receipt', aggregateId: 'conversation-1', payload: {}, attempts,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([event]);
+    realtime.publishReceipt.mockImplementation(() => { throw new Error('temporary outage'); });
+    const before = Date.now();
+
+    await dispatcher.dispatchPending();
+
+    const retry = prisma.outboxEvent.updateMany.mock.calls[1][0];
+    expect(retry.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + delayMs - 100);
+    expect(retry.data.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now() + delayMs + 100);
+  });
+
+  it('continues processing later events when an earlier event fails', async () => {
+    const first = {
+      id: 'event-fail', eventType: 'message:receipt', aggregateId: 'conversation-1', payload: {}, attempts: 0,
+    };
+    const second = {
+      id: 'event-next', eventType: 'message:new', aggregateId: 'conversation-1', payload: { id: 'm2' }, attempts: 0,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([first, second]);
+    realtime.publishReceipt.mockImplementation(() => { throw new Error('temporary outage'); });
+
+    await dispatcher.dispatchPending();
+
+    expect(realtime.publishMessage).toHaveBeenCalledWith('conversation-1', second.payload);
+    expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'event-next' },
+    }));
+  });
+
+  it('prevents overlapping polling in the same process', async () => {
+    let release!: (events: any[]) => void;
+    prisma.outboxEvent.findMany.mockReturnValue(new Promise((resolve) => { release = resolve; }));
+
+    const firstRun = dispatcher.dispatchPending();
+    const overlappingRun = dispatcher.dispatchPending();
+    await overlappingRun;
+
+    expect(prisma.outboxEvent.findMany).toHaveBeenCalledTimes(1);
+    release([]);
+    await firstRun;
+  });
+
+  it('does not acknowledge an event if the processed marker write fails', async () => {
+    const event = {
+      id: 'event-ack', eventType: 'message:new', aggregateId: 'conversation-1', payload: {}, attempts: 0,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([event]);
+    prisma.outboxEvent.update.mockRejectedValue(new Error('database unavailable'));
+
+    await dispatcher.dispatchPending();
+
+    expect(realtime.publishMessage).toHaveBeenCalledTimes(1);
+    expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: 'event-ack', processedAt: null },
+      data: { nextAttemptAt: expect.any(Date) },
     }));
   });
 });

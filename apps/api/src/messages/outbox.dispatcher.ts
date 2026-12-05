@@ -41,19 +41,21 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
         if (claim.count !== 1) continue;
         try {
           const payload = event.payload as Record<string, unknown>;
+          let published = true;
           if (event.eventType === 'message:new') {
-            if (!this.realtime.publishMessage(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+            published = this.realtime.publishMessage(event.aggregateId, payload);
           } else if (event.eventType === 'message:receipt') {
-            if (!this.realtime.publishReceipt(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+            published = this.realtime.publishReceipt(event.aggregateId, payload);
           } else if (event.eventType === 'message:deleted') {
-            if (!this.realtime.publishMessageDeleted(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+            published = this.realtime.publishMessageDeleted(event.aggregateId, payload);
           } else if (event.eventType === 'message:reaction') {
-            if (!this.realtime.publishReaction(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+            published = this.realtime.publishReaction(event.aggregateId, payload);
           } else if (event.eventType === 'message:pinned') {
-            if (!this.realtime.publishPinned(event.aggregateId, payload)) throw new Error('Socket.IO server is unavailable');
+            published = this.realtime.publishPinned(event.aggregateId, payload);
           } else {
-            this.logger.warn(`Unknown outbox event type: ${event.eventType}`);
+            throw new Error(`Unsupported outbox event type: ${event.eventType}`);
           }
+          if (!published) throw new Error('Socket.IO server is unavailable');
           await this.prisma.outboxEvent.update({
             where: { id: event.id },
             data: { processedAt: new Date() },

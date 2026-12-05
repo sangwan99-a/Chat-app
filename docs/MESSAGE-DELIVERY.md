@@ -5,13 +5,14 @@
 - Receipt writes are authenticated, require active conversation membership, and reject receipts for messages sent by the same user.
 - Receipt rows are unique per message and recipient account (not per device). A read on any device marks the message read for that account on all devices. A read receipt also sets deliveredAt; a later delivered event never clears readAt.
 - The API stores no plaintext or content-derived read metadata. Clients should sync message history and receipt state after reconnect; receipt events are best-effort realtime hints.
-- Message, receipt and deletion events are written to the transactional outbox in the same transaction as their database changes. Dispatch is at-least-once publication-attempt semantics; workers claim events with a conditional database update and a 30-second lease, then apply bounded exponential retry delay after publication failure. A crash after publication but before acknowledgement can produce a duplicate, so clients deduplicate and sync history after reconnect.
+- Message, receipt, deletion, reaction and pinning events are written to the transactional outbox in the same transaction as their database changes. Dispatchers conditionally claim due events by matching the observed attempt count and an unprocessed state, increment attempts, and set a 30-second lease before publishing. The poll is bounded to 50 oldest due events per pass. A process-local guard prevents overlapping polls in one API instance; the database claim coordinates multiple instances.
+- Failed publication, an unavailable Socket.IO server, an unsupported event type, or a failed processed-marker write leaves the event pending and schedules a bounded exponential retry (30 seconds initially, capped at 30 minutes). Unknown event types are deliberately not acknowledged, so a newer event is not silently discarded by an older server; operators should investigate repeated unsupported-event logs during mixed-version deployments.
+- A crash after publication but before acknowledgement can produce a duplicate, and an expired lease can allow another worker to retry. This is at-least-once publication, not exactly-once delivery; clients deduplicate by stable event/message identifiers and sync durable state after reconnect.
 - `DELETE /api/v1/conversations/:conversationId/messages/:messageId` is author-only. It atomically marks the message deleted, clears the stored ciphertext bytes, and publishes a content-free tombstone. Repeated deletion is idempotent; clients retain only the tombstone in history.
 - Reactions are separate account-scoped metadata, not message edits: one emoji per account per message, with a strict server-side allowlist. `PUT` replaces the account's current reaction; `DELETE` removes it. Deleted messages cannot be reacted to. Reaction changes use the transactional outbox and contain no message content.
 - Background push is intentionally deferred under the free-first policy. Realtime delivery requires an active connection; do not add provider credentials, paid services or content-bearing notifications as a shortcut.
 
 - `GET /api/v1/conversations/:conversationId/messages/pinned` returns up to 100 active pinned message metadata records to current members; ciphertext and content are deliberately omitted. The mobile thread shows a compact pinned-message tray and metadata-only list.
-
 
 ## Message history pagination
 
@@ -20,7 +21,6 @@
 - Cursors use the stable `(createdAt, id)` ordering boundary rather than a mutable offset. New messages arriving after a page is read do not shift older pages, and equal timestamps remain deterministically ordered.
 - Cursors are UUIDs and are validated at the HTTP boundary before reaching Prisma. The cursor must identify a message in the requested conversation; unknown or cross-conversation cursors are rejected.
 - Equal timestamps are ordered by message UUID, and deletion tombstones remain in history with an empty ciphertext field so clients can preserve conversation continuity.
-
 
 ## Client pagination behavior
 
