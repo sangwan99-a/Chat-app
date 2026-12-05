@@ -130,7 +130,7 @@ describe('OutboxDispatcher', () => {
     [0, 30_000],
     [1, 60_000],
     [2, 120_000],
-    [6, 1_920_000],
+    [6, 1_800_000],
     [12, 1_800_000],
   ])('applies bounded exponential retry delay after attempt count %i', async (attempts, delayMs) => {
     const event = {
