@@ -399,8 +399,13 @@ class ChatApi {
       }
       return await _client.get(uri, headers: headers)
         .timeout(const Duration(seconds: 20));
+    } on ChatApiException {
+      rethrow;
     } catch (_) {
-      throw const ChatApiException('Could not reach Chat. Check your connection and API address.');
+      throw const ChatApiException(
+        'Could not reach Chat. Check your connection and API address.',
+        retryable: true,
+      );
     }
   }
 
