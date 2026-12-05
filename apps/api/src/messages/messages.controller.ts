@@ -17,7 +17,7 @@ export class MessagesController {
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
     @Body() dto: SendMessageDto,
   ) {
-    return this.messages.send(user.id, conversationId, dto);
+    return this.messages.send(user.id, user.installationId, conversationId, dto);
   }
 
   @Delete(':messageId')

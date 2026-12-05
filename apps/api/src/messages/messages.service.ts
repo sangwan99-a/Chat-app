@@ -50,7 +50,7 @@ export class MessagesService {
     return { pinned, messageId, pinnedAt, pinnedById: pinned ? userId : null };
   }
 
-  async send(userId: string, conversationId: string, dto: SendMessageDto) {
+  async send(userId: string, installationId: string, conversationId: string, dto: SendMessageDto) {
     await this.assertMember(userId, conversationId);
     const existing = await this.prisma.message.findUnique({
       where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
@@ -62,10 +62,10 @@ export class MessagesService {
     }
 
     const device = await this.prisma.device.findFirst({
-      where: { id: dto.senderDeviceId, userId, revokedAt: null },
+      where: { id: dto.senderDeviceId, userId, installationId, revokedAt: null },
       select: { id: true },
     });
-    if (!device) throw new ForbiddenException('An active device belonging to your account is required');
+    if (!device) throw new ForbiddenException('An active device linked to this installation is required');
 
     try {
       const message = await this.prisma.$transaction(async (tx) => {

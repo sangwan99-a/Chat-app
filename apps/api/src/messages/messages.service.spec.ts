@@ -33,15 +33,19 @@ describe('MessagesService', () => {
   it('rejects message submissions from users outside the conversation', async () => {
     prisma.membership.findFirst.mockResolvedValue(null);
 
-    await expect(service.send(userId, conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.send(userId, 'installation-1', conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('requires an active device owned by the sender', async () => {
+  it('requires an active device linked to the authenticated installation', async () => {
     prisma.device.findFirst.mockResolvedValue(null);
 
-    await expect(service.send(userId, conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.send(userId, 'installation-1', conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.device.findFirst).toHaveBeenCalledWith({
+      where: { id: deviceId, userId, installationId: 'installation-1', revokedAt: null },
+      select: { id: true },
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -63,7 +67,7 @@ describe('MessagesService', () => {
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
-    const result = await service.send(userId, conversationId, dto);
+    const result = await service.send(userId, 'installation-1', conversationId, dto);
 
     expect(result).toEqual({ message: saved, duplicate: false });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
@@ -97,7 +101,7 @@ describe('MessagesService', () => {
     };
     prisma.message.findUnique.mockResolvedValue(existing);
 
-    const result = await service.send(userId, conversationId, dto);
+    const result = await service.send(userId, 'installation-1', conversationId, dto);
 
     expect(result).toEqual({ message: existing, duplicate: true });
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
