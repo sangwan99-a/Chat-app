@@ -48,7 +48,9 @@ npx prisma migrate dev
 
 ## Cross-platform CI validation
 
-GitHub Actions runs Flutter analysis and unit/widget tests on normal pushes. The full Android, Web, Linux desktop, iOS, macOS and Windows compile matrix is available through the workflow's manual `workflow_dispatch` trigger, avoiding unnecessary consumption of the private repository's included CI minutes on every commit. This validates build compatibility only; it does not replace testing on physical devices, signing/release configuration, platform secure-storage verification or E2EE protocol review.
+GitHub Actions runs Flutter analysis and unit/widget tests plus compile checks for Android, Web, Linux desktop, iOS, macOS and Windows on pushes and pull requests. The jobs use the corresponding hosted runner operating systems. A green build confirms that the current source compiles on those runners; it does not replace testing on physical devices, signing/release configuration, platform secure-storage verification or E2EE protocol review.
+
+The Flutter test suite also checks session recovery: a temporary network or server failure during token refresh must preserve the locally stored credentials and present a retry path, while a definitive invalid/revoked refresh token clears the local session.
 
 ## Flutter client
 
