@@ -13,7 +13,7 @@ describe('OutboxDispatcher', () => {
         update: jest.fn(),
       },
     };
-    realtime = { publishMessage: jest.fn().mockReturnValue(true), publishReceipt: jest.fn().mockReturnValue(true) };
+    realtime = { publishMessage: jest.fn().mockReturnValue(true), publishReceipt: jest.fn().mockReturnValue(true), publishMessageDeleted: jest.fn().mockReturnValue(true), publishReaction: jest.fn().mockReturnValue(true), publishPinned: jest.fn().mockReturnValue(true) };
     dispatcher = new OutboxDispatcher(prisma, realtime);
   });
 
@@ -67,5 +67,29 @@ describe('OutboxDispatcher', () => {
       data: { nextAttemptAt: expect.any(Date) },
     }));
     expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['message:deleted', 'publishMessageDeleted'],
+    ['message:reaction', 'publishReaction'],
+    ['message:pinned', 'publishPinned'],
+  ])('dispatches %s through its matching realtime publisher', async (eventType, publisher) => {
+    const event = {
+      id: 'event-special',
+      eventType,
+      aggregateId: 'conversation-1',
+      payload: { messageId: 'message-1' },
+      attempts: 0,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([event]);
+    prisma.outboxEvent.updateMany.mockResolvedValue({ count: 1 });
+
+    await dispatcher.dispatchPending();
+
+    expect(realtime[publisher]).toHaveBeenCalledWith('conversation-1', event.payload);
+    expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'event-special' },
+      data: { processedAt: expect.any(Date) },
+    }));
   });
 });

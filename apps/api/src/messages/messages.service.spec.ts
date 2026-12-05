@@ -283,8 +283,45 @@ describe('MessagesService', () => {
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       }));
       expect(result.messages).toHaveLength(50);
+      expect(result.messages.map((message) => message.id)).not.toContain('message-51');
       expect(result.nextCursor).toBe('message-50');
       expect(result.messages[0].ciphertext).toBe(Buffer.from('opaque').toString('base64'));
+    });
+
+    it('uses the message ID as a deterministic tie-breaker for equal timestamps', async () => {
+      const cursorDate = new Date('2026-12-01T10:00:00.000Z');
+      prisma.message.findFirst.mockResolvedValue({ id: '00000000-0000-4000-8000-000000000010', createdAt: cursorDate });
+      prisma.message.findMany.mockResolvedValue([]);
+
+      await service.list(userId, conversationId, '00000000-0000-4000-8000-000000000010');
+
+      expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: {
+          conversationId,
+          OR: [
+            { createdAt: { lt: cursorDate } },
+            { createdAt: cursorDate, id: { lt: '00000000-0000-4000-8000-000000000010' } },
+          ],
+        },
+      }));
+    });
+
+    it('keeps deletion tombstones in history without restoring ciphertext', async () => {
+      const deletedAt = new Date('2026-12-01T11:00:00.000Z');
+      prisma.message.findMany.mockResolvedValue([{
+        ...makeMessage('message-deleted', new Date('2026-12-01T10:00:00.000Z')),
+        ciphertext: Buffer.alloc(0),
+        deletedAt,
+      }]);
+
+      const result = await service.list(userId, conversationId);
+
+      expect(result.messages).toHaveLength(1);
+      expect(result.messages[0]).toMatchObject({
+        id: 'message-deleted',
+        ciphertext: '',
+        deletedAt,
+      });
     });
 
     it('does not advertise another page when exactly 50 messages remain', async () => {

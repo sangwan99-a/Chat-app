@@ -5,7 +5,7 @@
 - Receipt writes are authenticated, require active conversation membership, and reject receipts for messages sent by the same user.
 - Receipt rows are unique per message and recipient account (not per device). A read on any device marks the message read for that account on all devices. A read receipt also sets deliveredAt; a later delivered event never clears readAt.
 - The API stores no plaintext or content-derived read metadata. Clients should sync message history and receipt state after reconnect; receipt events are best-effort realtime hints.
-- Message, receipt and deletion events are written to the transactional outbox in the same transaction as their database changes. Dispatch is at-least-once publication-attempt semantics; clients deduplicate and sync history after reconnect.
+- Message, receipt and deletion events are written to the transactional outbox in the same transaction as their database changes. Dispatch is at-least-once publication-attempt semantics; workers claim events with a conditional database update and a 30-second lease, then apply bounded exponential retry delay after publication failure. A crash after publication but before acknowledgement can produce a duplicate, so clients deduplicate and sync history after reconnect.
 - `DELETE /api/v1/conversations/:conversationId/messages/:messageId` is author-only. It atomically marks the message deleted, clears the stored ciphertext bytes, and publishes a content-free tombstone. Repeated deletion is idempotent; clients retain only the tombstone in history.
 - Reactions are separate account-scoped metadata, not message edits: one emoji per account per message, with a strict server-side allowlist. `PUT` replaces the account's current reaction; `DELETE` removes it. Deleted messages cannot be reacted to. Reaction changes use the transactional outbox and contain no message content.
 - Background push is intentionally deferred under the free-first policy. Realtime delivery requires an active connection; do not add provider credentials, paid services or content-bearing notifications as a shortcut.
@@ -18,7 +18,8 @@
 - `GET /api/v1/conversations/:conversationId/messages` returns at most 50 messages and a `nextCursor` only when another page exists.
 - The API reads 51 rows internally to distinguish a full final page from a page with more results; clients display only the first 50.
 - Cursors use the stable `(createdAt, id)` ordering boundary rather than a mutable offset. New messages arriving after a page is read do not shift older pages, and equal timestamps remain deterministically ordered.
-- The cursor must identify a message in the requested conversation. An unknown or cross-conversation cursor is rejected.
+- Cursors are UUIDs and are validated at the HTTP boundary before reaching Prisma. The cursor must identify a message in the requested conversation; unknown or cross-conversation cursors are rejected.
+- Equal timestamps are ordered by message UUID, and deletion tombstones remain in history with an empty ciphertext field so clients can preserve conversation continuity.
 
 
 ## Client pagination behavior

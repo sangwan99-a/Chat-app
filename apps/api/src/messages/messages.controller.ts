@@ -70,7 +70,7 @@ export class MessagesController {
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
-    @Query('before') before?: string,
+    @Query('before', new ParseUUIDPipe({ optional: true })) before?: string,
   ) {
     return this.messages.list(user.id, conversationId, before);
   }
