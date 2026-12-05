@@ -51,7 +51,11 @@ class _SessionGateState extends State<SessionGate> {
   Future<bool> _restore() async {
     if (await widget.api.tokenStore.read() == null) return false;
     try { await widget.api.me(); return true; }
-    on ChatApiException { await widget.api.logout(); return false; }
+    on ChatApiException catch (error) {
+      if (error.retryable) rethrow;
+      await widget.api.logout();
+      return false;
+    }
   }
   void _signedIn() => setState(() => _session = Future.value(true));
   void _signedOut() => setState(() => _session = Future.value(false));
@@ -61,6 +65,26 @@ class _SessionGateState extends State<SessionGate> {
     builder: (context, snapshot) {
       if (snapshot.connectionState != ConnectionState.done) {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (snapshot.hasError) {
+        final error = snapshot.error;
+        final message = error is ChatApiException ? error.message : 'Chat could not connect to the server.';
+        return Scaffold(body: SafeArea(child: Center(child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.cloud_off_rounded, size: 52),
+              const SizedBox(height: 18),
+              Text('You are still signed in', style: Theme.of(context).textTheme.headlineSmall,
+                textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () => setState(() => _session = _restore()),
+                icon: const Icon(Icons.refresh_rounded), label: const Text('Try again')),
+            ])),
+        ))));
       }
       return snapshot.data == true
         ? ConversationsPage(api: widget.api, onSignOut: _signedOut)

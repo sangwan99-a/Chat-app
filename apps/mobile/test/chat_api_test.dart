@@ -458,6 +458,46 @@ void main() {
     api.dispose();
   });
 
+  test('temporary refresh network failure preserves saved session tokens', () async {
+    final store = MemoryTokenStore()
+      ..token = 'expired-access'
+      ..refreshToken = 'refresh-1';
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/auth/refresh')) {
+        throw Exception('network unavailable');
+      }
+      return jsonResponse(401, {'message': 'Expired'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(api.me(), throwsA(isA<ChatApiException>()
+      .having((error) => error.retryable, 'retryable', isTrue)));
+    expect(store.token, 'expired-access');
+    expect(store.refreshToken, 'refresh-1');
+    api.dispose();
+  });
+
+  test('temporary refresh server failure preserves saved session tokens', () async {
+    final store = MemoryTokenStore()
+      ..token = 'expired-access'
+      ..refreshToken = 'refresh-1';
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/auth/refresh')) {
+        return jsonResponse(503, {'message': 'Temporarily unavailable'});
+      }
+      return jsonResponse(401, {'message': 'Expired'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(api.me(), throwsA(isA<ChatApiException>()
+      .having((error) => error.retryable, 'retryable', isTrue)));
+    expect(store.token, 'expired-access');
+    expect(store.refreshToken, 'refresh-1');
+    api.dispose();
+  });
+
   test('failed refresh clears both saved tokens', () async {
     final store = MemoryTokenStore()
       ..token = 'expired-access'

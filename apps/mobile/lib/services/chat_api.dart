@@ -40,8 +40,9 @@ class SecureTokenStore implements RefreshTokenStore {
 }
 
 class ChatApiException implements Exception {
-  const ChatApiException(this.message);
+  const ChatApiException(this.message, {this.retryable = false});
   final String message;
+  final bool retryable;
   @override
   String toString() => message;
 }
@@ -329,7 +330,12 @@ class ChatApi {
       if (refresh == null || refresh.isEmpty) return false;
       final result = await _send('POST', '/auth/refresh',
         body: {'refreshToken': refresh}, authenticated: false);
+      if (result.statusCode == 401 || result.statusCode == 403) {
+        await tokenStore.clear();
+        return false;
+      }
       if (result.statusCode < 200 || result.statusCode >= 300) {
+        _decodeResponse(result);
         await tokenStore.clear();
         return false;
       }
@@ -343,6 +349,10 @@ class ChatApi {
       await store.write(access);
       await store.writeRefresh(nextRefresh);
       return true;
+    } on ChatApiException catch (error) {
+      if (error.retryable) rethrow;
+      await tokenStore.clear();
+      return false;
     } catch (_) {
       await tokenStore.clear();
       return false;
@@ -405,7 +415,8 @@ class ChatApi {
       final message = decoded is Map<String, dynamic> ? decoded['message'] : null;
       final readable = message is List ? message.join(', ') :
         message is String ? message : 'Request failed (${response.statusCode}).';
-      throw ChatApiException(readable);
+      throw ChatApiException(readable,
+        retryable: response.statusCode == 429 || response.statusCode >= 500);
     }
     if (decoded is! Map<String, dynamic>) {
       throw const ChatApiException('The server returned an unexpected response.');
