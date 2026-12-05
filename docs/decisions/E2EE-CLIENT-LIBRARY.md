@@ -11,11 +11,11 @@
 - No private keys, session secrets or plaintext on the API.
 - Reproducible builds, security review, protocol interoperability tests and documented third-party notices.
 
-## Candidate assessment (2026-11-29)
+## Candidate assessment (reviewed 2026-12-05)
 
 ### `libsignal` Dart wrapper
 
-The pub.dev `libsignal` package currently advertises Dart FFI bindings to Signal's Rust implementation and support for Android, iOS, macOS, Linux, Windows and Web/WASM. Its current package metadata says Dart SDK 3.10+, Windows x64 only, and AGPL-3.0 licensing. The bundled upstream Signal library is also AGPL-3.0. The package publisher is not verified, and its low adoption means the wrapper itself needs an independent code and release review before production use.
+The pub.dev `libsignal` wrapper is now at version 9.0.1 and advertises Android, iOS, macOS, Linux, Windows and Web/WASM support, with Dart SDK 3.10+. Its published platform matrix is not uniform: Windows is x64-only and Linux lists arm64/x64. The package documents automatic build-hook downloads of native libraries or WASM, so release provenance, offline/reproducible builds and every platform artifact require review. The wrapper is AGPL-3.0 with an app-store exception, but its own license notes that the exception does not extend to the bundled upstream Signal library, which remains AGPL-3.0. This creates a material distribution/licensing question that cannot be solved by treating the package as merely a permissive Flutter dependency. The wrapper and its native/WASM packaging also require independent code, release and security review; platform badges are not evidence of an audit.
 
 Sources:
 - https://pub.dev/packages/libsignal
@@ -36,6 +36,14 @@ Signal's upstream repository exposes Java, Swift and TypeScript APIs over Rust. 
 
 Source:
 - https://github.com/signalapp/libsignal
+
+
+
+### Updated upstream constraints
+
+The current upstream Signal README describes Java, Swift and TypeScript as its product-facing APIs and explicitly says use outside Signal is unsupported; APIs and implementations may change without notice. Direct upstream integration would therefore require us to own native bindings and a Web/WASM path, while accepting an unsupported integration surface. The Dart wrapper improves platform reach but does not remove the license, provenance, maintenance, interoperability or security-review gates above.
+
+This review does **not** authorize adding `libsignal` 9.0.1 or any other candidate to `pubspec.yaml`. The zero-cost rule is not a license-compatibility waiver, and a dependency being gratis does not make its use legally or cryptographically acceptable. The composer remains disabled.
 
 ## Decision
 
