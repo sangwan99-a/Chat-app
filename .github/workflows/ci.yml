@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: chat-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   api:
     name: API build
@@ -75,7 +79,6 @@ jobs:
           exit 1
 
   flutter-android-web:
-    if: github.event_name == 'workflow_dispatch'
     name: Flutter Android and Web builds
     runs-on: ubuntu-latest
     defaults:
