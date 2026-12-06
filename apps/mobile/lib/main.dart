@@ -271,7 +271,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
       if (!mounted) return;
       final user = profile['user'] as Map<String, dynamic>? ?? const {};
       var enabled = user['readReceiptsEnabled'] != false;
-      final selected = await showDialog<bool>(
+      var onlineEnabled = user['showOnlineStatus'] != false;
+      final selected = await showDialog<List<bool>>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, setDialogState) => AlertDialog(
@@ -284,18 +285,25 @@ class _ConversationsPageState extends State<ConversationsPage> {
                 value: enabled,
                 onChanged: (value) => setDialogState(() => enabled = value),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Show online status'),
+                subtitle: const Text('When off, other members will see you as offline.'),
+                value: onlineEnabled,
+                onChanged: (value) => setDialogState(() => onlineEnabled = value),
+              ),
             ]),
             actions: [
               TextButton(onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(dialogContext, enabled),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, [enabled, onlineEnabled]),
                 child: const Text('Save')),
             ],
           ),
         ),
       );
       if (selected == null || !mounted) return;
-      await widget.api.updatePrivacySettings(readReceiptsEnabled: selected);
+      await widget.api.updatePrivacySettings(readReceiptsEnabled: selected[0], showOnlineStatus: selected[1]);
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Privacy settings updated.')));
     } on ChatApiException catch (error) {

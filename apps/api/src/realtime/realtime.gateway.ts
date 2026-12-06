@@ -128,14 +128,25 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     }
   }
 
+  async refreshUserPresence(userId: string) {
+    const online = await this.redis.isUserOnline(userId);
+    await this.publishPresence(userId, online ? 'online' : 'offline');
+  }
+
   private async publishPresence(userId: string, status: 'online' | 'offline') {
     if (!this.server) return;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { showOnlineStatus: true },
+    });
+    // An offline-shaped update clears stale indicators without disclosing connectivity.
+    const visibleStatus = user?.showOnlineStatus === false ? 'offline' : status;
     const memberships = await this.prisma.membership.findMany({
       where: { userId, leftAt: null },
       select: { conversationId: true },
     });
     for (const membership of memberships) {
-      this.server.to(this.room(membership.conversationId)).emit('presence:update', { userId, status });
+      this.server.to(this.room(membership.conversationId)).emit('presence:update', { userId, status: visibleStatus });
     }
   }
 
@@ -152,11 +163,12 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     await client.join(this.room(conversationId));
     const participants = await this.prisma.membership.findMany({
       where: { conversationId, leftAt: null, userId: { not: userId } },
-      select: { userId: true },
+      select: { userId: true, user: { select: { showOnlineStatus: true } } },
     });
     const onlineUserIds = (await Promise.all(
       participants.map(async (participant) =>
-        (await this.redis.isUserOnline(participant.userId)) ? participant.userId : null,
+        participant.user?.showOnlineStatus !== false && (await this.redis.isUserOnline(participant.userId))
+          ? participant.userId : null,
       ),
     )).filter((id): id is string => id !== null);
     client.emit('presence:snapshot', { conversationId, onlineUserIds });

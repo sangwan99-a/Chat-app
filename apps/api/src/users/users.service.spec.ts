@@ -7,7 +7,7 @@ describe('UsersService', () => {
   beforeEach(() => {
     prisma = { user: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), update: jest.fn() },
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) } };
-    service = new UsersService(prisma);
+    service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
   });
 
   it("updates the authenticated user's display name and returns only public profile fields", async () => {
@@ -17,16 +17,23 @@ describe('UsersService', () => {
   });
 
   it('updates the authenticated user read receipt privacy preference', async () => {
-    prisma.user.update.mockResolvedValue({ id: 'me', readReceiptsEnabled: false });
+    prisma.user.update.mockResolvedValue({ id: 'me', readReceiptsEnabled: false, showOnlineStatus: false });
 
-    await expect(service.updatePrivacySettings('me', false)).resolves.toEqual({
-      settings: { readReceiptsEnabled: false },
+    await expect(service.updatePrivacySettings('me', false, false)).resolves.toEqual({
+      settings: { readReceiptsEnabled: false, showOnlineStatus: false },
     });
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'me' },
-      data: { readReceiptsEnabled: false },
-      select: { id: true, readReceiptsEnabled: true },
+      data: { readReceiptsEnabled: false, showOnlineStatus: false },
+      select: { id: true, readReceiptsEnabled: true, showOnlineStatus: true },
     });
+  });
+
+  it('refreshes presence immediately when online visibility changes', async () => {
+    const realtime = (service as any).realtime;
+    prisma.user.update.mockResolvedValue({ id: 'me', readReceiptsEnabled: true, showOnlineStatus: false });
+    await service.updatePrivacySettings('me', true, false);
+    expect(realtime.refreshUserPresence).toHaveBeenCalledWith('me');
   });
 
   it('rejects an empty display name without writing', async () => {

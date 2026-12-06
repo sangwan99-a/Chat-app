@@ -16,7 +16,7 @@ export class UsersController {
 
   @Patch('me/privacy')
   updatePrivacySettings(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdatePrivacySettingsDto) {
-    return this.users.updatePrivacySettings(user.id, dto.readReceiptsEnabled);
+    return this.users.updatePrivacySettings(user.id, dto.readReceiptsEnabled, dto.showOnlineStatus);
   }
 
   @Get('blocks')

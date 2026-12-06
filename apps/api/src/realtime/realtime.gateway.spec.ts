@@ -10,7 +10,7 @@ describe('RealtimeGateway', () => {
   const conversationId = '550e8400-e29b-41d4-a716-446655440000';
   let jwt: { verifyAsync: jest.Mock };
   let config: { get: jest.Mock };
-  let prisma: { membership: { findFirst: jest.Mock; findMany: jest.Mock }; refreshSession: { findFirst: jest.Mock } };
+  let prisma: { user: { findUnique: jest.Mock }; membership: { findFirst: jest.Mock; findMany: jest.Mock }; refreshSession: { findFirst: jest.Mock } };
   let redis: {
     pubClient: object;
     subClient: object;
@@ -42,6 +42,7 @@ describe('RealtimeGateway', () => {
     jwt = { verifyAsync: jest.fn() };
     config = { get: jest.fn().mockReturnValue('a'.repeat(32)) };
     prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ showOnlineStatus: true }) },
       refreshSession: { findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }) },
       membership: {
         findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }),
@@ -245,12 +246,39 @@ describe('RealtimeGateway', () => {
       });
       expect(client.join).toHaveBeenCalledWith(`conversation:${conversationId}`);
       expect(redis.isUserOnline).toHaveBeenCalledWith('other-user');
+      expect(prisma.membership.findMany).toHaveBeenCalledWith({
+        where: { conversationId, leftAt: null, userId: { not: userId } },
+        select: { userId: true, user: { select: { showOnlineStatus: true } } },
+      });
       expect(client.emit).toHaveBeenCalledWith('presence:snapshot', {
         conversationId,
         onlineUserIds: ['other-user'],
       });
     });
 
+
+    it('omits participants who hide online status from presence snapshots', async () => {
+      prisma.membership.findMany.mockResolvedValue([
+        { userId: 'visible-user', user: { showOnlineStatus: true } },
+        { userId: 'hidden-user', user: { showOnlineStatus: false } },
+      ]);
+      const client = socket();
+      client.data.userId = userId;
+      await gateway.joinConversation(client, { conversationId });
+      expect(client.emit).toHaveBeenCalledWith('presence:snapshot', {
+        conversationId, onlineUserIds: ['visible-user'],
+      });
+      expect(redis.isUserOnline).toHaveBeenCalledTimes(1);
+      expect(redis.isUserOnline).toHaveBeenCalledWith('visible-user');
+    });
+
+    it('broadcasts an offline-shaped update when a user hides their online state', async () => {
+      const emit = jest.fn();
+      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+      prisma.user.findUnique.mockResolvedValue({ showOnlineStatus: false });
+      await (gateway as any).publishPresence(userId, 'online');
+      expect(emit).toHaveBeenCalledWith('presence:update', { userId, status: 'offline' });
+    });
 
     it('publishes messages and receipts only through the intended conversation room', () => {
       const emit = jest.fn();

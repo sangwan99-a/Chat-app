@@ -1,4 +1,4 @@
-import { IsBoolean, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class SearchUsersDto {
   @IsString()
@@ -18,4 +18,8 @@ export class UpdateProfileDto {
 export class UpdatePrivacySettingsDto {
   @IsBoolean()
   readReceiptsEnabled!: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  showOnlineStatus?: boolean;
 }

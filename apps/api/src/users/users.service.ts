@@ -1,9 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
+import { RealtimeGateway } from '../realtime/realtime.gateway';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly realtime: RealtimeGateway) {}
 
   async updateProfile(userId: string, rawDisplayName: string) {
     const displayName = rawDisplayName.trim();
@@ -12,13 +13,14 @@ export class UsersService {
     return { user };
   }
 
-  async updatePrivacySettings(userId: string, readReceiptsEnabled: boolean) {
+  async updatePrivacySettings(userId: string, readReceiptsEnabled: boolean, showOnlineStatus?: boolean) {
     const user = await this.prisma.user.update({
       where: { id: userId },
-      data: { readReceiptsEnabled },
-      select: { id: true, readReceiptsEnabled: true },
+      data: { readReceiptsEnabled, ...(showOnlineStatus === undefined ? {} : { showOnlineStatus }) },
+      select: { id: true, readReceiptsEnabled: true, showOnlineStatus: true },
     });
-    return { settings: { readReceiptsEnabled: user.readReceiptsEnabled } };
+    if (showOnlineStatus !== undefined) await this.realtime.refreshUserPresence(userId);
+    return { settings: { readReceiptsEnabled: user.readReceiptsEnabled, showOnlineStatus: user.showOnlineStatus } };
   }
 
   async block(currentUserId: string, rawUsername: string) {

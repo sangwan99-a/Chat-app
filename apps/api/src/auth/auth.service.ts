@@ -75,7 +75,7 @@ export class AuthService {
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, username: true, displayName: true, email: true, avatarKey: true, createdAt: true, readReceiptsEnabled: true },
+      select: { id: true, username: true, displayName: true, email: true, avatarKey: true, createdAt: true, readReceiptsEnabled: true, showOnlineStatus: true },
     });
     if (!user) throw new UnauthorizedException('Account no longer exists');
     return { user };

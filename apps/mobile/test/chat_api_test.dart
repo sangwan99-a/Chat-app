@@ -103,15 +103,16 @@ void main() {
       expect(request.method, 'PATCH');
       expect(request.url.path, '/api/v1/users/me/privacy');
       expect(request.headers['Authorization'], 'Bearer access-token');
-      expect(jsonDecode(request.body), {'readReceiptsEnabled': false});
-      return jsonResponse(200, {'settings': {'readReceiptsEnabled': false}});
+      expect(jsonDecode(request.body), {'readReceiptsEnabled': false, 'showOnlineStatus': false});
+      return jsonResponse(200, {'settings': {'readReceiptsEnabled': false, 'showOnlineStatus': false}});
     });
     final api = ChatApi(client: client, tokenStore: store,
       baseUrl: 'https://chat.example/api/v1');
 
-    final settings = await api.updatePrivacySettings(readReceiptsEnabled: false);
+    final settings = await api.updatePrivacySettings(readReceiptsEnabled: false, showOnlineStatus: false);
 
     expect(settings['readReceiptsEnabled'], isFalse);
+    expect(settings['showOnlineStatus'], isFalse);
     api.dispose();
   });
 
