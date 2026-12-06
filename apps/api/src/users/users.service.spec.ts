@@ -16,9 +16,11 @@ describe('UsersService', () => {
 
   it('exports account data without authentication secrets and bounds ciphertext history', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil', email: null, phone: null, avatarKey: null, readReceiptsEnabled: true, showOnlineStatus: true, createdAt: new Date(0), updatedAt: new Date(0) });
+    prisma.membership.findMany.mockResolvedValue([{ id: 'membership-1', pinnedAt: new Date(1), conversation: { id: 'conversation-1' } }]);
     prisma.message.findMany.mockResolvedValue([{ id: 'message-1', ciphertext: Buffer.from('opaque-ciphertext'), receipts: [], reactions: [] }]);
     const result = await service.exportMyData('me');
     expect(result.account).not.toHaveProperty('passwordHash');
+    expect(result.memberships[0].pinnedAt).toEqual(new Date(1));
     expect(result).not.toHaveProperty('refreshSessions');
     expect(result.messages[0].ciphertextBase64).toBe(Buffer.from('opaque-ciphertext').toString('base64'));
     expect(result.messages[0]).not.toHaveProperty('ciphertext');
