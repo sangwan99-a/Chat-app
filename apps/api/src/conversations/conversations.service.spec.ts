@@ -24,6 +24,8 @@ describe('ConversationsService group management', () => {
         update: jest.fn().mockResolvedValue({ id: conversationId, title: 'Updated', type: ConversationType.GROUP }),
       },
       membership: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', archivedAt: null, mutedUntil: null }),
+        update: jest.fn().mockResolvedValue({ archivedAt: new Date('2026-12-06T12:00:00.000Z'), mutedUntil: new Date('2026-12-06T20:00:00.000Z') }),
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue({
           id: 'membership-2', userId: 'user-2', role: MemberRole.MEMBER,
@@ -36,6 +38,24 @@ describe('ConversationsService group management', () => {
     service = new ConversationsService(prisma);
   });
 
+
+  it('updates archive and mute preferences only for the caller active membership', async () => {
+    prisma.membership.update.mockResolvedValue({ archivedAt: new Date('2026-12-06T12:00:00.000Z'), mutedUntil: new Date('2026-12-06T20:00:00.000Z') });
+    await expect(service.updatePreferences(ownerId, conversationId, true, '2026-12-06T20:00:00.000Z')).resolves.toMatchObject({ preferences: { archived: true } });
+    expect(prisma.membership.findFirst).toHaveBeenCalledWith({ where: { conversationId, userId: ownerId, leftAt: null }, select: { id: true, archivedAt: true, mutedUntil: true } });
+    expect(prisma.membership.update).toHaveBeenCalledWith({ where: { id: 'membership-1' }, data: { archivedAt: expect.any(Date), mutedUntil: expect.any(Date) }, select: { archivedAt: true, mutedUntil: true } });
+  });
+
+  it('rejects preferences for a conversation the user has left', async () => {
+    prisma.membership.findFirst.mockResolvedValue(null);
+    await expect(service.updatePreferences(ownerId, conversationId, true)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a mute expiry that is not in the future', async () => {
+    await expect(service.updatePreferences(ownerId, conversationId, undefined, '2000-01-01T00:00:00.000Z')).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
 
   it('rejects a direct conversation when either participant has blocked the other', async () => {
     prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });

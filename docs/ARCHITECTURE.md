@@ -50,3 +50,8 @@ The Flutter thread summarizes receipts against the other active members returned
 ## Presence privacy
 
 Users can hide online status through profile privacy settings. Hidden accounts are omitted from conversation presence snapshots. When visibility is disabled while connected, the gateway sends an offline-shaped update to clear stale indicators; presence leases and server-side connectivity continue to operate normally.
+
+
+## Per-conversation preferences
+
+Each active membership can independently archive a conversation or mute notifications until a chosen expiry. These are account-scoped membership preferences, not conversation-wide changes. The API checks active membership before updating either preference. The current Flutter list exposes archive/unarchive and an eight-hour mute toggle; background push notifications are not implemented, so mute is stored as preference metadata and does not currently suppress server-side push delivery.

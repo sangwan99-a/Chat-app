@@ -637,6 +637,30 @@ class _ConversationsPageState extends State<ConversationsPage> {
     }
   }
 
+  Future<void> _manageConversationPreferences(Map<String, dynamic> item) async {
+    final id = item['id'] as String?;
+    if (id == null) return;
+    final archived = item['archived'] == true;
+    final mutedUntil = item['mutedUntil'];
+    final choice = await showModalBottomSheet<String>(context: context, builder: (sheetContext) => SafeArea(child: Wrap(children: [
+      ListTile(leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined), title: Text(archived ? 'Unarchive conversation' : 'Archive conversation'), onTap: () => Navigator.pop(sheetContext, 'archive')),
+      ListTile(leading: Icon(mutedUntil == null ? Icons.notifications_off_outlined : Icons.notifications_active_outlined), title: Text(mutedUntil == null ? 'Mute for 8 hours' : 'Unmute conversation'), onTap: () => Navigator.pop(sheetContext, 'mute')),
+    ])));
+    if (choice == null || !mounted) return;
+    try {
+      if (choice == 'archive') {
+        await widget.api.updateConversationPreferences(id, archived: !archived);
+      } else if (mutedUntil == null) {
+        await widget.api.updateConversationPreferences(id, mutedUntil: DateTime.now().add(const Duration(hours: 8)).toUtc().toIso8601String());
+      } else {
+        await widget.api.updateConversationPreferences(id, clearMute: true);
+      }
+      await _refresh();
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
   Future<void> _manageGroup(Map<String, dynamic> item) async {
     final id = item['id'] as String?;
     if (id == null) return;
@@ -835,6 +859,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
                             style: const TextStyle(fontWeight: FontWeight.w700)),
                           subtitle: Text(ConversationList.preview(conversation)),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            IconButton(tooltip: 'Conversation settings', icon: const Icon(Icons.more_horiz_rounded), onPressed: () => _manageConversationPreferences(conversation)),
                             if (conversation['type'] == 'GROUP')
                               IconButton(tooltip: 'Manage group', icon: const Icon(Icons.more_vert),
                                 onPressed: () => _manageGroup(conversation)),

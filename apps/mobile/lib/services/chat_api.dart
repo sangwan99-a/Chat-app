@@ -305,6 +305,16 @@ class ChatApi {
     return conversation['id'] as String;
   }
 
+  Future<Map<String, dynamic>> updateConversationPreferences(String conversationId, {bool? archived, String? mutedUntil, bool clearMute = false}) async {
+    final result = await _request('PATCH', '/conversations/${Uri.encodeComponent(conversationId)}/preferences', body: {
+      if (archived != null) 'archived': archived,
+      if (mutedUntil != null || clearMute) 'mutedUntil': mutedUntil,
+    });
+    final preferences = result['preferences'];
+    if (preferences is! Map<String, dynamic>) throw const ChatApiException('The server returned invalid conversation preferences.');
+    return preferences;
+  }
+
   Future<void> updateGroupTitle(String conversationId, String title) async {
     await _request('PATCH', '/conversations/${Uri.encodeComponent(conversationId)}/group',
       body: {'title': title.trim()});

@@ -36,3 +36,15 @@ export class AddGroupMembersDto {
   @Matches(/^[a-zA-Z0-9_]{3,32}$/, { each: true })
   usernames!: string[];
 }
+
+
+export class UpdateConversationPreferencesDto {
+  @IsOptional()
+  @IsIn([true, false])
+  archived?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\\d{4}-\\d{2}-\\d{2}T/)
+  mutedUntil?: string | null;
+}

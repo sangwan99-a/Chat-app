@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { AddGroupMembersDto, CreateConversationDto, UpdateGroupDto, UpdateGroupMemberRoleDto } from './conversation.dto';
+import { AddGroupMembersDto, CreateConversationDto, UpdateConversationPreferencesDto, UpdateGroupDto, UpdateGroupMemberRoleDto } from './conversation.dto';
 import { ConversationsService } from './conversations.service';
 
 @Controller('conversations')
@@ -17,6 +17,12 @@ export class ConversationsController {
   @Get()
   listMine(@CurrentUser() user: AuthenticatedUser) {
     return this.conversations.listMine(user.id);
+  }
+
+  @Patch(':conversationId/preferences')
+  updatePreferences(@CurrentUser() user: AuthenticatedUser, @Param('conversationId') id: string,
+    @Body() dto: UpdateConversationPreferencesDto) {
+    return this.conversations.updatePreferences(user.id, id, dto.archived, dto.mutedUntil);
   }
 
   @Patch(':conversationId/group')

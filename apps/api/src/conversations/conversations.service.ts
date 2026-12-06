@@ -69,14 +69,35 @@ export class ConversationsService {
       select: {
         id: true, type: true, title: true, createdAt: true, updatedAt: true,
         memberships: {
-          where: { leftAt: null, userId: { not: userId } },
-          select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
+          where: { leftAt: null },
+          select: { role: true, archivedAt: true, mutedUntil: true, userId: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
         },
         messages: { take: 1, orderBy: { createdAt: 'desc' },
           select: { id: true, kind: true, senderId: true, createdAt: true } },
       },
     });
     return { conversations };
+  }
+
+  async updatePreferences(userId: string, conversationId: string, archived?: boolean, mutedUntil?: string | null) {
+    const membership = await this.prisma.membership.findFirst({
+      where: { conversationId, userId, leftAt: null },
+      select: { id: true, archivedAt: true, mutedUntil: true },
+    });
+    if (!membership) throw new NotFoundException('Active conversation membership not found');
+    const data: { archivedAt?: Date | null; mutedUntil?: Date | null } = {};
+    if (archived !== undefined) data.archivedAt = archived ? new Date() : null;
+    if (mutedUntil !== undefined) {
+      const parsed = mutedUntil === null ? null : new Date(mutedUntil);
+      if (parsed && Number.isNaN(parsed.getTime())) throw new BadRequestException('Invalid mute expiry date');
+      if (parsed && parsed.getTime() <= Date.now()) throw new BadRequestException('Mute expiry must be in the future');
+      data.mutedUntil = parsed;
+    }
+    const updated = await this.prisma.membership.update({
+      where: { id: membership.id }, data,
+      select: { archivedAt: true, mutedUntil: true },
+    });
+    return { preferences: { archived: updated.archivedAt !== null, archivedAt: updated.archivedAt, mutedUntil: updated.mutedUntil } };
   }
 
   private async requireGroupManager(userId: string, conversationId: string) {
