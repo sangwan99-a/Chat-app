@@ -97,6 +97,24 @@ void main() {
     api.dispose();
   });
 
+  test('updating read receipt privacy uses authenticated profile settings endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/users/me/privacy');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'readReceiptsEnabled': false});
+      return jsonResponse(200, {'settings': {'readReceiptsEnabled': false}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final settings = await api.updatePrivacySettings(readReceiptsEnabled: false);
+
+    expect(settings['readReceiptsEnabled'], isFalse);
+    api.dispose();
+  });
+
   test('blocking and unblocking a direct conversation peer use authenticated endpoints', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final calls = <String>[];

@@ -195,6 +195,12 @@ export class MessagesService {
     if (!message) throw new NotFoundException('Message not found');
     if (message.senderId === userId) throw new BadRequestException('You cannot receipt your own message');
 
+    const privacy = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { readReceiptsEnabled: true },
+    });
+    const maySendReadReceipt = privacy?.readReceiptsEnabled !== false;
+
     const now = new Date();
     const receipt = await this.prisma.$transaction(async (tx) => {
       const previous = await tx.messageReceipt.findUnique({
@@ -202,7 +208,7 @@ export class MessagesService {
         select: { deliveredAt: true, readAt: true },
       });
       const deliveredAt = previous?.deliveredAt ?? now;
-      const readAt = status === 'read' ? (previous?.readAt ?? now) : previous?.readAt;
+      const readAt = status === 'read' && maySendReadReceipt ? (previous?.readAt ?? now) : previous?.readAt;
       const saved = await tx.messageReceipt.upsert({
         where: { messageId_userId: { messageId, userId } },
         create: {

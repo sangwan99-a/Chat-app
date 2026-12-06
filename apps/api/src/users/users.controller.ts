@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { SearchUsersDto, UpdateProfileDto } from './users.dto';
+import { SearchUsersDto, UpdatePrivacySettingsDto, UpdateProfileDto } from './users.dto';
 import { UsersService } from './users.service';
 
 @Controller('users')
@@ -12,6 +12,11 @@ export class UsersController {
   @Patch('me')
   updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto) {
     return this.users.updateProfile(user.id, dto.displayName);
+  }
+
+  @Patch('me/privacy')
+  updatePrivacySettings(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdatePrivacySettingsDto) {
+    return this.users.updatePrivacySettings(user.id, dto.readReceiptsEnabled);
   }
 
   @Get('blocks')

@@ -14,3 +14,8 @@ export class UpdateProfileDto {
   @MaxLength(80)
   displayName!: string;
 }
+
+export class UpdatePrivacySettingsDto {
+  @IsBoolean()
+  readReceiptsEnabled!: boolean;
+}

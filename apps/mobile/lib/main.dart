@@ -241,7 +241,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
     try {
       final profile = await widget.api.me();
       if (!mounted) return;
-      controller = TextEditingController(text: profile['displayName'] as String? ?? '');
+      final user = profile['user'] as Map<String, dynamic>? ?? const {};
+      controller = TextEditingController(text: user['displayName'] as String? ?? '');
       final formKey = GlobalKey<FormState>();
       final name = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
         title: const Text('Edit profile'),
@@ -258,6 +259,49 @@ class _ConversationsPageState extends State<ConversationsPage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
     } finally {
       controller?.dispose();
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  Future<void> _managePrivacy() async {
+    if (_profileBusy) return;
+    setState(() => _profileBusy = true);
+    try {
+      final profile = await widget.api.me();
+      if (!mounted) return;
+      final user = profile['user'] as Map<String, dynamic>? ?? const {};
+      var enabled = user['readReceiptsEnabled'] != false;
+      final selected = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            title: const Text('Privacy settings'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Read receipts'),
+                subtitle: const Text('When off, others will not see when you have read their messages. Delivery status may still be visible.'),
+                value: enabled,
+                onChanged: (value) => setDialogState(() => enabled = value),
+              ),
+            ]),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancel')),
+              FilledButton(onPressed: () => Navigator.pop(dialogContext, enabled),
+                child: const Text('Save')),
+            ],
+          ),
+        ),
+      );
+      if (selected == null || !mounted) return;
+      await widget.api.updatePrivacySettings(readReceiptsEnabled: selected);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Privacy settings updated.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
       if (mounted) setState(() => _profileBusy = false);
     }
   }
@@ -714,7 +758,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
-        actions: [IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
+        actions: [IconButton(tooltip: 'Privacy settings', icon: const Icon(Icons.privacy_tip_outlined), onPressed: _profileBusy ? null : _managePrivacy),
+          IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
           IconButton(tooltip: 'Change password', icon: const Icon(Icons.lock_reset_rounded), onPressed: _profileBusy ? null : _changePassword),
           IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
           onPressed: _creating ? null : _newGroup),

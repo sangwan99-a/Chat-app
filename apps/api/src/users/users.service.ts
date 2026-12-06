@@ -12,6 +12,15 @@ export class UsersService {
     return { user };
   }
 
+  async updatePrivacySettings(userId: string, readReceiptsEnabled: boolean) {
+    const user = await this.prisma.user.update({
+      where: { id: userId },
+      data: { readReceiptsEnabled },
+      select: { id: true, readReceiptsEnabled: true },
+    });
+    return { settings: { readReceiptsEnabled: user.readReceiptsEnabled } };
+  }
+
   async block(currentUserId: string, rawUsername: string) {
     const username = rawUsername.trim().toLowerCase();
     const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });

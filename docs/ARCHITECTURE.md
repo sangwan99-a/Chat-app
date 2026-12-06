@@ -45,3 +45,4 @@ The initial repository scaffold is not yet an E2EE-secure messaging product. Do 
 ## Delivery and read receipts
 
 The Flutter thread summarizes receipts against the other active members returned with the conversation. Direct chats show Sent, Delivered or Seen; groups show recipient progress (for example, Seen by 2/5) and only say Seen by everyone when every active recipient has a read receipt. Receipts are delivery metadata only and never contain message plaintext. A departed member's stale receipt cannot inflate the current active-recipient count.
+\n## Privacy controls\n\nUsers can turn off read receipts from the profile privacy settings. The API enforces this preference when persisting receipts, so a modified client cannot force new read timestamps while the preference is disabled. Delivery acknowledgements remain available; previously emitted read receipts are not retroactively erased.\n

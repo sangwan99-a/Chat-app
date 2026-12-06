@@ -22,6 +22,7 @@ describe('MessagesService', () => {
         id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'DIRECT' },
       }) },
       userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockResolvedValue({ readReceiptsEnabled: true }) },
       message: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
       reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
@@ -411,6 +412,27 @@ describe('MessagesService', () => {
       }));
       expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ eventType: 'message:receipt', aggregateId: conversationId, payload: receipt }),
+      }));
+    });
+
+    it('records delivery but suppresses new read timestamps when the recipient disables read receipts', async () => {
+      prisma.user.findUnique.mockResolvedValue({ readReceiptsEnabled: false });
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'other-user' });
+      prisma.messageReceipt.upsert.mockImplementation(async (args: any) => ({
+        messageId: 'message-1', userId,
+        deliveredAt: args.create.deliveredAt,
+        readAt: args.create.readAt ?? null,
+      }));
+
+      const result = await service.recordReceipt(userId, conversationId, 'message-1', 'read');
+
+      expect(prisma.messageReceipt.upsert).toHaveBeenCalledWith(expect.objectContaining({
+        create: { messageId: 'message-1', userId, deliveredAt: expect.any(Date) },
+        update: { deliveredAt: expect.any(Date) },
+      }));
+      expect(result.receipt.readAt).toBeNull();
+      expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ eventType: 'message:receipt' }),
       }));
     });
 

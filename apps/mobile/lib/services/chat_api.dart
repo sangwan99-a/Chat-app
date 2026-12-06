@@ -146,6 +146,16 @@ class ChatApi {
     return user;
   }
 
+  Future<Map<String, dynamic>> updatePrivacySettings({required bool readReceiptsEnabled}) async {
+    final result = await _request('PATCH', '/users/me/privacy',
+      body: {'readReceiptsEnabled': readReceiptsEnabled});
+    final settings = result['settings'];
+    if (settings is! Map<String, dynamic>) {
+      throw const ChatApiException('The server returned invalid privacy settings.');
+    }
+    return settings;
+  }
+
   Future<List<Map<String, dynamic>>> blockedUsers() async {
     final result = await _request('GET', '/users/blocks');
     final items = result['users'];
