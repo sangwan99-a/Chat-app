@@ -69,14 +69,22 @@ export class ConversationsService {
       select: {
         id: true, type: true, title: true, createdAt: true, updatedAt: true,
         memberships: {
-          where: { leftAt: null },
-          select: { role: true, archivedAt: true, mutedUntil: true, userId: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
+          where: { leftAt: null, userId: { not: userId } },
+          select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
         },
         messages: { take: 1, orderBy: { createdAt: 'desc' },
           select: { id: true, kind: true, senderId: true, createdAt: true } },
       },
     });
-    return { conversations };
+    const preferences = await this.prisma.membership.findMany({
+      where: { userId, leftAt: null, conversationId: { in: conversations.map((item: any) => item.id) } },
+      select: { conversationId: true, archivedAt: true, mutedUntil: true },
+    });
+    const byConversation = new Map(preferences.map((item: any) => [item.conversationId, item]));
+    return { conversations: conversations.map((item: any) => ({
+      ...item,
+      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null },
+    })) };
   }
 
   async updatePreferences(userId: string, conversationId: string, archived?: boolean, mutedUntil?: string | null) {

@@ -640,8 +640,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
   Future<void> _manageConversationPreferences(Map<String, dynamic> item) async {
     final id = item['id'] as String?;
     if (id == null) return;
-    final archived = item['archived'] == true;
-    final mutedUntil = item['mutedUntil'];
+    final preferences = item['myPreferences'] as Map<String, dynamic>? ?? const {};
+    final archived = preferences['archivedAt'] != null;
+    final mutedUntil = preferences['mutedUntil'];
     final choice = await showModalBottomSheet<String>(context: context, builder: (sheetContext) => SafeArea(child: Wrap(children: [
       ListTile(leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined), title: Text(archived ? 'Unarchive conversation' : 'Archive conversation'), onTap: () => Navigator.pop(sheetContext, 'archive')),
       ListTile(leading: Icon(mutedUntil == null ? Icons.notifications_off_outlined : Icons.notifications_active_outlined), title: Text(mutedUntil == null ? 'Mute for 8 hours' : 'Unmute conversation'), onTap: () => Navigator.pop(sheetContext, 'mute')),
