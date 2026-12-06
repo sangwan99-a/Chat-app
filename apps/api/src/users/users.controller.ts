@@ -1,8 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { SearchUsersDto, UpdatePrivacySettingsDto, UpdateProfileDto } from './users.dto';
 import { UsersService } from './users.service';
+import { Throttle } from '@nestjs/throttler';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard)
@@ -20,6 +21,9 @@ export class UsersController {
   }
 
   @Get('me/export')
+  @Throttle({ default: { limit: 2, ttl: 60_000 } })
+  @Header('Cache-Control', 'private, no-store, max-age=0')
+  @Header('Pragma', 'no-cache')
   exportMyData(@CurrentUser() user: AuthenticatedUser) {
     return this.users.exportMyData(user.id);
   }

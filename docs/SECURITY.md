@@ -26,6 +26,11 @@
 - The installation UUID is an app-instance identifier, not hardware attestation or a cryptographic device identity. A copied identifier may be cloned; the client must keep it in secure storage and E2EE keys must later be bound to it.
 - Each E2EE `Device` key-bundle record is linked to its authenticated client installation. Message submission also requires the supplied sender-device record to belong to the installation in the authenticated access token; a client cannot send through another installation's device by guessing its device ID. Key bundles are returned only for active linked installations; revoking an installation also withdraws its device records and one-time prekeys. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
 
+## Account data export
+
+- `GET /api/v1/users/me/export` is authenticated and limited to two requests per minute per client IP to bound the cost of assembling large exports. Responses include `Cache-Control: private, no-store, max-age=0` and `Pragma: no-cache`; intermediaries and browsers must not cache account exports.
+- Exports contain sensitive account and conversation metadata. Clients should store downloaded exports securely and delete temporary copies when no longer needed.
+
 ## User blocking and privacy
 
 - Authenticated users can block and unblock accounts with `POST /api/v1/users/blocks/:username` and `DELETE /api/v1/users/blocks/:username`; `GET /api/v1/users/blocks` lists the caller's blocked accounts.
