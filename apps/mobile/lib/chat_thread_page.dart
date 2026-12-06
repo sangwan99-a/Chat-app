@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'services/chat_api.dart';
 import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
+import 'services/conversation_draft_store.dart';
 
 class ChatThreadPage extends StatefulWidget {
-  const ChatThreadPage({super.key, required this.api, required this.conversation});
+  const ChatThreadPage({super.key, required this.api, required this.conversation, this.draftStore});
   final ChatApi api;
   final Map<String, dynamic> conversation;
+  final ConversationDraftStore? draftStore;
   @override
   State<ChatThreadPage> createState() => _ChatThreadPageState();
 }
@@ -27,6 +29,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   final List<Map<String, dynamic>> _messages = [];
   List<Map<String, dynamic>> _pinnedMessages = [];
   bool _loadingPinned = false;
+  late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
+  final TextEditingController _draftController = TextEditingController();
+  bool _draftLoaded = false;
+  bool _draftBusy = false;
+  String? _draftError;
   final Set<String> _receiptRequests = {};
   bool _connected = false;
   bool _presenceKnown = false;
@@ -42,6 +49,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   void initState() {
     super.initState();
     _history = _loadHistory();
+    _loadDraft();
     _startRealtime();
   }
 
@@ -63,6 +71,39 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       if (mounted) setState(() => _error = error.toString());
       rethrow;
     }
+  }
+
+  Future<void> _loadDraft() async {
+    try {
+      final draft = await _draftStore.read(_conversationId);
+      if (!mounted) return;
+      _draftController.text = draft ?? '';
+      setState(() { _draftLoaded = true; _draftError = null; });
+    } catch (_) {
+      if (mounted) setState(() { _draftLoaded = true; _draftError = 'Could not load this device’s saved draft.'; });
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    if (_draftBusy || !_draftLoaded) return;
+    setState(() => _draftBusy = true);
+    try {
+      await _draftStore.save(_conversationId, _draftController.text);
+      if (!mounted) return;
+      setState(() => _draftError = null);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_draftController.text.trim().isEmpty ? 'Draft cleared.' : 'Draft saved securely on this device.')));
+    } catch (_) {
+      if (mounted) setState(() => _draftError = 'Could not save the draft. Check this device’s secure storage.');
+    } finally {
+      if (mounted) setState(() => _draftBusy = false);
+    }
+  }
+
+  Future<void> _clearDraft() async {
+    if (_draftBusy || !_draftLoaded) return;
+    _draftController.clear();
+    await _saveDraft();
   }
 
   Future<void> _markIncomingRead(Iterable<Map<String, dynamic>> messages) async {
@@ -336,6 +377,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _presenceUpdateSubscription?.cancel();
     _presenceSnapshotSubscription?.cancel();
     _realtime?.dispose();
+    _draftController.dispose();
     super.dispose();
   }
 
@@ -594,12 +636,45 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         )),
         SafeArea(top: false, child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           decoration: BoxDecoration(color: theme.colorScheme.surface,
             border: Border(top: BorderSide(color: theme.dividerColor))),
-          child: const Text(
-            'Secure composer unavailable — finish device key verification first.',
-            textAlign: TextAlign.center),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const Icon(Icons.lock_outline_rounded, size: 16),
+              const SizedBox(width: 6),
+              Expanded(child: Text('Private local draft · not sent',
+                style: theme.textTheme.labelMedium)),
+              TextButton(
+                onPressed: !_draftLoaded || _draftBusy || _draftController.text.isEmpty ? null : _clearDraft,
+                child: const Text('Clear')),
+              FilledButton.tonal(
+                onPressed: !_draftLoaded || _draftBusy ? null : _saveDraft,
+                child: _draftBusy
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save draft'),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _draftController,
+              enabled: _draftLoaded && !_draftBusy,
+              minLines: 1,
+              maxLines: 3,
+              maxLength: 4000,
+              decoration: InputDecoration(
+                hintText: _draftLoaded ? 'Write a draft on this device…' : 'Loading secure draft…',
+                counterText: '',
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              ),
+            ),
+            if (_draftError != null) Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(_draftError!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
+            Text('Sending stays disabled until end-to-end encryption and device verification are complete.',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          ]),
         )),
       ]),
     );

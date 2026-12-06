@@ -60,3 +60,10 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - Message ciphertext is represented as base64 opaque bytes; the server cannot decrypt it.
 - Password hashes, access tokens, refresh-token digests, server secrets, private identity keys and local session material are excluded.
 - The message limit prevents unbounded responses; the response explicitly reports truncation.
+
+
+## Local drafts
+
+- Unsent conversation drafts are stored locally through the platform secure-storage plugin under conversation-scoped keys; the API never receives draft text.
+- Drafts are not synchronized or backed up by the server. Clearing a draft removes its secure-storage entry on the current installation only.
+- Secure-storage guarantees and platform configuration depend on the operating system/browser. Do not treat local drafts as end-to-end encrypted conversations or as recoverable backups.

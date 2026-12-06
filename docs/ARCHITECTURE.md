@@ -55,3 +55,8 @@ Users can hide online status through profile privacy settings. Hidden accounts a
 ## Per-conversation preferences
 
 Each active membership can independently pin or archive a conversation, or mute notifications until a chosen expiry. Pinned conversations sort ahead of unpinned conversations for that account. These are account-scoped membership preferences, not conversation-wide changes. The API checks active membership before updating either preference. The current Flutter list exposes archive/unarchive and an eight-hour mute toggle; background push notifications are not implemented, so mute is stored as preference metadata and does not currently suppress server-side push delivery.
+
+
+## Local conversation drafts
+
+The Flutter client can save an unsent draft per conversation using the platform secure-storage facility. Draft text is scoped to the conversation and app installation, is not sent to the API, and does not sync between devices. The draft editor is deliberately separate from message sending: the secure composer remains disabled until audited Signal Protocol integration and peer/device verification are complete. Draft storage is a convenience boundary, not a claim of end-to-end encryption or a substitute for an encrypted backup.
