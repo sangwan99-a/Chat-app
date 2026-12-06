@@ -26,6 +26,11 @@
 - The installation UUID is an app-instance identifier, not hardware attestation or a cryptographic device identity. A copied identifier may be cloned; the client must keep it in secure storage and E2EE keys must later be bound to it.
 - Each E2EE `Device` key-bundle record is linked to its authenticated client installation. Message submission also requires the supplied sender-device record to belong to the installation in the authenticated access token; a client cannot send through another installation's device by guessing its device ID. Key bundles are returned only for active linked installations; revoking an installation also withdraws its device records and one-time prekeys. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
 
+## User API rate limits
+
+- Authenticated profile edits are limited to five requests per minute per client IP; privacy-setting updates and block/unblock mutations are limited to ten per minute; blocked-list reads and user searches are limited to thirty per minute. These route limits use the shared Redis-backed throttler and override the general API limit for the route.
+- Rate limits are abuse controls, not a substitute for authorization, input validation, or account-level abuse monitoring.
+
 ## Account data export
 
 - `GET /api/v1/users/me/export` is authenticated and limited to two requests per minute per client IP to bound the cost of assembling large exports. Responses include `Cache-Control: private, no-store, max-age=0` and `Pragma: no-cache`; intermediaries and browsers must not cache account exports.
