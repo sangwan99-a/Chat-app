@@ -28,7 +28,7 @@ describe('UsersService', () => {
     expect(result.messages.map((message: any) => message.id)).toEqual(['older', 'newest']);
     expect(result.messages[1].ciphertextBase64).toBe(Buffer.from('newest-ciphertext').toString('base64'));
     expect(result.messages[1]).not.toHaveProperty('ciphertext');
-    expect(result.limits).toEqual({ messagesIncluded: 1, messageLimit: 10000, messagesTruncated: false });
+    expect(result.limits).toEqual({ messagesIncluded: 2, messageLimit: 10000, messagesTruncated: false });
     expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10001,
       where: { conversation: { memberships: { some: { userId: 'me' } } } },
