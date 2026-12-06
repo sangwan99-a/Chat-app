@@ -13,6 +13,7 @@ describe('ConversationsService group management', () => {
       user: { findMany: jest.fn().mockResolvedValue([{ id: 'user-2', username: 'alice' }]) },
       userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       conversation: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn().mockResolvedValue({
           id: conversationId, type: ConversationType.GROUP,
           memberships: [{ role: MemberRole.OWNER }],
