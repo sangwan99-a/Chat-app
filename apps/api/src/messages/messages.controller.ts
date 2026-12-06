@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
@@ -12,6 +13,7 @@ export class MessagesController {
   constructor(private readonly messages: MessagesService) {}
 
   @Post()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   send(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
@@ -21,6 +23,7 @@ export class MessagesController {
   }
 
   @Delete(':messageId')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   delete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
@@ -30,14 +33,17 @@ export class MessagesController {
   }
 
   @Put(':messageId/reaction')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   setReaction(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string, @Param('messageId', new ParseUUIDPipe()) messageId: string, @Body() dto: SetMessageReactionDto) {
     return this.messages.setReaction(user.id, conversationId, messageId, dto);
   }
   @Delete(':messageId/reaction')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   removeReaction(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string, @Param('messageId', new ParseUUIDPipe()) messageId: string) {
     return this.messages.removeReaction(user.id, conversationId, messageId);
   }
   @Put(':messageId/pin')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   pin(@CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
     @Param('messageId', new ParseUUIDPipe()) messageId: string) {
@@ -45,6 +51,7 @@ export class MessagesController {
   }
 
   @Delete(':messageId/pin')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   unpin(@CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
     @Param('messageId', new ParseUUIDPipe()) messageId: string) {
@@ -52,6 +59,7 @@ export class MessagesController {
   }
 
   @Post(':messageId/receipt')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
   receipt(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
@@ -62,11 +70,13 @@ export class MessagesController {
   }
 
   @Get('pinned')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   listPinned(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string) {
     return this.messages.listPinned(user.id, conversationId);
   }
 
   @Get()
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Param('conversationId', new ParseUUIDPipe()) conversationId: string,

@@ -38,6 +38,13 @@
 - Logout is limited to ten requests per minute. Registration, login, refresh, logout, and device routes use the same shared Redis-backed throttler as other API endpoints.
 - These IP-based limits reduce bursts and automated key depletion; they do not replace per-account quotas, monitoring, or abuse response.
 
+## Conversation and messaging API rate limits
+
+- Conversation creation is limited to ten requests per minute; conversation and pinned-message reads are limited to thirty per minute; per-user conversation preference changes are limited to thirty per minute.
+- Group rename, membership changes and role changes are limited to ten requests per minute. These endpoints still enforce group role and active-membership authorization independently of throttling.
+- Message submission and history pagination are limited to sixty requests per minute per client IP. Reactions are limited to sixty per minute, receipt writes to 120 per minute to accommodate delivery/read batching, message pin changes to thirty per minute, and message deletion to ten per minute.
+- All limits use the shared Redis-backed NestJS throttler. They are per route and client IP, not per account or conversation; deployments behind proxies must configure trusted proxy handling correctly. Rate limits complement, but do not replace, payload limits, membership checks, authorization and abuse monitoring.
+
 ## Account data export
 
 - `GET /api/v1/users/me/export` is authenticated and limited to two requests per minute per client IP to bound the cost of assembling large exports. Responses include `Cache-Control: private, no-store, max-age=0` and `Pragma: no-cache`; intermediaries and browsers must not cache account exports.
