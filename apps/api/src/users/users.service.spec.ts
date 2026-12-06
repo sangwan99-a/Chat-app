@@ -9,6 +9,7 @@ describe('UsersService', () => {
       membership: { findMany: jest.fn().mockResolvedValue([]) },
       message: { findMany: jest.fn().mockResolvedValue([]) },
       clientInstallation: { findMany: jest.fn().mockResolvedValue([]) },
+      device: { findMany: jest.fn().mockResolvedValue([]) },
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) } };
     service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
   });
