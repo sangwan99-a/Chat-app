@@ -31,6 +31,13 @@
 - Authenticated profile edits are limited to five requests per minute per client IP; privacy-setting updates and block/unblock mutations are limited to ten per minute; blocked-list reads and user searches are limited to thirty per minute. These route limits use the shared Redis-backed throttler and override the general API limit for the route.
 - Rate limits are abuse controls, not a substitute for authorization, input validation, or account-level abuse monitoring.
 
+## Device and session API rate limits
+
+- Device registration is limited to five requests per minute per client IP. One-time-prekey uploads and device revocations are limited to ten per minute; device and installation list reads are limited to thirty per minute.
+- Installation revocation is limited to five requests per minute. Public-key-bundle lookup is limited to ten requests per minute because each successful lookup can consume one one-time prekey per active target device.
+- Logout is limited to ten requests per minute. Registration, login, refresh, logout, and device routes use the same shared Redis-backed throttler as other API endpoints.
+- These IP-based limits reduce bursts and automated key depletion; they do not replace per-account quotas, monitoring, or abuse response.
+
 ## Account data export
 
 - `GET /api/v1/users/me/export` is authenticated and limited to two requests per minute per client IP to bound the cost of assembling large exports. Responses include `Cache-Control: private, no-store, max-age=0` and `Pragma: no-cache`; intermediaries and browsers must not cache account exports.
@@ -58,7 +65,6 @@ The repository now includes Argon2id password hashing, short-lived access JWTs, 
 
 The local E2EE private-material vault supports explicit account/device-scoped deletion for device removal and account deletion. This is sequential cleanup, not an atomic transaction; failures may leave records behind and must be surfaced/retried. Ordinary sign-out must not silently delete identity/session keys.
 
-
 ## Conversation preferences
 
 Pin, archive and mute state are stored on the authenticated user's membership row, never on the shared conversation. Updating preferences requires an active membership; clients cannot change another participant's settings. Pinned conversations sort first for that user. Mute is metadata only until a background notification delivery system exists.
@@ -70,7 +76,6 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - Message ciphertext is represented as base64 opaque bytes; the server cannot decrypt it.
 - Password hashes, access tokens, refresh-token digests, server secrets, private identity keys and local session material are excluded.
 - The message limit prevents unbounded responses; the response explicitly reports truncation.
-
 
 ## Local drafts
 

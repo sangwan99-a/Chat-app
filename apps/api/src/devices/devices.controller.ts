@@ -1,4 +1,5 @@
-import { Controller, Delete, Get, Param, Post, UseGuards, Body } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, AuthenticatedUser } from '../auth/jwt-auth.guard';
 import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
@@ -10,11 +11,13 @@ export class DevicesController {
   constructor(private readonly devices: DevicesService) {}
 
   @Post('devices')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   register(@CurrentUser() user: AuthenticatedUser, @Body() dto: RegisterDeviceDto) {
     return this.devices.register(user.id, user.installationId, dto);
   }
 
   @Post('devices/:deviceId/one-time-prekeys')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   uploadOneTimePreKeys(
     @CurrentUser() user: AuthenticatedUser,
     @Param('deviceId') deviceId: string,
@@ -24,21 +27,25 @@ export class DevicesController {
   }
 
   @Get('devices/me')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   listMine(@CurrentUser() user: AuthenticatedUser) {
     return this.devices.listMine(user.id);
   }
 
   @Delete('devices/:deviceId')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   revoke(@CurrentUser() user: AuthenticatedUser, @Param('deviceId') deviceId: string) {
     return this.devices.revoke(user.id, deviceId);
   }
 
   @Get('installations/me')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   listInstallations(@CurrentUser() user: AuthenticatedUser) {
     return this.devices.listInstallations(user.id);
   }
 
   @Delete('installations/:installationId')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   revokeInstallation(
     @CurrentUser() user: AuthenticatedUser,
     @Param('installationId') installationId: string,
@@ -47,6 +54,7 @@ export class DevicesController {
   }
 
   @Get('keys/:username')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   getKeyBundle(@CurrentUser() user: AuthenticatedUser, @Param('username') username: string) {
     return this.devices.getKeyBundle(user.id, username);
   }

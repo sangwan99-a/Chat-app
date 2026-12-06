@@ -31,6 +31,7 @@ export class AuthController {
   }
 
   @Post('logout')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   logout(@Body() dto: LogoutDto) {
     return this.auth.logout(dto.refreshToken);
