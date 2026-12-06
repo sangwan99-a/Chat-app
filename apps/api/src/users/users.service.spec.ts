@@ -16,6 +16,19 @@ describe('UsersService', () => {
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'me' }, data: { displayName: 'Sahil Sangwan' }, select: { id: true, username: true, displayName: true, avatarKey: true } });
   });
 
+  it('updates the authenticated user read receipt privacy preference', async () => {
+    prisma.user.update.mockResolvedValue({ id: 'me', readReceiptsEnabled: false });
+
+    await expect(service.updatePrivacySettings('me', false)).resolves.toEqual({
+      settings: { readReceiptsEnabled: false },
+    });
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'me' },
+      data: { readReceiptsEnabled: false },
+      select: { id: true, readReceiptsEnabled: true },
+    });
+  });
+
   it('rejects an empty display name without writing', async () => {
     await expect(service.updateProfile('me', '   ')).rejects.toThrow('Display name must contain 1 to 80 characters.');
     expect(prisma.user.update).not.toHaveBeenCalled();
