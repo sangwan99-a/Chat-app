@@ -45,6 +45,20 @@ model User {
   messageReceipts MessageReceipt[]
   messageReactions Reaction[]
   pinnedMessages   Message[] @relation("MessagePinnedBy")
+  blocksMade       UserBlock[] @relation("UserBlocksMade")
+  blocksReceived   UserBlock[] @relation("UserBlocksReceived")
+}
+
+model UserBlock {
+  id        String   @id @default(uuid()) @db.Uuid
+  blockerId String   @db.Uuid
+  blockedId String   @db.Uuid
+  createdAt DateTime @default(now())
+  blocker   User     @relation("UserBlocksMade", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("UserBlocksReceived", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId, blockerId])
 }
 
 model RefreshSession {

@@ -26,6 +26,12 @@
 - The installation UUID is an app-instance identifier, not hardware attestation or a cryptographic device identity. A copied identifier may be cloned; the client must keep it in secure storage and E2EE keys must later be bound to it.
 - Each E2EE `Device` key-bundle record is linked to its authenticated client installation. Message submission also requires the supplied sender-device record to belong to the installation in the authenticated access token; a client cannot send through another installation's device by guessing its device ID. Key bundles are returned only for active linked installations; revoking an installation also withdraws its device records and one-time prekeys. See [DEVICE-REVOCATION.md](decisions/DEVICE-REVOCATION.md).
 
+## User blocking and privacy
+
+- Authenticated users can block and unblock accounts with `POST /api/v1/users/blocks/:username` and `DELETE /api/v1/users/blocks/:username`; `GET /api/v1/users/blocks` lists the caller's blocked accounts.
+- User search excludes accounts blocked by the caller and accounts that have blocked the caller. Direct-conversation creation is rejected when either participant has blocked the other. Existing group memberships and historical conversations are not silently modified by a block; group-level moderation and message visibility need separate product policy.
+- Blocking is account-level and does not reveal the block relationship to the other account through a dedicated endpoint. It does not erase messages already stored on devices or revoke other users' installations.
+
 ## Deployment requirements
 
 - Set a unique high-entropy JWT_ACCESS_SECRET per environment and rotate it through a planned token invalidation process.

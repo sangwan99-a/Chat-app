@@ -12,6 +12,35 @@ export class UsersService {
     return { user };
   }
 
+  async block(currentUserId: string, rawUsername: string) {
+    const username = rawUsername.trim().toLowerCase();
+    const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
+    if (!target) throw new BadRequestException('User not found.');
+    if (target.id === currentUserId) throw new BadRequestException('You cannot block yourself.');
+    await this.prisma.userBlock.upsert({
+      where: { blockerId_blockedId: { blockerId: currentUserId, blockedId: target.id } },
+      create: { blockerId: currentUserId, blockedId: target.id },
+      update: {},
+    });
+    return { blocked: true, user: target };
+  }
+
+  async unblock(currentUserId: string, rawUsername: string) {
+    const username = rawUsername.trim().toLowerCase();
+    const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
+    if (!target) throw new BadRequestException('User not found.');
+    const result = await this.prisma.userBlock.deleteMany({ where: { blockerId: currentUserId, blockedId: target.id } });
+    return { unblocked: result.count > 0, username };
+  }
+
+  async listBlocked(currentUserId: string) {
+    const blocks = await this.prisma.userBlock.findMany({
+      where: { blockerId: currentUserId }, orderBy: { createdAt: 'desc' },
+      select: { createdAt: true, blocked: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
+    });
+    return { users: blocks.map((item: any) => ({ ...item.blocked, blockedAt: item.createdAt })) };
+  }
+
   async search(currentUserId: string, rawQuery: string) {
     const query = rawQuery.trim();
     if (query.length < 3) return { users: [] };
@@ -19,6 +48,8 @@ export class UsersService {
     const users = await this.prisma.user.findMany({
       where: {
         id: { not: currentUserId },
+        blocksMade: { none: { blockedId: currentUserId } },
+        blocksReceived: { none: { blockerId: currentUserId } },
         OR: [
           { username: { startsWith: query.toLowerCase() } },
           { displayName: { contains: query, mode: 'insensitive' } },

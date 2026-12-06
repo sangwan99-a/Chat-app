@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { SearchUsersDto, UpdateProfileDto } from './users.dto';
@@ -12,6 +12,21 @@ export class UsersController {
   @Patch('me')
   updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto) {
     return this.users.updateProfile(user.id, dto.displayName);
+  }
+
+  @Get('blocks')
+  listBlocked(@CurrentUser() user: AuthenticatedUser) {
+    return this.users.listBlocked(user.id);
+  }
+
+  @Post('blocks/:username')
+  block(@CurrentUser() user: AuthenticatedUser, @Param('username') username: string) {
+    return this.users.block(user.id, username);
+  }
+
+  @Delete('blocks/:username')
+  unblock(@CurrentUser() user: AuthenticatedUser, @Param('username') username: string) {
+    return this.users.unblock(user.id, username);
   }
 
   @Get('search')

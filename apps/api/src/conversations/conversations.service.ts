@@ -26,6 +26,13 @@ export class ConversationsService {
     }
 
     if (dto.type === ConversationType.DIRECT) {
+      const blocked = await this.prisma.userBlock.findFirst({
+        where: { OR: [
+          { blockerId: userId, blockedId: users[0].id },
+          { blockerId: users[0].id, blockedId: userId },
+        ] }, select: { id: true },
+      });
+      if (blocked) throw new ForbiddenException('A direct conversation cannot be started because one user has blocked the other.');
       const existing = await this.prisma.conversation.findFirst({
         where: {
           type: ConversationType.DIRECT,
