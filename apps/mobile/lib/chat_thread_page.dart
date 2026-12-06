@@ -43,6 +43,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     super.initState();
     _history = _loadHistory();
     _startRealtime();
+    _loadPeerBlockState();
   }
 
   Future<List<Map<String, dynamic>>> _loadHistory() async {
@@ -348,6 +349,79 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     }
   }
 
+  String? get _directPeerUsername {
+    if (widget.conversation['type'] != 'DIRECT') return null;
+    final memberships = (widget.conversation['memberships'] as List? ?? const [])
+        .whereType<Map>();
+    for (final membership in memberships) {
+      final user = membership['user'];
+      if (user is Map && user['id'] != _currentUserId && user['username'] is String) {
+        return user['username'] as String;
+      }
+    }
+    return null;
+  }
+
+  bool _peerBlocked = false;
+  bool _blockStateLoaded = false;
+  bool _blockActionBusy = false;
+
+  Future<void> _loadPeerBlockState() async {
+    final username = _directPeerUsername;
+    if (username == null) return;
+    try {
+      final blocked = await widget.api.blockedUsers();
+      if (!mounted) return;
+      setState(() {
+        _peerBlocked = blocked.any((entry) => entry['username'] == username);
+        _blockStateLoaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _blockStateLoaded = true);
+    }
+  }
+
+  Future<void> _togglePeerBlock() async {
+    final username = _directPeerUsername;
+    if (username == null || _blockActionBusy) return;
+    if (!_peerBlocked) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Block @$username?'),
+          content: const Text(
+            'You will no longer be able to exchange direct messages. They will be hidden from your people search. Existing conversation history and shared group memberships will remain.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Block user')),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    setState(() => _blockActionBusy = true);
+    try {
+      if (_peerBlocked) {
+        await widget.api.unblockUser(username);
+      } else {
+        await widget.api.blockUser(username);
+      }
+      if (!mounted) return;
+      setState(() => _peerBlocked = !_peerBlocked);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_peerBlocked ? ' @$username has been blocked.' : 'Block removed for @$username.'),
+      ));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _blockActionBusy = false);
+    }
+  }
+
   String _receiptLabel(Map<String, dynamic> message) {
     final memberships = widget.conversation['memberships'] as List? ?? const [];
     return MessageReceiptStatus.label(
@@ -371,7 +445,37 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           style: theme.textTheme.labelSmall?.copyWith(
             color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
       ])),
+      actions: [
+        if (_directPeerUsername != null && _blockStateLoaded)
+          IconButton(
+            tooltip: _peerBlocked ? 'Unblock user' : 'Block user',
+            onPressed: _blockActionBusy ? null : _togglePeerBlock,
+            icon: _blockActionBusy
+                ? const SizedBox(width: 18, height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : Icon(_peerBlocked ? Icons.person_add_alt_1_outlined
+                    : Icons.person_off_outlined),
+          ),
+      ],
       body: Column(children: [
+        if (_peerBlocked && _directPeerUsername != null)
+          Material(
+            color: theme.colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(children: [
+                Icon(Icons.block_rounded, color: theme.colorScheme.onErrorContainer),
+                const SizedBox(width: 10),
+                Expanded(child: Text(
+                  'You blocked @${_directPeerUsername}. Direct messaging is disabled until you unblock them.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onErrorContainer),
+                )),
+                TextButton(onPressed: _blockActionBusy ? null : _togglePeerBlock,
+                  child: const Text('Unblock')),
+              ]),
+            ),
+          ),
         if (_pinnedMessages.isNotEmpty)
           Material(color: theme.colorScheme.tertiaryContainer,
             child: InkWell(onTap: _showPinnedMessages,

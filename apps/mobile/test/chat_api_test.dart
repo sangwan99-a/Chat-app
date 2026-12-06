@@ -97,6 +97,28 @@ void main() {
     api.dispose();
   });
 
+  test('blocking and unblocking a direct conversation peer use authenticated endpoints', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final calls = <String>[];
+    final client = MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      return jsonResponse(request.method == 'POST' ? 201 : 200,
+        {'blocked': true, 'unblocked': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.blockUser('alice');
+    await api.unblockUser('alice');
+
+    expect(calls, [
+      'POST /api/v1/users/blocks/alice',
+      'DELETE /api/v1/users/blocks/alice',
+    ]);
+    api.dispose();
+  });
+
   test('user search encodes the query and returns only decoded user results', () async {
     final store = MemoryTokenStore()..token = 'saved-token';
     final client = MockClient((request) async {
