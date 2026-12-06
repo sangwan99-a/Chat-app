@@ -43,13 +43,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     super.initState();
     _history = _loadHistory();
     _startRealtime();
-    _loadPeerBlockState();
   }
 
   Future<List<Map<String, dynamic>>> _loadHistory() async {
     try {
       final profile = await widget.api.me();
       _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
+      await _loadPeerBlockState();
       final page = await widget.api.messagesPage(_conversationId);
       await _refreshPinnedMessages();
       if (mounted) setState(() {
@@ -412,7 +412,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       if (!mounted) return;
       setState(() => _peerBlocked = !_peerBlocked);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_peerBlocked ? ' @$username has been blocked.' : 'Block removed for @$username.'),
+        content: Text(_peerBlocked ? '@$username has been blocked.' : 'Block removed for @$username.'),
       ));
     } on ChatApiException catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
