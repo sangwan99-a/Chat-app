@@ -438,14 +438,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     final title = widget.conversation['title'] as String? ?? 'Conversation';
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w700)),
-        Text(_presenceLabel,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
-      ])),
-      actions: [
+      appBar: AppBar(
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700)),
+          Text(_presenceLabel,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
+        ]),
+        actions: [
         if (_directPeerUsername != null && _blockStateLoaded)
           IconButton(
             tooltip: _peerBlocked ? 'Unblock user' : 'Block user',
@@ -456,7 +457,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 : Icon(_peerBlocked ? Icons.person_add_alt_1_outlined
                     : Icons.person_off_outlined),
           ),
-      ],
+        ],
+      ),
       body: Column(children: [
         if (_peerBlocked && _directPeerUsername != null)
           Material(
