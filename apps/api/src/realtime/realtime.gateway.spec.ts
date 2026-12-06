@@ -10,7 +10,7 @@ describe('RealtimeGateway', () => {
   const conversationId = '550e8400-e29b-41d4-a716-446655440000';
   let jwt: { verifyAsync: jest.Mock };
   let config: { get: jest.Mock };
-  let prisma: { user: { findUnique: jest.Mock }; membership: { findFirst: jest.Mock; findMany: jest.Mock }; refreshSession: { findFirst: jest.Mock } };
+  let prisma: { user: { findUnique: jest.Mock }; userBlock: { findFirst: jest.Mock }; membership: { findFirst: jest.Mock; findMany: jest.Mock }; refreshSession: { findFirst: jest.Mock } };
   let redis: {
     pubClient: object;
     subClient: object;
@@ -43,9 +43,10 @@ describe('RealtimeGateway', () => {
     config = { get: jest.fn().mockReturnValue('a'.repeat(32)) };
     prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ showOnlineStatus: true }) },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       refreshSession: { findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }) },
       membership: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', conversation: { type: 'GROUP' } }),
         findMany: jest.fn().mockResolvedValue([{ conversationId, userId: 'other-user' }]),
       },
     };
@@ -87,7 +88,7 @@ describe('RealtimeGateway', () => {
       await gateway.handleConnection(client);
       expect(prisma.membership.findMany).toHaveBeenCalledWith({
         where: { userId, leftAt: null },
-        select: { conversationId: true },
+        select: { conversationId: true, conversation: { select: { type: true, memberships: { where: { leftAt: null, userId: { not: userId } }, select: { userId: true } } } } },
       });
       expect(emit).toHaveBeenNthCalledWith(1, 'presence:update', { userId, status: 'online' });
 
@@ -242,7 +243,7 @@ describe('RealtimeGateway', () => {
         .resolves.toEqual({ ok: true, conversationId });
       expect(prisma.membership.findFirst).toHaveBeenCalledWith({
         where: { userId, conversationId, leftAt: null },
-        select: { id: true },
+        select: { id: true, conversation: { select: { type: true } } },
       });
       expect(client.join).toHaveBeenCalledWith(`conversation:${conversationId}`);
       expect(redis.isUserOnline).toHaveBeenCalledWith('other-user');
@@ -257,6 +258,24 @@ describe('RealtimeGateway', () => {
     });
 
 
+    it('omits a blocked peer from a direct-conversation presence snapshot', async () => {
+      prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1', conversation: { type: 'DIRECT' } });
+      prisma.membership.findMany.mockResolvedValue([
+        { userId: 'blocked-peer', user: { showOnlineStatus: true } },
+      ]);
+      prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+      const client = socket();
+      client.data.userId = userId;
+      await gateway.joinConversation(client, { conversationId });
+      expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
+        where: { OR: [{ blockerId: userId, blockedId: 'blocked-peer' }, { blockerId: 'blocked-peer', blockedId: userId }] },
+        select: { id: true },
+      });
+      expect(client.join).toHaveBeenCalledWith(`conversation:${conversationId}`);
+      expect(client.emit).toHaveBeenCalledWith('presence:snapshot', { conversationId, onlineUserIds: [] });
+      expect(redis.isUserOnline).not.toHaveBeenCalled();
+    });
+
     it('omits participants who hide online status from presence snapshots', async () => {
       prisma.membership.findMany.mockResolvedValue([
         { userId: 'visible-user', user: { showOnlineStatus: true } },
@@ -270,6 +289,22 @@ describe('RealtimeGateway', () => {
       });
       expect(redis.isUserOnline).toHaveBeenCalledTimes(1);
       expect(redis.isUserOnline).toHaveBeenCalledWith('visible-user');
+    });
+
+    it('does not broadcast presence into a direct conversation when either participant blocked the other', async () => {
+      const emit = jest.fn();
+      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+      prisma.membership.findMany.mockResolvedValue([{
+        conversationId,
+        conversation: { type: 'DIRECT', memberships: [{ userId: 'blocked-peer' }] },
+      }]);
+      prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+      await (gateway as any).publishPresence(userId, 'online');
+      expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
+        where: { OR: [{ blockerId: userId, blockedId: 'blocked-peer' }, { blockerId: 'blocked-peer', blockedId: userId }] },
+        select: { id: true },
+      });
+      expect(gateway['server'].to).not.toHaveBeenCalled();
     });
 
     it('broadcasts an offline-shaped update when a user hides their online state', async () => {

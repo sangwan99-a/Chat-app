@@ -57,6 +57,12 @@
 - Blocking is account-level and does not reveal the block relationship to the other account through a dedicated endpoint. It does not erase messages already stored on devices or revoke other users' installations.
 - Users can disable online-status visibility through `PATCH /api/v1/users/me/privacy`. The gateway omits hidden users from presence snapshots and publishes an offline-shaped update when visibility is disabled, clearing stale online indicators without disclosing whether the user is connected. This is a presence-visibility preference, not a guarantee of anonymity from network or timing analysis.
 
+## Realtime presence privacy
+
+- Presence snapshots and live presence updates are suppressed inside a direct conversation whenever either participant has blocked the other. The check is bidirectional and does not reveal which participant created the block.
+- Group conversation presence remains unchanged by personal blocks, matching the account-blocking policy for group participation and messaging. The user's global online-status visibility preference still applies in both direct and group conversations.
+- Presence filtering is a privacy feature, not a guarantee that historical presence observations, network metadata or timing information can be erased.
+
 ## Deployment requirements
 
 - Set a unique high-entropy JWT_ACCESS_SECRET per environment and rotate it through a planned token invalidation process.

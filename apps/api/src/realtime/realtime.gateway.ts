@@ -143,9 +143,35 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const visibleStatus = user?.showOnlineStatus === false ? 'offline' : status;
     const memberships = await this.prisma.membership.findMany({
       where: { userId, leftAt: null },
-      select: { conversationId: true },
+      select: {
+        conversationId: true,
+        conversation: {
+          select: {
+            type: true,
+            memberships: {
+              where: { leftAt: null, userId: { not: userId } },
+              select: { userId: true },
+            },
+          },
+        },
+      },
     });
     for (const membership of memberships) {
+      if (membership.conversation.type === 'DIRECT') {
+        const peer = membership.conversation.memberships[0];
+        if (peer) {
+          const blocked = await this.prisma.userBlock.findFirst({
+            where: {
+              OR: [
+                { blockerId: userId, blockedId: peer.userId },
+                { blockerId: peer.userId, blockedId: userId },
+              ],
+            },
+            select: { id: true },
+          });
+          if (blocked) continue;
+        }
+      }
       this.server.to(this.room(membership.conversationId)).emit('presence:update', { userId, status: visibleStatus });
     }
   }
@@ -157,20 +183,34 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     if (!userId || !conversationId || !isUUID(conversationId)) return { ok: false, error: 'Invalid conversation' };
     const membership = await this.prisma.membership.findFirst({
       where: { userId, conversationId, leftAt: null },
-      select: { id: true },
+      select: { id: true, conversation: { select: { type: true } } },
     });
     if (!membership) return { ok: false, error: 'Not a conversation member' };
-    await client.join(this.room(conversationId));
     const participants = await this.prisma.membership.findMany({
       where: { conversationId, leftAt: null, userId: { not: userId } },
       select: { userId: true, user: { select: { showOnlineStatus: true } } },
     });
+    const visibleParticipants = membership.conversation.type === 'DIRECT'
+      ? await Promise.all(participants.map(async (participant) => {
+          const blocked = await this.prisma.userBlock.findFirst({
+            where: {
+              OR: [
+                { blockerId: userId, blockedId: participant.userId },
+                { blockerId: participant.userId, blockedId: userId },
+              ],
+            },
+            select: { id: true },
+          });
+          return blocked ? null : participant;
+        }))
+      : participants;
     const onlineUserIds = (await Promise.all(
-      participants.map(async (participant) =>
+      visibleParticipants.filter((participant): participant is NonNullable<typeof participant> => participant !== null).map(async (participant) =>
         participant.user?.showOnlineStatus !== false && (await this.redis.isUserOnline(participant.userId))
           ? participant.userId : null,
       ),
     )).filter((id): id is string => id !== null);
+    await client.join(this.room(conversationId));
     client.emit('presence:snapshot', { conversationId, onlineUserIds });
     return { ok: true, conversationId };
   }
