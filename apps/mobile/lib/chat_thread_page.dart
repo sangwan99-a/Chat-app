@@ -84,7 +84,9 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       _draftController.addListener(_onDraftChanged);
       setState(() { _draftLoaded = true; _draftError = null; });
     } catch (_) {
-      if (mounted) setState(() { _draftLoaded = true; _draftError = 'Could not load this device’s saved draft.'; });
+      if (!mounted) return;
+      _draftController.addListener(_onDraftChanged);
+      setState(() { _draftLoaded = true; _draftError = 'Could not load this device’s saved draft.'; });
     }
   }
 
@@ -92,8 +94,17 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (!_draftLoaded || _draftBusy) return;
     _draftSaveTimer?.cancel();
     _draftSaveTimer = Timer(_draftAutosaveDelay, () {
-      _enqueueDraftWrite(_draftController.text);
+      _autosaveDraft(_draftController.text);
     });
+  }
+
+  Future<void> _autosaveDraft(String text) async {
+    try {
+      await _enqueueDraftWrite(text);
+      if (mounted) setState(() => _draftError = null);
+    } catch (_) {
+      if (mounted) setState(() => _draftError = 'Auto-save failed. Your text is still here; try Save draft again.');
+    }
   }
 
   Future<void> _enqueueDraftWrite(String text) {
@@ -404,7 +415,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (_draftLoaded) {
       // Persist the latest edit immediately when the page is closed rather
       // than losing edits made inside the debounce window.
-      _enqueueDraftWrite(_draftController.text);
+      _enqueueDraftWrite(_draftController.text).catchError((Object _) {});
     }
     _draftController.dispose();
     super.dispose();
