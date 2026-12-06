@@ -56,7 +56,7 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ## Account data export
 
 - Authenticated users can request a JSON export from `GET /api/v1/users/me/export`.
-- The export includes the caller's profile/settings, conversation memberships and preferences, up to 10,000 messages from conversations they have belonged to, receipts, reactions, per-user pin/archive/mute preferences, block relationships, installation metadata and public device-key registrations.
+- The export includes the caller's profile/settings, conversation memberships and preferences, the newest 10,000 messages from conversations they have belonged to (returned in chronological order), receipts, reactions, per-user pin/archive/mute preferences, block relationships, installation metadata and public device-key registrations.
 - Message ciphertext is represented as base64 opaque bytes; the server cannot decrypt it.
 - Password hashes, access tokens, refresh-token digests, server secrets, private identity keys and local session material are excluded.
 - The message limit prevents unbounded responses; the response explicitly reports truncation.
