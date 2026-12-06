@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'services/chat_api.dart';
 import 'chat_thread_page.dart';
 import 'services/conversation_list.dart';
@@ -310,6 +311,72 @@ class _ConversationsPageState extends State<ConversationsPage> {
     } on ChatApiException catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  Future<void> _exportAccountData() async {
+    if (_profileBusy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Export account data'),
+        content: const Text(
+          'Chat will prepare a JSON export of your profile, conversation metadata, '
+          'message ciphertext, privacy preferences, blocks, installations and public key registrations. '
+          'Message contents remain encrypted and cannot be read by the server. '
+          'The export may contain sensitive information; copy it only to a trusted location.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Prepare export')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _profileBusy = true);
+    try {
+      final data = await widget.api.exportMyData();
+      if (!mounted) return;
+      final limits = data['limits'] as Map<String, dynamic>? ?? const {};
+      final json = const JsonEncoder.withIndent('  ').convert(data);
+      final copied = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Your export is ready'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${limits['messagesIncluded'] ?? 0} messages included'),
+            if (limits['messagesTruncated'] == true)
+              const Padding(padding: EdgeInsets.only(top: 8),
+                child: Text('The export reached the 10,000-message limit. Some older messages are not included.')),
+            const SizedBox(height: 8),
+            const Text('Copy the JSON export to a trusted location. Keep in mind it contains private account and conversation metadata.'),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Close')),
+            FilledButton.icon(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: json));
+                if (dialogContext.mounted) Navigator.pop(dialogContext, true);
+              },
+              icon: const Icon(Icons.copy_rounded),
+              label: const Text('Copy JSON'),
+            ),
+          ],
+        ),
+      );
+      if (copied == true && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Account export copied to clipboard.')));
+      }
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not prepare or copy the account export.')));
     } finally {
       if (mounted) setState(() => _profileBusy = false);
     }
@@ -794,6 +861,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [IconButton(tooltip: 'Privacy settings', icon: const Icon(Icons.privacy_tip_outlined), onPressed: _profileBusy ? null : _managePrivacy),
+          IconButton(tooltip: 'Export account data', icon: const Icon(Icons.download_rounded), onPressed: _profileBusy ? null : _exportAccountData),
           IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
           IconButton(tooltip: 'Change password', icon: const Icon(Icons.lock_reset_rounded), onPressed: _profileBusy ? null : _changePassword),
           IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
