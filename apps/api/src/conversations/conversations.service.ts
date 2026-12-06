@@ -78,22 +78,29 @@ export class ConversationsService {
     });
     const preferences = await this.prisma.membership.findMany({
       where: { userId, leftAt: null, conversationId: { in: conversations.map((item: any) => item.id) } },
-      select: { conversationId: true, archivedAt: true, mutedUntil: true },
+      select: { conversationId: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
     });
     const byConversation = new Map(preferences.map((item: any) => [item.conversationId, item]));
-    return { conversations: conversations.map((item: any) => ({
+    const result = conversations.map((item: any) => ({
       ...item,
-      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null },
-    })) };
+      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
+    }));
+    result.sort((a: any, b: any) => {
+      const aPinned = a.myPreferences.pinnedAt ? new Date(a.myPreferences.pinnedAt).getTime() : 0;
+      const bPinned = b.myPreferences.pinnedAt ? new Date(b.myPreferences.pinnedAt).getTime() : 0;
+      return bPinned - aPinned || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
+    return { conversations: result };
   }
 
-  async updatePreferences(userId: string, conversationId: string, archived?: boolean, mutedUntil?: string | null) {
+  async updatePreferences(userId: string, conversationId: string, archived?: boolean, mutedUntil?: string | null, pinned?: boolean) {
     const membership = await this.prisma.membership.findFirst({
       where: { conversationId, userId, leftAt: null },
-      select: { id: true, archivedAt: true, mutedUntil: true },
+      select: { id: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
     });
     if (!membership) throw new NotFoundException('Active conversation membership not found');
-    const data: { archivedAt?: Date | null; mutedUntil?: Date | null } = {};
+    const data: { archivedAt?: Date | null; mutedUntil?: Date | null; pinnedAt?: Date | null } = {};
+    if (pinned !== undefined) data.pinnedAt = pinned ? new Date() : null;
     if (archived !== undefined) data.archivedAt = archived ? new Date() : null;
     if (mutedUntil !== undefined) {
       const parsed = mutedUntil === null ? null : new Date(mutedUntil);
@@ -103,9 +110,9 @@ export class ConversationsService {
     }
     const updated = await this.prisma.membership.update({
       where: { id: membership.id }, data,
-      select: { archivedAt: true, mutedUntil: true },
+      select: { archivedAt: true, mutedUntil: true, pinnedAt: true },
     });
-    return { preferences: { archived: updated.archivedAt !== null, archivedAt: updated.archivedAt, mutedUntil: updated.mutedUntil } };
+    return { preferences: { archived: updated.archivedAt !== null, archivedAt: updated.archivedAt, mutedUntil: updated.mutedUntil, pinned: updated.pinnedAt !== null, pinnedAt: updated.pinnedAt } };
   }
 
   private async requireGroupManager(userId: string, conversationId: string) {

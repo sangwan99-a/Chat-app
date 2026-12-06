@@ -1,0 +1,1 @@
+ALTER TABLE "Membership" ADD COLUMN "pinnedAt" TIMESTAMP(3);

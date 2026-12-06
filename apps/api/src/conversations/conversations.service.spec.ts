@@ -44,6 +44,14 @@ describe('ConversationsService group management', () => {
     expect(prisma.membership.update).toHaveBeenCalledWith({ where: { id: 'membership-2' }, data: { archivedAt: expect.any(Date), mutedUntil: expect.any(Date) }, select: { archivedAt: true, mutedUntil: true } });
   });
 
+  it('pins and unpins only the caller active membership', async () => {
+    prisma.membership.update.mockResolvedValue({ archivedAt: null, mutedUntil: null, pinnedAt: new Date('2026-12-06T12:00:00.000Z') });
+    await expect(service.updatePreferences(ownerId, conversationId, undefined, undefined, true)).resolves.toMatchObject({ preferences: { pinned: true } });
+    expect(prisma.membership.update).toHaveBeenCalledWith({ where: { id: 'membership-2' }, data: { pinnedAt: expect.any(Date) }, select: { archivedAt: true, mutedUntil: true, pinnedAt: true } });
+    prisma.membership.update.mockResolvedValue({ archivedAt: null, mutedUntil: null, pinnedAt: null });
+    await expect(service.updatePreferences(ownerId, conversationId, undefined, undefined, false)).resolves.toMatchObject({ preferences: { pinned: false } });
+  });
+
   it('rejects preferences for a conversation the user has left', async () => {
     prisma.membership.findFirst.mockResolvedValue(null);
     await expect(service.updatePreferences(ownerId, conversationId, true)).rejects.toBeInstanceOf(NotFoundException);

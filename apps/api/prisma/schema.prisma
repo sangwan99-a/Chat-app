@@ -148,6 +148,7 @@ model Membership {
   leftAt         DateTime?
   archivedAt     DateTime?
   mutedUntil     DateTime?
+  pinnedAt       DateTime?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 

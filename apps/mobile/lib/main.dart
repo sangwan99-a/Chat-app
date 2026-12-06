@@ -713,13 +713,17 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final archived = preferences['archivedAt'] != null;
     final muteValue = preferences['mutedUntil'];
     final mutedUntil = muteValue is String && (DateTime.tryParse(muteValue)?.isAfter(DateTime.now()) ?? false) ? muteValue : null;
+    final pinned = preferences['pinnedAt'] != null;
     final choice = await showModalBottomSheet<String>(context: context, builder: (sheetContext) => SafeArea(child: Wrap(children: [
+      ListTile(leading: Icon(pinned ? Icons.push_pin_outlined : Icons.push_pin), title: Text(pinned ? 'Unpin conversation' : 'Pin conversation to top'), onTap: () => Navigator.pop(sheetContext, 'pin')),
       ListTile(leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined), title: Text(archived ? 'Unarchive conversation' : 'Archive conversation'), onTap: () => Navigator.pop(sheetContext, 'archive')),
       ListTile(leading: Icon(mutedUntil == null ? Icons.notifications_off_outlined : Icons.notifications_active_outlined), title: Text(mutedUntil == null ? 'Mute for 8 hours' : 'Unmute conversation'), onTap: () => Navigator.pop(sheetContext, 'mute')),
     ])));
     if (choice == null || !mounted) return;
     try {
-      if (choice == 'archive') {
+      if (choice == 'pin') {
+        await widget.api.updateConversationPreferences(id, pinned: !pinned);
+      } else if (choice == 'archive') {
         await widget.api.updateConversationPreferences(id, archived: !archived);
       } else if (mutedUntil == null) {
         await widget.api.updateConversationPreferences(id, mutedUntil: DateTime.now().add(const Duration(hours: 8)).toUtc().toIso8601String());
@@ -942,8 +946,12 @@ class _ConversationsPageState extends State<ConversationsPage> {
                           leading: CircleAvatar(radius: 25, backgroundColor: theme.colorScheme.primaryContainer,
                             child: Text(title.isEmpty ? '?' : title.substring(0, 1).toUpperCase(),
                               style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold))),
-                          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                          title: Row(children: [
+                            if ((conversation['myPreferences'] as Map<String, dynamic>?)?['pinnedAt'] != null)
+                              Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.push_pin, size: 15, color: theme.colorScheme.primary)),
+                            Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w700))),
+                          ]),
                           subtitle: Text(ConversationList.preview(conversation)),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                             IconButton(tooltip: 'Conversation settings', icon: const Icon(Icons.more_horiz_rounded), onPressed: () => _manageConversationPreferences(conversation)),

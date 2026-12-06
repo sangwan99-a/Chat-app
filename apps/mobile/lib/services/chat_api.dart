@@ -308,9 +308,10 @@ class ChatApi {
     return conversation['id'] as String;
   }
 
-  Future<Map<String, dynamic>> updateConversationPreferences(String conversationId, {bool? archived, String? mutedUntil, bool clearMute = false}) async {
+  Future<Map<String, dynamic>> updateConversationPreferences(String conversationId, {bool? archived, String? mutedUntil, bool? pinned, bool clearMute = false}) async {
     final result = await _request('PATCH', '/conversations/${Uri.encodeComponent(conversationId)}/preferences', body: {
       if (archived != null) 'archived': archived,
+      if (pinned != null) 'pinned': pinned,
       if (mutedUntil != null || clearMute) 'mutedUntil': mutedUntil,
     });
     final preferences = result['preferences'];

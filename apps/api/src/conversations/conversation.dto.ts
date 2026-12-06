@@ -44,6 +44,10 @@ export class UpdateConversationPreferencesDto {
   archived?: boolean;
 
   @IsOptional()
+  @IsIn([true, false])
+  pinned?: boolean;
+
+  @IsOptional()
   @IsString()
   @Matches(/^\d{4}-\d{2}-\d{2}T/)
   mutedUntil?: string | null;

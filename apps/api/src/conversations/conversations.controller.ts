@@ -22,7 +22,7 @@ export class ConversationsController {
   @Patch(':conversationId/preferences')
   updatePreferences(@CurrentUser() user: AuthenticatedUser, @Param('conversationId') id: string,
     @Body() dto: UpdateConversationPreferencesDto) {
-    return this.conversations.updatePreferences(user.id, id, dto.archived, dto.mutedUntil);
+    return this.conversations.updatePreferences(user.id, id, dto.archived, dto.mutedUntil, dto.pinned);
   }
 
   @Patch(':conversationId/group')

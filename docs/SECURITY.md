@@ -51,7 +51,7 @@ The local E2EE private-material vault supports explicit account/device-scoped de
 
 ## Conversation preferences
 
-Archive and mute state are stored on the authenticated user's membership row, never on the shared conversation. Updating preferences requires an active membership; clients cannot change another participant's settings. Mute is metadata only until a background notification delivery system exists.
+Pin, archive and mute state are stored on the authenticated user's membership row, never on the shared conversation. Updating preferences requires an active membership; clients cannot change another participant's settings. Pinned conversations sort first for that user. Mute is metadata only until a background notification delivery system exists.
 
 ## Account data export
 
