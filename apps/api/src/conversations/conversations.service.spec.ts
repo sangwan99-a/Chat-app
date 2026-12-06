@@ -11,6 +11,7 @@ describe('ConversationsService group management', () => {
   beforeEach(() => {
     prisma = {
       user: { findMany: jest.fn().mockResolvedValue([{ id: 'user-2', username: 'alice' }]) },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       conversation: {
         findUnique: jest.fn().mockResolvedValue({
           id: conversationId, type: ConversationType.GROUP,
@@ -29,6 +30,36 @@ describe('ConversationsService group management', () => {
       $transaction: jest.fn().mockImplementation((operations: unknown[]) => Promise.all(operations as Promise<unknown>[])),
     };
     service = new ConversationsService(prisma);
+  });
+
+
+  it('rejects a direct conversation when either participant has blocked the other', async () => {
+    prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+    await expect(service.create(ownerId, {
+      type: ConversationType.DIRECT,
+      participantUsernames: ['alice'],
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
+      where: { OR: [
+        { blockerId: ownerId, blockedId: 'user-2' },
+        { blockerId: 'user-2', blockedId: ownerId },
+      ] },
+      select: { id: true },
+    });
+    expect(prisma.conversation.create).not.toHaveBeenCalled();
+  });
+
+  it('allows direct conversation creation when neither participant has blocked the other', async () => {
+    prisma.conversation.findFirst.mockResolvedValue(null);
+    prisma.conversation.create = jest.fn().mockResolvedValue({
+      id: 'direct-1', type: ConversationType.DIRECT, title: null, createdAt: new Date(),
+    });
+    await expect(service.create(ownerId, {
+      type: ConversationType.DIRECT,
+      participantUsernames: ['alice'],
+    })).resolves.toMatchObject({ created: true, conversation: { id: 'direct-1' } });
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.conversation.create).toHaveBeenCalledTimes(1);
   });
 
   it('rejects group management when the conversation does not exist', async () => {

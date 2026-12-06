@@ -372,6 +372,53 @@ class _ConversationsPageState extends State<ConversationsPage> {
                       leading: CircleAvatar(child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
                       title: Text(display, maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text('@$username'),
+                      trailing: IconButton(
+                        tooltip: 'Block @$username',
+                        icon: const Icon(Icons.person_off_outlined),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: dialogContext,
+                            builder: (confirmContext) => AlertDialog(
+                              title: Text('Block @$username?'),
+                              content: const Text(
+                                'They will no longer be able to find you in search or start a new direct conversation with you. Existing group memberships and messages will remain.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(confirmContext, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(confirmContext, true),
+                                  child: const Text('Block user'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          try {
+                            await widget.api.blockUser(username);
+                            if (dialogContext.mounted) {
+                              setDialogState(() {
+                                results = results.where(
+                                  (entry) => entry['username'] != username,
+                                ).toList();
+                              });
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('@$username blocked.')),
+                              );
+                            }
+                          } on ChatApiException catch (error) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(error.message)),
+                              );
+                            }
+                          }
+                        },
+                      ),
                       onTap: () => Navigator.pop(dialogContext, user),
                     );
                   },
