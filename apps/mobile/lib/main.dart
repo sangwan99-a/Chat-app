@@ -221,6 +221,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
   final _username = TextEditingController();
   bool _creating = false;
   bool _profileBusy = false;
+  bool _showArchived = false;
   @override
   void initState() { super.initState(); _items = widget.api.conversations(); }
   String _conversationQuery = '';
@@ -642,7 +643,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
     if (id == null) return;
     final preferences = item['myPreferences'] as Map<String, dynamic>? ?? const {};
     final archived = preferences['archivedAt'] != null;
-    final mutedUntil = preferences['mutedUntil'];
+    final muteValue = preferences['mutedUntil'];
+    final mutedUntil = muteValue is String && (DateTime.tryParse(muteValue)?.isAfter(DateTime.now()) ?? false) ? muteValue : null;
     final choice = await showModalBottomSheet<String>(context: context, builder: (sheetContext) => SafeArea(child: Wrap(children: [
       ListTile(leading: Icon(archived ? Icons.unarchive_outlined : Icons.archive_outlined), title: Text(archived ? 'Unarchive conversation' : 'Archive conversation'), onTap: () => Navigator.pop(sheetContext, 'archive')),
       ListTile(leading: Icon(mutedUntil == null ? Icons.notifications_off_outlined : Icons.notifications_active_outlined), title: Text(mutedUntil == null ? 'Mute for 8 hours' : 'Unmute conversation'), onTap: () => Navigator.pop(sheetContext, 'mute')),
@@ -825,7 +827,12 @@ class _ConversationsPageState extends State<ConversationsPage> {
                 if (list.isEmpty) return _EmptyState(icon: Icons.forum_rounded,
                   title: 'Your chats will appear here',
                   subtitle: 'Start a conversation to say hello.');
-                final filtered = ConversationList.filter(list, _conversationQuery);
+                final searched = ConversationList.filter(list, _conversationQuery);
+                final filtered = searched.where((conversation) {
+                  final preferences = conversation['myPreferences'] as Map<String, dynamic>? ?? const {};
+                  final archived = preferences['archivedAt'] != null;
+                  return archived == _showArchived;
+                }).toList();
                 return Column(children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
@@ -842,10 +849,20 @@ class _ConversationsPageState extends State<ConversationsPage> {
                       ),
                     ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(children: [
+                      ChoiceChip(label: const Text('All chats'), selected: !_showArchived,
+                        onSelected: (_) => setState(() => _showArchived = false)),
+                      const SizedBox(width: 8),
+                      ChoiceChip(label: const Text('Archived'), selected: _showArchived,
+                        onSelected: (_) => setState(() => _showArchived = true)),
+                    ]),
+                  ),
                   Expanded(child: filtered.isEmpty
                     ? _EmptyState(icon: Icons.search_off_rounded,
-                        title: 'No matching conversations',
-                        subtitle: 'Try another name or username.')
+                        title: _showArchived ? 'No archived conversations' : 'No matching conversations',
+                        subtitle: _showArchived ? 'Conversations you archive will appear here.' : 'Try another name or username.')
                     : RefreshIndicator(onRefresh: _refresh, child: ListView.separated(
                       itemCount: filtered.length,
                       separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),

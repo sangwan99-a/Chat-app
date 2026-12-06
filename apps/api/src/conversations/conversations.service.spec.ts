@@ -43,7 +43,7 @@ describe('ConversationsService group management', () => {
     prisma.membership.update.mockResolvedValue({ archivedAt: new Date('2026-12-06T12:00:00.000Z'), mutedUntil: new Date('2026-12-06T20:00:00.000Z') });
     await expect(service.updatePreferences(ownerId, conversationId, true, '2026-12-06T20:00:00.000Z')).resolves.toMatchObject({ preferences: { archived: true } });
     expect(prisma.membership.findFirst).toHaveBeenCalledWith({ where: { conversationId, userId: ownerId, leftAt: null }, select: { id: true, archivedAt: true, mutedUntil: true } });
-    expect(prisma.membership.update).toHaveBeenCalledWith({ where: { id: 'membership-1' }, data: { archivedAt: expect.any(Date), mutedUntil: expect.any(Date) }, select: { archivedAt: true, mutedUntil: true } });
+    expect(prisma.membership.update).toHaveBeenCalledWith({ where: { id: 'membership-2' }, data: { archivedAt: expect.any(Date), mutedUntil: expect.any(Date) }, select: { archivedAt: true, mutedUntil: true } });
   });
 
   it('rejects preferences for a conversation the user has left', async () => {

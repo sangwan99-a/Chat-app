@@ -45,6 +45,6 @@ export class UpdateConversationPreferencesDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^\\d{4}-\\d{2}-\\d{2}T/)
+  @Matches(/^\d{4}-\d{2}-\d{2}T/)
   mutedUntil?: string | null;
 }
