@@ -34,6 +34,9 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _draftLoaded = false;
   bool _draftBusy = false;
   String? _draftError;
+  Timer? _draftSaveTimer;
+  Future<void> _draftWriteQueue = Future<void>.value();
+  static const Duration _draftAutosaveDelay = Duration(milliseconds: 700);
   final Set<String> _receiptRequests = {};
   bool _connected = false;
   bool _presenceKnown = false;
@@ -78,21 +81,41 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       final draft = await _draftStore.read(_conversationId);
       if (!mounted) return;
       _draftController.text = draft ?? '';
+      _draftController.addListener(_onDraftChanged);
       setState(() { _draftLoaded = true; _draftError = null; });
     } catch (_) {
       if (mounted) setState(() { _draftLoaded = true; _draftError = 'Could not load this device’s saved draft.'; });
     }
   }
 
+  void _onDraftChanged() {
+    if (!_draftLoaded || _draftBusy) return;
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(_draftAutosaveDelay, () {
+      _enqueueDraftWrite(_draftController.text);
+    });
+  }
+
+  Future<void> _enqueueDraftWrite(String text) {
+    final conversationId = _conversationId;
+    final write = _draftWriteQueue.then((_) => _draftStore.save(conversationId, text));
+    // Keep the queue usable after a failed write while returning this write's
+    // error to callers that explicitly await it.
+    _draftWriteQueue = write.catchError((Object _) {});
+    return write;
+  }
+
   Future<void> _saveDraft() async {
     if (_draftBusy || !_draftLoaded) return;
+    _draftSaveTimer?.cancel();
+    final text = _draftController.text;
     setState(() => _draftBusy = true);
     try {
-      await _draftStore.save(_conversationId, _draftController.text);
+      await _enqueueDraftWrite(text);
       if (!mounted) return;
       setState(() => _draftError = null);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_draftController.text.trim().isEmpty ? 'Draft cleared.' : 'Draft saved securely on this device.')));
+        content: Text(text.trim().isEmpty ? 'Draft cleared.' : 'Draft saved securely on this device.')));
     } catch (_) {
       if (mounted) setState(() => _draftError = 'Could not save the draft. Check this device’s secure storage.');
     } finally {
@@ -377,6 +400,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _presenceUpdateSubscription?.cancel();
     _presenceSnapshotSubscription?.cancel();
     _realtime?.dispose();
+    _draftSaveTimer?.cancel();
+    if (_draftLoaded) {
+      // Persist the latest edit immediately when the page is closed rather
+      // than losing edits made inside the debounce window.
+      _enqueueDraftWrite(_draftController.text);
+    }
     _draftController.dispose();
     super.dispose();
   }
@@ -643,7 +672,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             Row(children: [
               const Icon(Icons.lock_outline_rounded, size: 16),
               const SizedBox(width: 6),
-              Expanded(child: Text('Private local draft · not sent',
+              Expanded(child: Text('Private local draft · auto-saves on this device',
                 style: theme.textTheme.labelMedium)),
               TextButton(
                 onPressed: !_draftLoaded || _draftBusy || _draftController.text.isEmpty ? null : _clearDraft,
