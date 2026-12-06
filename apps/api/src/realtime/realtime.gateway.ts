@@ -34,6 +34,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   private server!: Server;
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly presenceTimers = new Map<string, NodeJS.Timeout>();
+  private readonly sessionChecksInFlight = new Set<string>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -91,18 +92,19 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     try {
       const becameOnline = await this.redis.registerSocketPresence(userId, client.id);
       const timer = setInterval(() => {
-        void this.prisma.refreshSession.findFirst({
-          where: { familyId: client.data.sessionFamilyId as string, userId, installationId: client.data.installationId as string, revokedAt: null, expiresAt: { gt: new Date() }, installation: { is: { revokedAt: null } } },
-          select: { id: true },
-        }).then((active) => {
-          if (!active) client.disconnect(true);
-        }).catch((error: unknown) => {
-          this.logger.warn(`Realtime session validation failed: ${error instanceof Error ? error.message : 'unknown error'}`);
-          client.disconnect(true);
-        });
-        void this.redis.refreshSocketPresence(userId, client.id).catch((error: unknown) => {
-          this.logger.warn(`Presence lease refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`);
-        });
+        if (this.sessionChecksInFlight.has(client.id)) return;
+        this.sessionChecksInFlight.add(client.id);
+        void (async () => {
+          try {
+            if (!(await this.validateActiveSocketSession(client))) return;
+            await this.redis.refreshSocketPresence(userId, client.id);
+          } catch (error) {
+            this.logger.warn(`Realtime session/presence refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+            client.disconnect(true);
+          } finally {
+            this.sessionChecksInFlight.delete(client.id);
+          }
+        })();
       }, 30_000);
       timer.unref();
       this.presenceTimers.set(client.id, timer);
@@ -117,6 +119,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const timer = this.presenceTimers.get(client.id);
     if (timer) clearInterval(timer);
     this.presenceTimers.delete(client.id);
+    this.sessionChecksInFlight.delete(client.id);
 
     const userId = client.data.userId as string | undefined;
     if (!userId) return;
@@ -181,6 +184,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const userId = client.data.userId as string | undefined;
     const conversationId = body?.conversationId;
     if (!userId || !conversationId || !isUUID(conversationId)) return { ok: false, error: 'Invalid conversation' };
+    if (!(await this.validateActiveSocketSession(client))) return { ok: false, error: 'Session expired' };
     const membership = await this.prisma.membership.findFirst({
       where: { userId, conversationId, leftAt: null },
       select: { id: true, conversation: { select: { type: true } } },
@@ -250,6 +254,35 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     if (!this.server) return false;
     this.server.to(this.room(conversationId)).emit('message:receipt', receipt);
     return true;
+  }
+
+  private async validateActiveSocketSession(client: Socket): Promise<boolean> {
+    const userId = client.data.userId as string | undefined;
+    const familyId = client.data.sessionFamilyId as string | undefined;
+    const installationId = client.data.installationId as string | undefined;
+    if (!userId || !familyId || !installationId) {
+      client.disconnect(true);
+      return false;
+    }
+    try {
+      const active = await this.prisma.refreshSession.findFirst({
+        where: {
+          familyId,
+          userId,
+          installationId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          installation: { is: { revokedAt: null } },
+        },
+        select: { id: true },
+      });
+      if (!active) client.disconnect(true);
+      return Boolean(active);
+    } catch (error) {
+      this.logger.warn(`Realtime session validation failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      client.disconnect(true);
+      return false;
+    }
   }
 
   private room(conversationId: string) {

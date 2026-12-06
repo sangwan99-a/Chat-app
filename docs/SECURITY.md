@@ -57,6 +57,11 @@
 - Blocking is account-level and does not reveal the block relationship to the other account through a dedicated endpoint. It does not erase messages already stored on devices or revoke other users' installations.
 - Users can disable online-status visibility through `PATCH /api/v1/users/me/privacy`. The gateway omits hidden users from presence snapshots and publishes an offline-shaped update when visibility is disabled, clearing stale online indicators without disclosing whether the user is connected. This is a presence-visibility preference, not a guarantee of anonymity from network or timing analysis.
 
+## Realtime session enforcement
+
+- Socket connections authenticate against an active refresh-session family and installation at handshake, then revalidate that same family/installation before every conversation-room join and during the 30-second presence lease refresh.
+- Revoked, expired or database-unverifiable sessions are disconnected; a failed validation never refreshes the presence lease. This limits stale sockets after sign-out or remote installation revocation, while revocation propagation to an already-connected socket is bounded by the periodic check unless it attempts another room join sooner.
+
 ## Realtime presence privacy
 
 - Presence snapshots and live presence updates are suppressed inside a direct conversation whenever either participant has blocked the other. The check is bidirectional and does not reveal which participant created the block.

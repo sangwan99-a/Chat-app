@@ -213,6 +213,8 @@ describe('RealtimeGateway', () => {
     it('rejects invalid conversation identifiers', async () => {
       const client = socket();
       client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
       await expect(gateway.joinConversation(client, { conversationId: 'not-a-uuid' }))
         .resolves.toEqual({ ok: false, error: 'Invalid conversation' });
       expect(prisma.membership.findFirst).not.toHaveBeenCalled();
@@ -227,10 +229,56 @@ describe('RealtimeGateway', () => {
       expect(client.join).not.toHaveBeenCalled();
     });
 
+    it('revalidates the installation session before joining a conversation room', async () => {
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      await gateway.joinConversation(client, { conversationId });
+      expect(prisma.refreshSession.findFirst).toHaveBeenCalledWith({
+        where: {
+          familyId: 'family-1',
+          userId,
+          installationId: 'installation-1',
+          revokedAt: null,
+          expiresAt: { gt: expect.any(Date) },
+          installation: { is: { revokedAt: null } },
+        },
+        select: { id: true },
+      });
+    });
+
+    it('disconnects and refuses a room join after the installation session is revoked', async () => {
+      prisma.refreshSession.findFirst.mockResolvedValue(null);
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'revoked-family';
+      client.data.installationId = 'installation-1';
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Session expired' });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+      expect(client.join).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when active-session validation cannot reach the database', async () => {
+      prisma.refreshSession.findFirst.mockRejectedValue(new Error('database unavailable'));
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Session expired' });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+    });
+
     it('does not join a room for a non-member', async () => {
       prisma.membership.findFirst.mockResolvedValue(null);
       const client = socket();
       client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
       await expect(gateway.joinConversation(client, { conversationId }))
         .resolves.toEqual({ ok: false, error: 'Not a conversation member' });
       expect(client.join).not.toHaveBeenCalled();
@@ -239,6 +287,8 @@ describe('RealtimeGateway', () => {
     it('joins only after confirming active membership', async () => {
       const client = socket();
       client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
       await expect(gateway.joinConversation(client, { conversationId }))
         .resolves.toEqual({ ok: true, conversationId });
       expect(prisma.membership.findFirst).toHaveBeenCalledWith({
@@ -266,6 +316,8 @@ describe('RealtimeGateway', () => {
       prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
       const client = socket();
       client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
       await gateway.joinConversation(client, { conversationId });
       expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
         where: { OR: [{ blockerId: userId, blockedId: 'blocked-peer' }, { blockerId: 'blocked-peer', blockedId: userId }] },
@@ -283,6 +335,8 @@ describe('RealtimeGateway', () => {
       ]);
       const client = socket();
       client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
       await gateway.joinConversation(client, { conversationId });
       expect(client.emit).toHaveBeenCalledWith('presence:snapshot', {
         conversationId, onlineUserIds: ['visible-user'],
