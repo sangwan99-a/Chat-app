@@ -14,6 +14,9 @@ describe('ConversationsService group management', () => {
       userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       conversation: {
         findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'direct-1', type: ConversationType.DIRECT, title: null, createdAt: new Date(),
+        }),
         findUnique: jest.fn().mockResolvedValue({
           id: conversationId, type: ConversationType.GROUP,
           memberships: [{ role: MemberRole.OWNER }],
@@ -52,9 +55,6 @@ describe('ConversationsService group management', () => {
 
   it('allows direct conversation creation when neither participant has blocked the other', async () => {
     prisma.conversation.findFirst.mockResolvedValue(null);
-    prisma.conversation.create = jest.fn().mockResolvedValue({
-      id: 'direct-1', type: ConversationType.DIRECT, title: null, createdAt: new Date(),
-    });
     await expect(service.create(ownerId, {
       type: ConversationType.DIRECT,
       participantUsernames: ['alice'],
