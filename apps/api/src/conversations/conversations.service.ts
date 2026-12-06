@@ -1,0 +1,179 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConversationType, MemberRole } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { AddGroupMembersDto, CreateConversationDto } from './conversation.dto';
+
+@Injectable()
+export class ConversationsService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(userId: string, dto: CreateConversationDto) {
+    const usernames = [...new Set(dto.participantUsernames.map((name) => name.toLowerCase()))];
+    if (usernames.length !== dto.participantUsernames.length) {
+      throw new BadRequestException('Participant usernames must be unique');
+    }
+    const users = await this.prisma.user.findMany({
+      where: { username: { in: usernames } },
+      select: { id: true, username: true },
+    });
+    if (users.length !== usernames.length) throw new NotFoundException('One or more participants were not found');
+    if (users.some((user) => user.id === userId)) throw new BadRequestException('Do not include yourself as a participant');
+    if (dto.type === ConversationType.DIRECT && users.length !== 1) {
+      throw new BadRequestException('A direct conversation must have exactly one other participant');
+    }
+    if (dto.type === ConversationType.GROUP && users.length < 1) {
+      throw new BadRequestException('A group must have at least one other participant');
+    }
+
+    if (dto.type === ConversationType.DIRECT) {
+      const blocked = await this.prisma.userBlock.findFirst({
+        where: { OR: [
+          { blockerId: userId, blockedId: users[0].id },
+          { blockerId: users[0].id, blockedId: userId },
+        ] }, select: { id: true },
+      });
+      if (blocked) throw new ForbiddenException('A direct conversation cannot be started because one user has blocked the other.');
+      const existing = await this.prisma.conversation.findFirst({
+        where: {
+          type: ConversationType.DIRECT,
+          AND: [
+            { memberships: { some: { userId, leftAt: null } } },
+            { memberships: { some: { userId: users[0].id, leftAt: null } } },
+          ],
+        },
+        select: { id: true, type: true, createdAt: true },
+      });
+      if (existing) return { conversation: existing, created: false };
+    }
+
+    const conversation = await this.prisma.conversation.create({
+      data: {
+        type: dto.type,
+        title: dto.type === ConversationType.GROUP ? dto.title?.trim() || null : null,
+        memberships: {
+          create: [
+            { userId, role: MemberRole.OWNER },
+            ...users.map((user) => ({ userId: user.id, role: MemberRole.MEMBER })),
+          ],
+        },
+      },
+      select: { id: true, type: true, title: true, createdAt: true },
+    });
+    return { conversation, created: true };
+  }
+
+  async listMine(userId: string) {
+    const conversations = await this.prisma.conversation.findMany({
+      where: { memberships: { some: { userId, leftAt: null } } },
+      orderBy: { updatedAt: 'desc' },
+      select: {
+        id: true, type: true, title: true, createdAt: true, updatedAt: true,
+        memberships: {
+          where: { leftAt: null, userId: { not: userId } },
+          select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
+        },
+        messages: { take: 1, orderBy: { createdAt: 'desc' },
+          select: { id: true, kind: true, senderId: true, createdAt: true } },
+      },
+    });
+    return { conversations };
+  }
+
+  private async requireGroupManager(userId: string, conversationId: string) {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, type: true, memberships: {
+        where: { userId, leftAt: null }, select: { role: true },
+      } },
+    });
+    if (!conversation) throw new NotFoundException('Conversation not found');
+    if (conversation.type !== ConversationType.GROUP) throw new BadRequestException('This action is only available in groups');
+    const role = conversation.memberships[0]?.role;
+    if (role !== MemberRole.OWNER && role !== MemberRole.ADMIN) {
+      throw new ForbiddenException('Only group owners and admins can manage members');
+    }
+    return role;
+  }
+
+  async updateGroup(userId: string, conversationId: string, title: string) {
+    await this.requireGroupManager(userId, conversationId);
+    const conversation = await this.prisma.conversation.update({
+      where: { id: conversationId }, data: { title: title.trim() || null },
+      select: { id: true, type: true, title: true, updatedAt: true },
+    });
+    return { conversation };
+  }
+
+  async addGroupMembers(userId: string, conversationId: string, dto: AddGroupMembersDto) {
+    await this.requireGroupManager(userId, conversationId);
+    const usernames = [...new Set(dto.usernames.map((name) => name.toLowerCase()))];
+    if (usernames.length !== dto.usernames.length) throw new BadRequestException('Usernames must be unique');
+    const users = await this.prisma.user.findMany({
+      where: { username: { in: usernames } }, select: { id: true, username: true },
+    });
+    if (users.length !== usernames.length) throw new NotFoundException('One or more users were not found');
+    if (users.some((user) => user.id === userId)) throw new BadRequestException('You are already a group member');
+    const existing = await this.prisma.membership.findMany({
+      where: { conversationId, userId: { in: users.map((user) => user.id) }, leftAt: null },
+      select: { userId: true },
+    });
+    if (existing.length) throw new BadRequestException('One or more users are already group members');
+    await this.prisma.$transaction(users.map((user) => this.prisma.membership.upsert({
+      where: { conversationId_userId: { conversationId, userId: user.id } },
+      create: { conversationId, userId: user.id, role: MemberRole.MEMBER },
+      update: { role: MemberRole.MEMBER, leftAt: null, joinedAt: new Date() },
+    })));
+    return { added: users.map(({ id, username }) => ({ id, username })) };
+  }
+
+  async updateGroupMemberRole(actorId: string, conversationId: string, username: string,
+    role: 'ADMIN' | 'MEMBER') {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, type: true, memberships: {
+        where: { userId: actorId, leftAt: null }, select: { role: true },
+      } },
+    });
+    if (!conversation) throw new NotFoundException('Conversation not found');
+    if (conversation.type !== ConversationType.GROUP) throw new BadRequestException('This action is only available in groups');
+    if (conversation.memberships[0]?.role !== MemberRole.OWNER) {
+      throw new ForbiddenException('Only the group owner can change member roles');
+    }
+    const target = await this.prisma.membership.findFirst({
+      where: { conversationId, leftAt: null, user: { username: username.toLowerCase() } },
+      select: { id: true, userId: true, role: true },
+    });
+    if (!target) throw new NotFoundException('Active group member not found');
+    if (target.role === MemberRole.OWNER) throw new ForbiddenException('The group owner role cannot be changed here');
+    if (target.role === role) return { updated: false, username: username.toLowerCase(), role };
+    await this.prisma.membership.update({ where: { id: target.id }, data: { role } });
+    return { updated: true, username: username.toLowerCase(), role };
+  }
+
+  async removeGroupMember(actorId: string, conversationId: string, username: string) {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { id: true, type: true, memberships: {
+        where: { userId: actorId, leftAt: null }, select: { role: true },
+      } },
+    });
+    if (!conversation) throw new NotFoundException('Conversation not found');
+    if (conversation.type !== ConversationType.GROUP) throw new BadRequestException('This action is only available in groups');
+    const actorRole = conversation.memberships[0]?.role;
+    if (!actorRole) throw new ForbiddenException('You are not an active member of this group');
+    const target = await this.prisma.membership.findFirst({
+      where: { conversationId, leftAt: null, user: { username: username.toLowerCase() } },
+      select: { id: true, userId: true, role: true },
+    });
+    if (!target) throw new NotFoundException('Active group member not found');
+    const isSelf = target.userId === actorId;
+    const isManager = actorRole === MemberRole.OWNER || actorRole === MemberRole.ADMIN;
+    if (!isSelf && !isManager) throw new ForbiddenException('Only group owners and admins can remove members');
+    if (target.role === MemberRole.OWNER) throw new ForbiddenException('The group owner cannot be removed');
+    if (!isSelf && actorRole === MemberRole.ADMIN && target.role === MemberRole.ADMIN) {
+      throw new ForbiddenException('Admins cannot remove another admin');
+    }
+    await this.prisma.membership.update({ where: { id: target.id }, data: { leftAt: new Date() } });
+    return { removed: true, username: username.toLowerCase() };
+  }
+}

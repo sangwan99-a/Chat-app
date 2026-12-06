@@ -1,0 +1,501 @@
+// ignore_for_file: deprecated_member_use
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'services/chat_api.dart';
+import 'services/realtime_client.dart';
+import 'services/message_receipt_status.dart';
+
+class ChatThreadPage extends StatefulWidget {
+  const ChatThreadPage({super.key, required this.api, required this.conversation});
+  final ChatApi api;
+  final Map<String, dynamic> conversation;
+  @override
+  State<ChatThreadPage> createState() => _ChatThreadPageState();
+}
+
+class _ChatThreadPageState extends State<ChatThreadPage> {
+  late Future<List<Map<String, dynamic>>> _history;
+  RealtimeClient? _realtime;
+  StreamSubscription<Map<String, dynamic>>? _messageSubscription;
+  StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
+  StreamSubscription<Map<String, dynamic>>? _deletionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _reactionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _pinSubscription;
+  StreamSubscription<bool>? _connectionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
+  StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
+  final List<Map<String, dynamic>> _messages = [];
+  List<Map<String, dynamic>> _pinnedMessages = [];
+  bool _loadingPinned = false;
+  final Set<String> _receiptRequests = {};
+  bool _connected = false;
+  bool _presenceKnown = false;
+  final Set<String> _onlineUserIds = {};
+  bool _loadingMore = false;
+  bool _hasMoreHistory = true;
+  String? _error;
+  String? _currentUserId;
+  String get _conversationId => widget.conversation['id'] as String;
+  static const _reactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏'];
+
+  @override
+  void initState() {
+    super.initState();
+    _history = _loadHistory();
+    _startRealtime();
+  }
+
+  Future<List<Map<String, dynamic>>> _loadHistory() async {
+    try {
+      final profile = await widget.api.me();
+      _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
+      final page = await widget.api.messagesPage(_conversationId);
+      await _refreshPinnedMessages();
+      if (mounted) setState(() {
+        _messages..clear()..addAll(page.messages.reversed);
+        _hasMoreHistory = page.hasMore;
+        _error = null;
+      });
+      await _markIncomingRead(page.messages);
+      return page.messages;
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+      rethrow;
+    }
+  }
+
+  Future<void> _markIncomingRead(Iterable<Map<String, dynamic>> messages) async {
+    final userId = _currentUserId;
+    if (userId == null) return;
+    final pending = messages.where((message) {
+      final id = message['id'];
+      return message['senderId'] != userId && id is String &&
+          _receiptRequests.add(id);
+    }).toList();
+    await Future.wait(pending.map((message) async {
+      try {
+        await widget.api.recordReceipt(conversationId: _conversationId,
+          messageId: message['id'] as String, status: 'read');
+      } catch (_) {
+        _receiptRequests.remove(message['id']);
+      }
+    }));
+  }
+
+  Future<void> _startRealtime() async {
+    final token = await widget.api.tokenStore.read();
+    if (!mounted || token == null) return;
+    final client = RealtimeClient(baseUrl: widget.api.baseUrl, token: token);
+    _realtime = client;
+    _messageSubscription = client.messages.listen(_appendMessage);
+    _receiptSubscription = client.receipts.listen(_applyReceipt);
+    _deletionSubscription = client.messageDeletions.listen(_applyDeletion);
+    _reactionSubscription = client.reactions.listen(_applyReaction);
+    _pinSubscription = client.pins.listen(_applyPin);
+    _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
+    _presenceSnapshotSubscription = client.presenceSnapshots.listen(_applyPresenceSnapshot);
+    _connectionSubscription = client.connectionChanges.listen((connected) {
+      if (mounted) setState(() => _connected = connected);
+      if (connected) _syncAfterReconnect();
+    });
+    client.connect(_conversationId);
+  }
+
+  void _applyPresenceSnapshot(Map<String, dynamic> snapshot) {
+    if (snapshot['conversationId'] != _conversationId || !mounted) return;
+    final ids = (snapshot['onlineUserIds'] as List? ?? const []).whereType<String>().toSet();
+    setState(() {
+      _onlineUserIds
+        ..clear()
+        ..addAll(ids);
+      _presenceKnown = true;
+    });
+  }
+
+  void _applyPresenceUpdate(Map<String, dynamic> update) {
+    final userId = update['userId'];
+    final status = update['status'];
+    if (userId is! String || !mounted) return;
+    final participantIds = (widget.conversation['memberships'] as List? ?? const [])
+        .whereType<Map>()
+        .map((membership) => (membership['user'] as Map?)?['id'])
+        .whereType<String>()
+        .toSet();
+    if (!participantIds.contains(userId)) return;
+    setState(() {
+      if (status == 'online') {
+        _onlineUserIds.add(userId);
+      } else if (status == 'offline') {
+        _onlineUserIds.remove(userId);
+      }
+      _presenceKnown = true;
+    });
+  }
+
+  String get _presenceLabel {
+    if (!_connected) return 'Connecting…';
+    if (!_presenceKnown) return 'Checking presence…';
+    if (_onlineUserIds.isEmpty) return 'Offline';
+    return _onlineUserIds.length == 1 ? 'Online' : '${_onlineUserIds.length} online';
+  }
+
+  Future<void> _syncAfterReconnect() async {
+    try {
+      final page = await widget.api.messagesPage(_conversationId);
+      if (!mounted) return;
+      setState(() {
+        final known = _messages.map((m) => m['id']).toSet();
+        for (final message in page.messages.reversed) {
+          if (!known.contains(message['id'])) _messages.add(message);
+        }
+        _hasMoreHistory = page.hasMore;
+      });
+      await _markIncomingRead(page.messages);
+    } catch (_) {}
+  }
+
+  void _applyReceipt(Map<String, dynamic> receipt) {
+    final messageId = receipt['messageId'];
+    final userId = receipt['userId'];
+    if (messageId is! String || userId is! String || !mounted) return;
+    setState(() {
+      final index = _messages.indexWhere((message) => message['id'] == messageId);
+      if (index < 0) return;
+      final message = Map<String, dynamic>.from(_messages[index]);
+      final receipts = (message['receipts'] as List? ?? const [])
+          .whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+      final receiptIndex = receipts.indexWhere((item) => item['userId'] == userId);
+      if (receiptIndex < 0) {
+        receipts.add(Map<String, dynamic>.from(receipt));
+      } else {
+        receipts[receiptIndex] = {...receipts[receiptIndex], ...receipt};
+      }
+      message['receipts'] = receipts;
+      _messages[index] = message;
+    });
+  }
+
+  void _applyDeletion(Map<String, dynamic> event) {
+    if (event['conversationId'] != _conversationId || event['id'] is! String || !mounted) return;
+    final index = _messages.indexWhere((message) => message['id'] == event['id']);
+    if (index < 0) return;
+    setState(() {
+      _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'pinnedAt': null, 'pinnedById': null};
+    });
+  }
+
+  void _applyReaction(Map<String, dynamic> event) {
+    if (event['conversationId'] != _conversationId || !mounted) return;
+    final messageId = event['messageId'], userId = event['userId'], emoji = event['emoji'];
+    if (messageId is! String || userId is! String) return;
+    final index = _messages.indexWhere((m) => m['id'] == messageId);
+    if (index < 0) return;
+    final message = Map<String, dynamic>.from(_messages[index]);
+    final reactions = (message['reactions'] as List? ?? const []).whereType<Map>().map((m) => Map<String,dynamic>.from(m)).toList();
+    reactions.removeWhere((m) => m['userId'] == userId);
+    if (event['action'] == 'added' && emoji is String) reactions.add({'userId': userId, 'emoji': emoji});
+    message['reactions'] = reactions;
+    setState(() => _messages[index] = message);
+  }
+  void _applyPin(Map<String, dynamic> event) {
+    if (event['conversationId'] != _conversationId || !mounted) return;
+    final messageId = event['messageId'];
+    if (messageId is! String) return;
+    final index = _messages.indexWhere((message) => message['id'] == messageId);
+    if (index < 0) return;
+    setState(() => _messages[index] = {..._messages[index],
+      'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']});
+  }
+
+  Future<void> _refreshPinnedMessages() async {
+    if (_loadingPinned) return;
+    _loadingPinned = true;
+    try {
+      final pinned = await widget.api.pinnedMessages(_conversationId);
+      if (mounted) setState(() => _pinnedMessages = pinned);
+    } catch (_) {
+      // Supplementary pinned metadata must not block normal message history.
+    } finally {
+      _loadingPinned = false;
+    }
+  }
+
+  void _showPinnedMessages() {
+    showModalBottomSheet<void>(context: context, showDragHandle: true,
+      builder: (context) => SafeArea(child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Pinned messages', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          if (_pinnedMessages.isEmpty) const Text('No pinned messages.'),
+          for (final message in _pinnedMessages)
+            ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.push_pin_outlined),
+              title: Text(_kindLabel(message['kind'])),
+              subtitle: Text('Encrypted message · ${message['pinnedAt'] ?? ''}')),
+        ]),
+      )),
+    );
+  }
+
+  Future<void> _togglePin(Map<String, dynamic> message) async {
+    final id = message['id'];
+    if (id is! String || message['deletedAt'] != null) return;
+    final pinned = message['pinnedAt'] != null;
+    try {
+      if (pinned) {
+        await widget.api.unpinMessage(conversationId: _conversationId, messageId: id);
+      } else {
+        await widget.api.pinMessage(conversationId: _conversationId, messageId: id);
+      }
+      await _refreshPinnedMessages();
+      _applyPin({'conversationId': _conversationId, 'messageId': id,
+        'pinnedAt': pinned ? null : DateTime.now().toUtc().toIso8601String(),
+        'pinnedById': pinned ? null : _currentUserId});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not ${pinned ? 'unpin' : 'pin'} message: $error')));
+    }
+  }
+
+  Future<void> _toggleReaction(Map<String, dynamic> message, String emoji) async {
+    final id = message['id'];
+    if (id is! String || message['deletedAt'] != null) return;
+    Map? mine;
+    for (final r in (message['reactions'] as List? ?? const []).whereType<Map>()) {
+      if (r['userId'] == _currentUserId) { mine = r; break; }
+    }
+    try {
+      if (mine != null && mine['emoji'] == emoji) {
+        await widget.api.removeReaction(conversationId: _conversationId, messageId: id);
+        _applyReaction({'conversationId': _conversationId, 'messageId': id, 'userId': _currentUserId, 'action': 'removed'});
+      } else {
+        await widget.api.setReaction(conversationId: _conversationId, messageId: id, emoji: emoji);
+        _applyReaction({'conversationId': _conversationId, 'messageId': id, 'userId': _currentUserId, 'emoji': emoji, 'action': 'added'});
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not update reaction: $error')));
+    }
+  }
+  Future<void> _deleteMessage(Map<String, dynamic> message) async {
+    final messageId = message['id'];
+    if (messageId is! String || message['senderId'] != _currentUserId || message['deletedAt'] != null) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('Delete message?'),
+      content: const Text('This removes the stored encrypted message for everyone in this conversation.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete for everyone')),
+      ],
+    ));
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.api.deleteMessage(conversationId: _conversationId, messageId: messageId);
+      _applyDeletion({'id': messageId, 'conversationId': _conversationId, 'deletedAt': DateTime.now().toUtc().toIso8601String()});
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete message: $error')));
+    }
+  }
+
+  void _appendMessage(Map<String, dynamic> message) {
+    if (message['conversationId'] != _conversationId) return;
+    if (_messages.any((item) => item['id'] == message['id'])) return;
+    if (mounted) setState(() => _messages.add(message));
+    unawaited(_markIncomingRead([message]));
+  }
+
+  Future<void> _loadOlder() async {
+    if (_loadingMore || _messages.isEmpty) return;
+    final cursor = _messages.first['id'] as String?;
+    if (cursor == null) return;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await widget.api.messagesPage(_conversationId, before: cursor);
+      if (mounted) setState(() {
+        final known = _messages.map((m) => m['id']).toSet();
+        _messages.insertAll(0, page.messages.reversed.where((m) => !known.contains(m['id'])));
+        _hasMoreHistory = page.hasMore;
+      });
+      await _markIncomingRead(page.messages);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load older messages: $error')));
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _messageSubscription?.cancel();
+    _receiptSubscription?.cancel();
+    _deletionSubscription?.cancel();
+    _reactionSubscription?.cancel();
+    _pinSubscription?.cancel();
+    _connectionSubscription?.cancel();
+    _presenceUpdateSubscription?.cancel();
+    _presenceSnapshotSubscription?.cancel();
+    _realtime?.dispose();
+    super.dispose();
+  }
+
+  String _kindLabel(dynamic kind) {
+    switch (kind) {
+      case 'IMAGE': return 'Image attachment';
+      case 'VIDEO': return 'Video attachment';
+      case 'AUDIO': return 'Audio attachment';
+      case 'FILE': return 'File attachment';
+      default: return 'Message envelope';
+    }
+  }
+
+  String _receiptLabel(Map<String, dynamic> message) {
+    final memberships = widget.conversation['memberships'] as List? ?? const [];
+    return MessageReceiptStatus.label(
+      message: message,
+      recipientIds: memberships.whereType<Map>()
+        .map((membership) => (membership['user'] as Map?)?['id'])
+        .whereType<String>().toSet(),
+      isGroup: widget.conversation['type'] == 'GROUP',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.conversation['title'] as String? ?? 'Conversation';
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(_presenceLabel,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
+      ])),
+      body: Column(children: [
+        if (_pinnedMessages.isNotEmpty)
+          Material(color: theme.colorScheme.tertiaryContainer,
+            child: InkWell(onTap: _showPinnedMessages,
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Row(children: [
+                  Icon(Icons.push_pin_outlined, size: 18, color: theme.colorScheme.onTertiaryContainer),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${_pinnedMessages.length} pinned message${_pinnedMessages.length == 1 ? '' : 's'}',
+                    style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onTertiaryContainer))),
+                  Icon(Icons.chevron_right, color: theme.colorScheme.onTertiaryContainer),
+                ]),
+              ),
+            ),
+          ),
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer,
+            borderRadius: BorderRadius.circular(14)),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.shield_outlined, color: theme.colorScheme.onSecondaryContainer),
+            const SizedBox(width: 10),
+            Expanded(child: Text(
+              'This client hides message content until this device has verified encryption keys. The API cannot verify that submitted payloads are encrypted.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSecondaryContainer))),
+          ]),
+        ),
+        Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+          future: _history,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done && _messages.isEmpty) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (snapshot.hasError && _messages.isEmpty) {
+              return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.cloud_off_outlined, size: 36),
+                const SizedBox(height: 8),
+                Text(_error ?? 'Could not load messages'),
+                TextButton(onPressed: () => setState(() { _history = _loadHistory(); }),
+                  child: const Text('Retry')),
+              ]));
+            }
+            if (_messages.isEmpty) return const Center(child: Text('No messages yet.'));
+            return ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: _messages.length + (_hasMoreHistory ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (_hasMoreHistory && index == 0) return Center(child: Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: TextButton(onPressed: _loadingMore ? null : _loadOlder,
+                    child: Text(_loadingMore ? 'Loading…' : 'Load older messages'))));
+                final message = _messages[index - (_hasMoreHistory ? 1 : 0)];
+                final ownMessage = message['senderId'] == _currentUserId;
+                final created = DateTime.tryParse(message['createdAt']?.toString() ?? '');
+                final local = created?.toLocal();
+                final time = local == null ? '' :
+                  '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+                return Align(alignment: ownMessage ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: ownMessage ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(16)),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.lock_outline_rounded, size: 18),
+                      const SizedBox(width: 10),
+                      Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(message['deletedAt'] != null ? 'Message deleted' : _kindLabel(message['kind']),
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                        if (message['deletedAt'] == null) Text('Content unavailable · $time',
+                          style: theme.textTheme.labelSmall),
+                        if (message['pinnedAt'] != null) Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.push_pin, size: 13, color: theme.colorScheme.primary),
+                          const SizedBox(width: 4), Text('Pinned', style: theme.textTheme.labelSmall),
+                        ]),
+                        if (ownMessage && message['deletedAt'] == null) Text(_receiptLabel(message),
+                          style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.primary)),
+                        if (message['deletedAt'] == null && (message['reactions'] as List? ?? const []).isNotEmpty)
+                          Wrap(spacing: 4, children: (() {
+                            final counts = <String,int>{};
+                            for (final r in (message['reactions'] as List).whereType<Map>()) {
+                              final e = r['emoji']; if (e is String) counts[e] = (counts[e] ?? 0) + 1;
+                            }
+                            return counts.entries.map((e) => ActionChip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text('${e.key} ${e.value}'),
+                              onPressed: () => _toggleReaction(message, e.key),
+                            )).toList();
+                          })()),
+                      ])),
+                      if (message['deletedAt'] == null) PopupMenuButton<String>(
+                        tooltip: 'Message actions',
+                        onSelected: (action) {
+                          if (action == 'delete') _deleteMessage(message);
+                          else if (action.startsWith('react:')) _toggleReaction(message, action.substring(6));
+                          else if (action == 'pin') _togglePin(message);
+                        },
+                        itemBuilder: (context) => [
+                          for (final emoji in _reactionEmojis) PopupMenuItem(value: 'react:$emoji', child: Text('React $emoji')),
+                          PopupMenuItem(value: 'pin', child: Text(message['pinnedAt'] == null ? 'Pin message' : 'Unpin message')),
+                          if (ownMessage) const PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
+                        ],
+                        icon: const Icon(Icons.more_vert, size: 18),
+                      ),
+                    ]),
+                  ));
+              },
+            );
+          },
+        )),
+        SafeArea(top: false, child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+          decoration: BoxDecoration(color: theme.colorScheme.surface,
+            border: Border(top: BorderSide(color: theme.dividerColor))),
+          child: const Text(
+            'Secure composer unavailable — finish device key verification first.',
+            textAlign: TextAlign.center),
+        )),
+      ]),
+    );
+  }
+}

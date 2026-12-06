@@ -1,0 +1,272 @@
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { MessageKind, Prisma } from '@prisma/client';
+import { PrismaService } from '../database/prisma.service';
+import { SendMessageDto } from './message.dto';
+import { SetMessageReactionDto } from './reaction.dto';
+
+@Injectable()
+export class MessagesService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private async assertMember(userId: string, conversationId: string) {
+    const membership = await this.prisma.membership.findFirst({
+      where: { userId, conversationId, leftAt: null },
+      select: { id: true, role: true, conversation: { select: { type: true } } },
+    });
+    if (!membership) throw new ForbiddenException('You are not an active member of this conversation');
+    return membership;
+  }
+
+  async setPinned(userId: string, conversationId: string, messageId: string, pinned: boolean) {
+    const membership = await this.assertMember(userId, conversationId);
+    if (membership.conversation.type === 'GROUP' && membership.role !== 'OWNER' && membership.role !== 'ADMIN') {
+      throw new ForbiddenException('Only group owners and admins can pin messages');
+    }
+    const existing = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId, deletedAt: null },
+      select: { id: true, pinnedAt: true, pinnedById: true },
+    });
+    if (!existing) throw new NotFoundException('Message not found');
+    if (pinned && existing.pinnedAt) return { pinned: true, messageId, pinnedAt: existing.pinnedAt, pinnedById: existing.pinnedById };
+    if (!pinned && !existing.pinnedAt) return { pinned: false, messageId, pinnedAt: null, pinnedById: null };
+    const pinnedAt = pinned ? new Date() : null;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.message.updateMany({
+        where: { id: messageId, conversationId, deletedAt: null, ...(pinned ? { pinnedAt: null } : { pinnedAt: { not: null } }) },
+        data: { pinnedAt, pinnedById: pinned ? userId : null },
+      });
+      if (changed.count === 1) {
+        await tx.outboxEvent.create({ data: {
+          eventType: 'message:pinned', aggregateId: conversationId,
+          payload: { messageId, conversationId, pinned, pinnedAt, pinnedById: pinned ? userId : null },
+        } });
+      }
+      return changed.count;
+    });
+    if (result === 0) {
+      const latest = await this.prisma.message.findFirst({ where: { id: messageId, conversationId }, select: { pinnedAt: true, pinnedById: true } });
+      return { pinned: Boolean(latest?.pinnedAt), messageId, pinnedAt: latest?.pinnedAt ?? null, pinnedById: latest?.pinnedById ?? null };
+    }
+    return { pinned, messageId, pinnedAt, pinnedById: pinned ? userId : null };
+  }
+
+  async send(userId: string, installationId: string, conversationId: string, dto: SendMessageDto) {
+    await this.assertMember(userId, conversationId);
+    const existing = await this.prisma.message.findUnique({
+      where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+      select: { id: true, conversationId: true, createdAt: true, kind: true },
+    });
+    if (existing) {
+      if (existing.conversationId !== conversationId) throw new BadRequestException('Client message ID was already used');
+      return { message: existing, duplicate: true };
+    }
+
+    const device = await this.prisma.device.findFirst({
+      where: { id: dto.senderDeviceId, userId, installationId, revokedAt: null },
+      select: { id: true },
+    });
+    if (!device) throw new ForbiddenException('An active device linked to this installation is required');
+
+    try {
+      const message = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.message.create({
+          data: {
+            conversationId,
+            senderId: userId,
+            senderDeviceId: device.id,
+            clientMessageId: dto.clientMessageId,
+            kind: dto.kind as MessageKind,
+            ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+            protocolVersion: dto.protocolVersion,
+          },
+          select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },
+        });
+        await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'message:new',
+            aggregateId: conversationId,
+            payload: { ...created, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext },
+          },
+        });
+        return created;
+      });
+      return { message, duplicate: false };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const duplicate = await this.prisma.message.findUnique({
+          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+          select: { id: true, conversationId: true, createdAt: true, kind: true },
+        });
+        if (duplicate?.conversationId === conversationId) return { message: duplicate, duplicate: true };
+        throw new BadRequestException('Client message ID was already used');
+      }
+      throw error;
+    }
+  }
+
+  async deleteMessage(userId: string, conversationId: string, messageId: string) {
+    await this.assertMember(userId, conversationId);
+    const existing = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, senderId: true, deletedAt: true },
+    });
+    if (!existing) throw new NotFoundException('Message not found');
+    if (existing.senderId !== userId) throw new ForbiddenException('Only the message sender can delete this message');
+    if (existing.deletedAt) return { deleted: true, messageId, deletedAt: existing.deletedAt };
+
+    const deletedAt = new Date();
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.message.updateMany({
+        where: { id: messageId, conversationId, senderId: userId, deletedAt: null },
+        data: { deletedAt, ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
+      });
+      if (result.count === 1) {
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'message:deleted',
+            aggregateId: conversationId,
+            payload: { id: messageId, conversationId, senderId: userId, deletedAt },
+          },
+        });
+      }
+      return result.count;
+    });
+    if (changed === 0) {
+      const latest = await this.prisma.message.findUnique({
+        where: { id: messageId },
+        select: { deletedAt: true },
+      });
+      return { deleted: true, messageId, deletedAt: latest?.deletedAt ?? deletedAt };
+    }
+    return { deleted: true, messageId, deletedAt };
+  }
+
+  async setReaction(userId: string, conversationId: string, messageId: string, dto: SetMessageReactionDto) {
+    await this.assertMember(userId, conversationId);
+    const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
+    if (!message) throw new NotFoundException('Message not found');
+    return this.prisma.$transaction(async (tx) => {
+      const reaction = await tx.reaction.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: { messageId, userId, emoji: dto.emoji },
+        update: { emoji: dto.emoji },
+        select: { id: true, messageId: true, userId: true, emoji: true, createdAt: true },
+      });
+      await tx.outboxEvent.create({ data: { eventType: 'message:reaction', aggregateId: conversationId, payload: { ...reaction, conversationId, action: 'added' } } });
+      return { reaction };
+    });
+  }
+  async removeReaction(userId: string, conversationId: string, messageId: string) {
+    await this.assertMember(userId, conversationId);
+    const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
+    if (!message) throw new NotFoundException('Message not found');
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.reaction.deleteMany({ where: { messageId, userId } });
+      if (result.count === 1) await tx.outboxEvent.create({ data: { eventType: 'message:reaction', aggregateId: conversationId, payload: { messageId, conversationId, userId, action: 'removed' } } });
+      return { removed: result.count === 1 };
+    });
+  }
+  async recordReceipt(userId: string, conversationId: string, messageId: string, status: 'delivered' | 'read') {
+    await this.assertMember(userId, conversationId);
+    const message = await this.prisma.message.findFirst({
+      where: { id: messageId, conversationId },
+      select: { id: true, senderId: true },
+    });
+    if (!message) throw new NotFoundException('Message not found');
+    if (message.senderId === userId) throw new BadRequestException('You cannot receipt your own message');
+
+    const now = new Date();
+    const receipt = await this.prisma.$transaction(async (tx) => {
+      const previous = await tx.messageReceipt.findUnique({
+        where: { messageId_userId: { messageId, userId } },
+        select: { deliveredAt: true, readAt: true },
+      });
+      const deliveredAt = previous?.deliveredAt ?? now;
+      const readAt = status === 'read' ? (previous?.readAt ?? now) : previous?.readAt;
+      const saved = await tx.messageReceipt.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: {
+          messageId,
+          userId,
+          deliveredAt,
+          ...(readAt ? { readAt } : {}),
+        },
+        update: {
+          deliveredAt,
+          ...(readAt ? { readAt } : {}),
+        },
+        select: { messageId: true, userId: true, deliveredAt: true, readAt: true },
+      });
+      await tx.outboxEvent.create({
+        data: { eventType: 'message:receipt', aggregateId: conversationId, payload: saved },
+      });
+      return saved;
+    });
+    return { receipt };
+  }
+
+  async listPinned(userId: string, conversationId: string) {
+    await this.assertMember(userId, conversationId);
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId, pinnedAt: { not: null }, deletedAt: null },
+      take: 100,
+      orderBy: [{ pinnedAt: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true, pinnedAt: true, pinnedById: true },
+    });
+    return { messages };
+  }
+
+  async list(userId: string, conversationId: string, before?: string) {
+    await this.assertMember(userId, conversationId);
+    let cursor: { id: string; createdAt: Date } | undefined;
+    if (before) {
+      const exists = await this.prisma.message.findFirst({
+        where: { id: before, conversationId },
+        select: { id: true, createdAt: true },
+      });
+      if (!exists) throw new NotFoundException('Message cursor not found');
+      cursor = { id: exists.id, createdAt: exists.createdAt };
+    }
+    const messages = await this.prisma.message.findMany({
+      where: {
+        conversationId,
+        ...(cursor ? {
+          OR: [
+            { createdAt: { lt: cursor.createdAt } },
+            { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+          ],
+        } : {}),
+      },
+      take: 51,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        senderId: true,
+        senderDeviceId: true,
+        clientMessageId: true,
+        kind: true,
+        ciphertext: true,
+        protocolVersion: true,
+        createdAt: true,
+        editedAt: true,
+        deletedAt: true,
+        pinnedAt: true,
+        pinnedById: true,
+        receipts: {
+          select: { userId: true, deliveredAt: true, readAt: true },
+        },
+        reactions: {
+          select: { id: true, userId: true, emoji: true, createdAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    });
+    const hasMore = messages.length > 50;
+    const page = hasMore ? messages.slice(0, 50) : messages;
+    return {
+      messages: page.map((message) => ({ ...message, ciphertext: Buffer.from(message.ciphertext).toString('base64') })),
+      nextCursor: hasMore ? page[page.length - 1].id : null,
+    };
+  }
+}

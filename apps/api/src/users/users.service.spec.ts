@@ -1,0 +1,92 @@
+import { UsersService } from './users.service';
+
+describe('UsersService', () => {
+  let prisma: any;
+  let service: UsersService;
+
+  beforeEach(() => {
+    prisma = { user: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), update: jest.fn() },
+      userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) } };
+    service = new UsersService(prisma);
+  });
+
+  it("updates the authenticated user's display name and returns only public profile fields", async () => {
+    prisma.user.update.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil Sangwan', avatarKey: null });
+    await expect(service.updateProfile('me', '  Sahil Sangwan  ')).resolves.toEqual({ user: { id: 'me', username: 'sahil', displayName: 'Sahil Sangwan', avatarKey: null } });
+    expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: 'me' }, data: { displayName: 'Sahil Sangwan' }, select: { id: true, username: true, displayName: true, avatarKey: true } });
+  });
+
+  it('rejects an empty display name without writing', async () => {
+    await expect(service.updateProfile('me', '   ')).rejects.toThrow('Display name must contain 1 to 80 characters.');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('returns no results for a query shorter than three characters', async () => {
+    await expect(service.search('me', ' ab ')).resolves.toEqual({ users: [] });
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
+  it('searches username prefixes and display names without exposing private fields', async () => {
+    prisma.user.findMany.mockResolvedValue([{
+      id: 'other-user',
+      username: 'alice',
+      displayName: 'Alice Example',
+      avatarKey: null,
+    }]);
+
+    await expect(service.search('current-user', 'Ali')).resolves.toEqual({
+      users: [{
+        id: 'other-user',
+        username: 'alice',
+        displayName: 'Alice Example',
+        avatarKey: null,
+      }],
+    });
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      where: {
+        id: { not: 'current-user' },
+        blocksMade: { none: { blockedId: 'current-user' } },
+        blocksReceived: { none: { blockerId: 'current-user' } },
+        OR: [
+          { username: { startsWith: 'ali' } },
+          { displayName: { contains: 'Ali', mode: 'insensitive' } },
+        ],
+      },
+      orderBy: [{ username: 'asc' }],
+      take: 20,
+      select: { id: true, username: true, displayName: true, avatarKey: true },
+    });
+  });
+
+  it('creates an idempotent block and lists only the blocked user public profile', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
+    await expect(service.block('me', ' Alice ')).resolves.toEqual({ blocked: true, user: { id: 'alice-id', username: 'alice' } });
+    expect(prisma.userBlock.upsert).toHaveBeenCalledWith({
+      where: { blockerId_blockedId: { blockerId: 'me', blockedId: 'alice-id' } },
+      create: { blockerId: 'me', blockedId: 'alice-id' }, update: {},
+    });
+    prisma.userBlock.findMany.mockResolvedValue([{ createdAt: new Date(0), blocked: { id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null } }]);
+    await expect(service.listBlocked('me')).resolves.toEqual({ users: [{ id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null, blockedAt: new Date(0) }] });
+  });
+
+  it('rejects self-blocking and unknown users', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'me', username: 'me' });
+    await expect(service.block('me', 'me')).rejects.toThrow('You cannot block yourself.');
+    prisma.user.findUnique.mockResolvedValue(null);
+    await expect(service.block('me', 'missing')).rejects.toThrow('User not found.');
+    expect(prisma.userBlock.upsert).not.toHaveBeenCalled();
+  });
+
+  it('makes unblock idempotent', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
+    prisma.userBlock.deleteMany.mockResolvedValue({ count: 1 });
+    await expect(service.unblock('me', 'ALICE')).resolves.toEqual({ unblocked: true, username: 'alice' });
+    prisma.userBlock.deleteMany.mockResolvedValue({ count: 0 });
+    await expect(service.unblock('me', 'alice')).resolves.toEqual({ unblocked: false, username: 'alice' });
+  });
+
+  it('limits results to twenty users', async () => {
+    await service.search('me', 'alice');
+    expect(prisma.user.findMany.mock.calls[0][0].take).toBe(20);
+  });
+});

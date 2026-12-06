@@ -1,0 +1,1167 @@
+// ignore_for_file: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'services/chat_api.dart';
+import 'chat_thread_page.dart';
+import 'services/conversation_list.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const ChatApp());
+}
+
+class ChatApp extends StatelessWidget {
+  const ChatApp({super.key, this.api});
+  final ChatApi? api;
+
+  @override
+  Widget build(BuildContext context) {
+    const seed = Color(0xFF6558E8);
+    return MaterialApp(
+      title: 'Chat',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: seed),
+        scaffoldBackgroundColor: const Color(0xFFF7F7FB),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+            borderSide: BorderSide.none),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16),
+            borderSide: const BorderSide(color: Color(0xFFE8E7F0))),
+        )),
+      darkTheme: ThemeData(useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: Brightness.dark)),
+      themeMode: ThemeMode.system,
+      home: SessionGate(api: api ?? ChatApi()),
+    );
+  }
+}
+
+class SessionGate extends StatefulWidget {
+  const SessionGate({super.key, required this.api});
+  final ChatApi api;
+  @override
+  State<SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<SessionGate> {
+  late Future<bool> _session;
+  @override
+  void initState() { super.initState(); _session = _restore(); }
+  Future<bool> _restore() async {
+    if (await widget.api.tokenStore.read() == null) return false;
+    try { await widget.api.me(); return true; }
+    on ChatApiException catch (error) {
+      if (error.retryable) rethrow;
+      await widget.api.logout();
+      return false;
+    }
+  }
+  void _signedIn() => setState(() => _session = Future.value(true));
+  void _signedOut() => setState(() => _session = Future.value(false));
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _session,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (snapshot.hasError) {
+        final error = snapshot.error;
+        final message = error is ChatApiException ? error.message : 'Chat could not connect to the server.';
+        return Scaffold(body: SafeArea(child: Center(child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.cloud_off_rounded, size: 52),
+              const SizedBox(height: 18),
+              Text('You are still signed in', style: Theme.of(context).textTheme.headlineSmall,
+                textAlign: TextAlign.center),
+              const SizedBox(height: 8),
+              Text(message, textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              FilledButton.icon(
+                onPressed: () => setState(() => _session = _restore()),
+                icon: const Icon(Icons.refresh_rounded), label: const Text('Try again')),
+            ])),
+        ))));
+      }
+      return snapshot.data == true
+        ? ConversationsPage(api: widget.api, onSignOut: _signedOut)
+        : AuthPage(api: widget.api, onSignedIn: _signedIn);
+    });
+}
+
+class AuthPage extends StatefulWidget {
+  const AuthPage({super.key, required this.api, required this.onSignedIn});
+  final ChatApi api;
+  final VoidCallback onSignedIn;
+  @override
+  State<AuthPage> createState() => _AuthPageState();
+}
+
+class _AuthPageState extends State<AuthPage> {
+  final _form = GlobalKey<FormState>();
+  final _identifier = TextEditingController();
+  final _displayName = TextEditingController();
+  final _email = TextEditingController();
+  final _password = TextEditingController();
+  bool _register = false, _busy = false, _obscure = true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _identifier.dispose(); _displayName.dispose(); _email.dispose(); _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_form.currentState!.validate()) return;
+    setState(() { _busy = true; _error = null; });
+    try {
+      if (_register) {
+        await widget.api.register(username: _identifier.text.trim(),
+          displayName: _displayName.text.trim(),
+          email: _email.text.trim().isEmpty ? null : _email.text.trim(),
+          password: _password.text);
+      } else {
+        await widget.api.login(identifier: _identifier.text.trim(), password: _password.text);
+      }
+      if (mounted) widget.onSignedIn();
+    } on ChatApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally { if (mounted) setState(() => _busy = false); }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(body: SafeArea(child: Center(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440),
+        child: Form(key: _form, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 68, height: 68, alignment: Alignment.center,
+              decoration: BoxDecoration(color: theme.colorScheme.primary,
+                borderRadius: BorderRadius.circular(22)),
+              child: const Icon(Icons.forum_rounded, color: Colors.white, size: 34)),
+            const SizedBox(height: 28),
+            Text(_register ? 'Create your account' : 'Welcome back',
+              style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            Text(_register ? 'A better way to stay close to your people.'
+              : 'Sign in to continue your conversations.',
+              style: theme.textTheme.bodyLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 28),
+            if (_register) ...[
+              TextFormField(controller: _displayName, decoration: const InputDecoration(
+                labelText: 'Display name', prefixIcon: Icon(Icons.badge_outlined)),
+                validator: (v) => v == null || v.trim().isEmpty ? 'Enter your display name.' : null),
+              const SizedBox(height: 14),
+            ],
+            TextFormField(controller: _identifier, decoration: InputDecoration(
+              labelText: _register ? 'Username' : 'Username or email',
+              prefixIcon: const Icon(Icons.person_outline_rounded)),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return 'This field is required.';
+                if (_register && !RegExp(r'^[a-zA-Z0-9_]{3,32}$').hasMatch(v.trim())) {
+                  return 'Use 3–32 letters, numbers or underscores.';
+                }
+                return null;
+              }),
+            if (_register) ...[
+              const SizedBox(height: 14),
+              TextFormField(controller: _email, keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(labelText: 'Email (optional)',
+                  prefixIcon: Icon(Icons.mail_outline_rounded))),
+            ],
+            const SizedBox(height: 14),
+            TextFormField(controller: _password, obscureText: _obscure,
+              decoration: InputDecoration(labelText: 'Password',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                suffixIcon: IconButton(onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined))),
+              validator: (v) => v == null || v.length < 12
+                ? 'Password must be at least 12 characters.'
+                : v.length > 128 ? 'Password is too long.' : null),
+            if (_error != null) ...[
+              const SizedBox(height: 14),
+              Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+            ],
+            const SizedBox(height: 22),
+            FilledButton(onPressed: _busy ? null : _submit,
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(54),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+              child: _busy ? const SizedBox(width: 20, height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : Text(_register ? 'Create account' : 'Sign in')),
+            TextButton(onPressed: _busy ? null : () => setState(() {
+              _register = !_register; _error = null;
+            }), child: Text(_register ? 'Already have an account? Sign in'
+              : 'New to Chat? Create an account')),
+            const SizedBox(height: 16),
+            Text('End-to-end encrypted messaging will be enabled after device key setup is implemented.',
+              textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant)),
+          ]))),
+    ))));
+  }
+}
+
+class ConversationsPage extends StatefulWidget {
+  const ConversationsPage({super.key, required this.api, required this.onSignOut});
+  final ChatApi api;
+  final VoidCallback onSignOut;
+  @override
+  State<ConversationsPage> createState() => _ConversationsPageState();
+}
+
+class _ConversationsPageState extends State<ConversationsPage> {
+  late Future<List<Map<String, dynamic>>> _items;
+  final _username = TextEditingController();
+  bool _creating = false;
+  bool _profileBusy = false;
+  @override
+  void initState() { super.initState(); _items = widget.api.conversations(); }
+  String _conversationQuery = '';
+
+  @override
+  void dispose() { _username.dispose(); super.dispose(); }
+
+  Future<void> _refresh() async {
+    final next = widget.api.conversations();
+    setState(() => _items = next);
+    await next;
+  }
+
+  Future<void> _editProfile() async {
+    if (_profileBusy) return;
+    setState(() => _profileBusy = true);
+    TextEditingController? controller;
+    try {
+      final profile = await widget.api.me();
+      if (!mounted) return;
+      controller = TextEditingController(text: profile['displayName'] as String? ?? '');
+      final formKey = GlobalKey<FormState>();
+      final name = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+        title: const Text('Edit profile'),
+        content: Form(key: formKey, child: TextFormField(controller: controller, autofocus: true, maxLength: 80,
+          textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Display name'),
+          validator: (value) { final valueTrimmed = value?.trim() ?? ''; return valueTrimmed.isEmpty ? 'Enter a display name.' : valueTrimmed.length > 80 ? 'Use 80 characters or fewer.' : null; })),
+        actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('Cancel')),
+          FilledButton(onPressed: () { if (formKey.currentState?.validate() == true) Navigator.of(dialogContext).pop(controller!.text.trim()); }, child: const Text('Save'))],
+      ));
+      if (name == null || name.trim().isEmpty) return;
+      await widget.api.updateProfile(displayName: name.trim());
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile updated.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      controller?.dispose();
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  Future<void> _changePassword() async {
+    if (_profileBusy) return;
+    final current = TextEditingController();
+    final next = TextEditingController();
+    final confirm = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    setState(() => _profileBusy = true);
+    try {
+      final values = await showDialog<List<String>>(context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Change password'),
+          content: SizedBox(width: 420, child: Form(key: formKey, child: Column(
+            mainAxisSize: MainAxisSize.min, children: [
+              TextFormField(controller: current, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Current password'),
+                validator: (value) => value == null || value.isEmpty ? 'Enter your current password.' : null),
+              const SizedBox(height: 12),
+              TextFormField(controller: next, obscureText: true,
+                decoration: const InputDecoration(labelText: 'New password'),
+                validator: (value) => value == null || value.length < 12
+                  ? 'Use at least 12 characters.' : value.length > 128 ? 'Password is too long.' : null),
+              const SizedBox(height: 12),
+              TextFormField(controller: confirm, obscureText: true,
+                decoration: const InputDecoration(labelText: 'Confirm new password'),
+                validator: (value) => value != next.text ? 'Passwords do not match.' : null),
+            ]))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            FilledButton(onPressed: () { if (formKey.currentState?.validate() == true) {
+              Navigator.pop(dialogContext, [current.text, next.text]);
+            }}, child: const Text('Change password')),
+          ],
+        ));
+      if (values == null || !mounted) return;
+      await widget.api.changePassword(currentPassword: values[0], newPassword: values[1]);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Password changed. Please sign in again on this and other devices.')));
+      widget.onSignOut();
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      current.dispose(); next.dispose(); confirm.dispose();
+      if (mounted) setState(() => _profileBusy = false);
+    }
+  }
+
+  Future<void> _newChat() async {
+    _username.clear();
+    var results = <Map<String, dynamic>>[];
+    var searching = false;
+    var query = '';
+    String? searchError;
+    final selected = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: const Text('Start a conversation'),
+          content: SizedBox(width: 420, child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _username,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Search people',
+                  hintText: 'Enter a username or name',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) async {
+                  query = value.trim();
+                  if (query.length < 3) {
+                    setDialogState(() { results = []; searching = false; searchError = null; });
+                    return;
+                  }
+                  setDialogState(() { searching = true; searchError = null; });
+                  final requested = query;
+                  try {
+                    final found = await widget.api.searchUsers(requested);
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { results = found; searching = false; });
+                    }
+                  } on ChatApiException catch (e) {
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { searchError = e.message; searching = false; });
+                    }
+                  }
+                },
+              ),
+              const SizedBox(height: 12),
+              if (searching) const LinearProgressIndicator(),
+              if (searchError != null) Text(searchError!,
+                style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
+              if (query.length < 3) const Text('Type at least 3 characters to find people.'),
+              if (query.length >= 3 && !searching && searchError == null && results.isEmpty)
+                const Text('No matching people found.'),
+              if (results.isNotEmpty) SizedBox(
+                height: 240,
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: results.length,
+                  itemBuilder: (context, index) {
+                    final user = results[index];
+                    final display = user['displayName'] as String? ?? user['username'] as String? ?? 'User';
+                    final username = user['username'] as String? ?? '';
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: CircleAvatar(child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
+                      title: Text(display, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text('@$username'),
+                      trailing: IconButton(
+                        tooltip: 'Block @$username',
+                        icon: const Icon(Icons.person_off_outlined),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: dialogContext,
+                            builder: (confirmContext) => AlertDialog(
+                              title: Text('Block @$username?'),
+                              content: const Text(
+                                'They will no longer be able to find you in search or start a new direct conversation with you. Existing group memberships and messages will remain.',
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(confirmContext, false),
+                                  child: const Text('Cancel'),
+                                ),
+                                FilledButton(
+                                  onPressed: () => Navigator.pop(confirmContext, true),
+                                  child: const Text('Block user'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed != true) return;
+                          try {
+                            await widget.api.blockUser(username);
+                            if (dialogContext.mounted) {
+                              setDialogState(() {
+                                results = results.where(
+                                  (entry) => entry['username'] != username,
+                                ).toList();
+                              });
+                            }
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text('@$username blocked.')),
+                              );
+                            }
+                          } on ChatApiException catch (error) {
+                            if (mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(error.message)),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                      onTap: () => Navigator.pop(dialogContext, user),
+                    );
+                  },
+                ),
+              ),
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+          ],
+        ),
+      ),
+    );
+    final name = selected?['username'] as String?;
+    if (name == null || name.isEmpty || !mounted) return;
+    setState(() => _creating = true);
+    try {
+      await widget.api.createDirectConversation(name);
+      await _refresh();
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally { if (mounted) setState(() => _creating = false); }
+  }
+
+  Future<List<Map<String, dynamic>>?> _pickGroupMembers({String title = 'Select group members'}) async {
+    final searchController = TextEditingController();
+    var query = '';
+    var results = <Map<String, dynamic>>[];
+    final selected = <String, Map<String, dynamic>>{};
+    var searching = false;
+    String? searchError;
+    final picked = await showDialog<List<Map<String, dynamic>>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          title: Text(title),
+          content: SizedBox(width: 440, height: 420, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: searchController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Find people',
+                  hintText: 'Search by name or username',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+                onChanged: (value) async {
+                  query = value.trim();
+                  if (query.length < 3) {
+                    setDialogState(() { results = []; searching = false; searchError = null; });
+                    return;
+                  }
+                  final requested = query;
+                  setDialogState(() { searching = true; searchError = null; });
+                  try {
+                    final found = await widget.api.searchUsers(requested);
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { results = found; searching = false; });
+                    }
+                  } on ChatApiException catch (e) {
+                    if (dialogContext.mounted && query == requested) {
+                      setDialogState(() { searchError = e.message; searching = false; });
+                    }
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+              if (selected.isNotEmpty) Wrap(spacing: 6, runSpacing: 2, children: [
+                for (final entry in selected.entries)
+                  InputChip(
+                    label: Text('@${entry.key}'),
+                    onDeleted: () => setDialogState(() => selected.remove(entry.key)),
+                  ),
+              ]),
+              if (searching) const LinearProgressIndicator(),
+              if (searchError != null) Text(searchError!,
+                style: TextStyle(color: Theme.of(dialogContext).colorScheme.error)),
+              if (query.length < 3) const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('Type at least 3 characters to search.')),
+              if (query.length >= 3 && !searching && searchError == null && results.isEmpty)
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('No matching people found.')),
+              Expanded(child: ListView.builder(
+                itemCount: results.length,
+                itemBuilder: (context, index) {
+                  final user = results[index];
+                  final username = user['username'] as String? ?? '';
+                  final display = user['displayName'] as String? ?? username;
+                  final isSelected = selected.containsKey(username);
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
+                    title: Text(display, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('@$username'),
+                    trailing: Icon(isSelected ? Icons.check_circle : Icons.add_circle_outline,
+                      color: isSelected ? Theme.of(context).colorScheme.primary : null),
+                    onTap: () => setDialogState(() {
+                      if (isSelected) {
+                        selected.remove(username);
+                      } else if (username.isNotEmpty) {
+                        selected[username] = user;
+                      }
+                    }),
+                  );
+                },
+              )),
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel')),
+            FilledButton(
+              onPressed: selected.isEmpty ? null
+                : () => Navigator.pop(dialogContext, selected.values.toList()),
+              child: Text('Select ${selected.length}'),
+            ),
+          ],
+        ),
+      ),
+    );
+    searchController.dispose();
+    return picked;
+  }
+
+  Future<void> _newGroup() async {
+    final titleController = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Create a group'),
+        content: SizedBox(width: 420, child: TextField(
+          controller: titleController, autofocus: true, maxLength: 100,
+          decoration: const InputDecoration(labelText: 'Group name'))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              final value = titleController.text.trim();
+              if (value.isNotEmpty) Navigator.pop(dialogContext, value);
+            },
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    titleController.dispose();
+    if (title == null || !mounted) return;
+    final members = await _pickGroupMembers();
+    if (members == null || members.isEmpty || !mounted) return;
+    setState(() => _creating = true);
+    try {
+      await widget.api.createGroupConversation(
+        title: title,
+        participantUsernames: members.map((user) => user['username'] as String).toList(),
+      );
+      await _refresh();
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _manageGroup(Map<String, dynamic> item) async {
+    final id = item['id'] as String?;
+    if (id == null) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(child: Wrap(children: [
+        ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename group'),
+          onTap: () => Navigator.pop(sheetContext, 'rename')),
+        ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
+          onTap: () => Navigator.pop(sheetContext, 'add')),
+        ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Manage member roles'),
+          onTap: () => Navigator.pop(sheetContext, 'roles')),
+        ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
+          onTap: () => Navigator.pop(sheetContext, 'remove')),
+      ])),
+    );
+    if (action == null || !mounted) return;
+
+    if (action == 'roles') {
+      final memberships = item['memberships'];
+      final entries = memberships is List
+          ? memberships.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+      final members = entries.map((entry) => entry['user']).whereType<Map<String, dynamic>>()
+          .where((user) => user['username'] is String).toList();
+      if (members.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('There are no other active members yet.')));
+        return;
+      }
+      final selected = await showDialog<Map<String, String>>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Manage member roles'),
+          content: SizedBox(width: 420, child: ListView(shrinkWrap: true,
+            children: members.map((member) {
+              final username = member['username'] as String;
+              final entry = entries.firstWhere((value) =>
+                (value['user'] as Map?)?['username'] == username);
+              final role = entry['role'] as String? ?? 'MEMBER';
+              final display = member['displayName'] as String? ?? username;
+              final nextRole = role == 'ADMIN' ? 'MEMBER' : 'ADMIN';
+              return ListTile(title: Text(display),
+                subtitle: Text('$username · ${role.toLowerCase()}'),
+                trailing: TextButton(
+                  onPressed: () => Navigator.pop(dialogContext,
+                    {'username': username, 'role': nextRole}),
+                  child: Text(role == 'ADMIN' ? 'Demote' : 'Promote')));
+            }).toList(),
+          )),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'))],
+        ),
+      );
+      if (selected == null || !mounted) return;
+      try {
+        await widget.api.updateGroupMemberRole(id, selected['username']!, selected['role']!);
+        await _refresh();
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${selected['username']} is now ${selected['role']!.toLowerCase()}.'),
+        ));
+      } on ChatApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+
+    if (action == 'add') {
+      final members = await _pickGroupMembers(title: 'Add members');
+      if (members == null || members.isEmpty || !mounted) return;
+      try {
+        final usernames = members.map((user) => user['username'] as String).toList();
+        await widget.api.addGroupMembers(id, usernames);
+        await _refresh();
+      } on ChatApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+
+    final value = TextEditingController();
+    final label = action == 'rename' ? 'New group name' : 'Username to remove';
+    final answer = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(label),
+        content: TextField(controller: value, autofocus: true,
+          decoration: InputDecoration(hintText: action == 'rename' ? 'Team' : 'alice')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, value.text.trim()),
+            child: const Text('Save')),
+        ],
+      ),
+    );
+    value.dispose();
+    if (answer == null || answer.isEmpty || !mounted) return;
+    try {
+      if (action == 'rename') {
+        await widget.api.updateGroupTitle(id, answer);
+      } else {
+        await widget.api.removeGroupMember(id, answer);
+      }
+      await _refresh();
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  String _title(Map<String, dynamic> item) {
+    final title = item['title'] as String?;
+    if (title != null && title.isNotEmpty) return title;
+    final memberships = item['memberships'];
+    if (memberships is List) {
+      final names = memberships.whereType<Map<String, dynamic>>()
+        .map((m) => m['user']).whereType<Map<String, dynamic>>()
+        .map((u) => u['displayName'] as String? ?? u['username'] as String? ?? '')
+        .where((s) => s.isNotEmpty).toList();
+      if (names.isNotEmpty) return names.join(', ');
+    }
+    return 'Conversation';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
+        actions: [IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
+          IconButton(tooltip: 'Change password', icon: const Icon(Icons.lock_reset_rounded), onPressed: _profileBusy ? null : _changePassword),
+          IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
+          onPressed: _creating ? null : _newGroup),
+          IconButton(tooltip: 'Blocked users', icon: const Icon(Icons.block_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => BlockedUsersPage(api: widget.api)))),
+          IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => InstallationsPage(api: widget.api))),),
+          IconButton(tooltip: 'Sign out', icon: const Icon(Icons.logout_rounded),
+          onPressed: () async { await widget.api.logout(); widget.onSignOut(); })]),
+      body: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 760),
+        child: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Messages', style: theme.textTheme.headlineMedium?.copyWith(
+              fontWeight: FontWeight.w800, letterSpacing: -1)),
+            const SizedBox(height: 6),
+            Text('Your conversations, all in one place.',
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            const SizedBox(height: 20),
+            Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(future: _items,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) return _EmptyState(icon: Icons.cloud_off_rounded,
+                  title: 'Could not load conversations', subtitle: snapshot.error.toString(),
+                  action: TextButton(onPressed: _refresh, child: const Text('Try again')));
+                final list = snapshot.data ?? const [];
+                if (list.isEmpty) return _EmptyState(icon: Icons.forum_rounded,
+                  title: 'Your chats will appear here',
+                  subtitle: 'Start a conversation to say hello.');
+                final filtered = ConversationList.filter(list, _conversationQuery);
+                return Column(children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(0, 0, 0, 12),
+                    child: TextField(
+                      onChanged: (value) => setState(() => _conversationQuery = value),
+                      decoration: InputDecoration(
+                        hintText: 'Search conversations or people',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _conversationQuery.isEmpty ? null : IconButton(
+                          tooltip: 'Clear search',
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () => setState(() => _conversationQuery = ''),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Expanded(child: filtered.isEmpty
+                    ? _EmptyState(icon: Icons.search_off_rounded,
+                        title: 'No matching conversations',
+                        subtitle: 'Try another name or username.')
+                    : RefreshIndicator(onRefresh: _refresh, child: ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1, indent: 76),
+                      itemBuilder: (context, i) {
+                        final conversation = filtered[i];
+                        final title = _title(conversation);
+                        return ListTile(contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                          leading: CircleAvatar(radius: 25, backgroundColor: theme.colorScheme.primaryContainer,
+                            child: Text(title.isEmpty ? '?' : title.substring(0, 1).toUpperCase(),
+                              style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.bold))),
+                          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                          subtitle: Text(ConversationList.preview(conversation)),
+                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (conversation['type'] == 'GROUP')
+                              IconButton(tooltip: 'Manage group', icon: const Icon(Icons.more_vert),
+                                onPressed: () => _manageGroup(conversation)),
+                            const Icon(Icons.chevron_right_rounded),
+                          ]),
+                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => ChatThreadPage(api: widget.api,
+                              conversation: {...conversation, 'title': title}),
+                          )));
+                      }))),
+                ]);
+              })),
+          ])))),
+      floatingActionButton: FloatingActionButton.extended(onPressed: _creating ? null : _newChat,
+        icon: _creating ? const SizedBox(width: 18, height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : const Icon(Icons.edit_rounded), label: const Text('New chat')),
+    );
+  }
+}
+
+class InstallationsPage extends StatefulWidget {
+  const InstallationsPage({super.key, required this.api});
+  final ChatApi api;
+
+  @override
+  State<InstallationsPage> createState() => _InstallationsPageState();
+}
+
+class _InstallationsPageState extends State<InstallationsPage> {
+  late Future<List<Map<String, dynamic>>> _installations;
+  late Future<List<Map<String, dynamic>>> _devices;
+  late Future<String> _currentId;
+
+  @override
+  void initState() {
+    super.initState();
+    _installations = widget.api.installations();
+    _devices = widget.api.devices();
+    _currentId = widget.api.currentInstallationId();
+  }
+
+  Future<void> _refresh() async {
+    final next = widget.api.installations();
+    final nextDevices = widget.api.devices();
+    setState(() { _installations = next; _devices = nextDevices; });
+    await Future.wait([next, nextDevices]);
+  }
+
+  Future<void> _revoke(Map<String, dynamic> item) async {
+    final id = item['id'] as String?;
+    if (id == null) return;
+    final label = item['label'] as String? ?? 'This installation';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Revoke this installation?'),
+        content: Text('$label will be signed out and its registered encryption keys will be withdrawn. Other installations remain signed in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true),
+            child: const Text('Revoke')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.api.revokeInstallation(id);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Installation revoked.')));
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _revokeKeyDevice(Map<String, dynamic> device) async {
+    final id = device['id'] as String?;
+    if (id == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Withdraw encryption device?'),
+        content: const Text('This removes the device public-key bundle and its unused one-time prekeys. The app installation itself stays signed in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true),
+            child: const Text('Withdraw device')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.api.revokeDevice(id);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Encryption device withdrawn.')));
+    } on ChatApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Devices and sessions')),
+      body: FutureBuilder<List<dynamic>>(
+        future: Future.wait<dynamic>([_installations, _currentId, _devices]),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Padding(padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.cloud_off_rounded, size: 40),
+                const SizedBox(height: 12),
+                Text('Could not load sessions: ${snapshot.error}',
+                  textAlign: TextAlign.center),
+                TextButton(onPressed: _refresh, child: const Text('Try again')),
+              ])));
+          }
+          final items = snapshot.data![0] as List<Map<String, dynamic>>;
+          final currentId = snapshot.data![1] as String;
+          final devices = snapshot.data![2] as List<Map<String, dynamic>>;
+          if (items.isEmpty && devices.isEmpty) {
+            return const Center(child: Text('No active installations found.'));
+          }
+          return RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text('Signed-in installations',
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('Revoke an installation you no longer use. Revocation blocks its refresh tokens, API access and realtime connections.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: 18),
+                for (final item in items) ...[
+                  Card(
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      leading: CircleAvatar(
+                        backgroundColor: theme.colorScheme.primaryContainer,
+                        child: Icon(Icons.devices_rounded, color: theme.colorScheme.primary)),
+                      title: Text(item['label'] as String? ?? 'Chat installation',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text('Last active: ${item['lastSeenAt'] ?? 'Unknown'}')),
+                      trailing: (item['id'] == currentId)
+                        ? const Chip(label: Text('This device'))
+                        : IconButton(
+                            tooltip: 'Revoke installation',
+                            color: theme.colorScheme.error,
+                            onPressed: () => _revoke(item),
+                            icon: const Icon(Icons.remove_circle_outline_rounded)),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 24),
+                Text('Encryption devices',
+                  style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                Text('Public key registrations associated with this account. Private keys never belong on the server.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant)),
+                if (devices.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Text('No encryption devices registered yet. Secure messaging remains disabled until verified client key setup is complete.'),
+                  )
+                else
+                  for (final device in devices) ...[
+                    Card(
+                      child: ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.key_rounded)),
+                        title: Text(device['deviceLabel'] as String? ?? 'Encryption device'),
+                        subtitle: Text('Unused one-time keys: ${(device['_count'] as Map?)?['oneTimePreKeys'] ?? 0}'),
+                        trailing: IconButton(
+                          tooltip: 'Withdraw encryption device',
+                          color: theme.colorScheme.error,
+                          onPressed: () => _revokeKeyDevice(device),
+                          icon: const Icon(Icons.remove_circle_outline_rounded)),
+                      ),
+                    ),
+                  ],
+                const SizedBox(height: 12),
+                Text('Note: installation IDs identify app instances; they are not hardware attestation. Revocation cannot erase secrets from an offline device.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant)),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.title, required this.subtitle, this.action});
+  final IconData icon;
+  final String title, subtitle;
+  final Widget? action;
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 76, height: 76, decoration: BoxDecoration(
+        color: theme.colorScheme.primaryContainer, borderRadius: BorderRadius.circular(26)),
+        child: Icon(icon, size: 36, color: theme.colorScheme.primary)),
+      const SizedBox(height: 18),
+      Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        textAlign: TextAlign.center),
+      const SizedBox(height: 6),
+      Text(subtitle, style: theme.textTheme.bodyMedium?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
+      if (action != null) action!,
+    ]));
+  }
+}
+
+
+class BlockedUsersPage extends StatefulWidget {
+  const BlockedUsersPage({super.key, required this.api});
+  final ChatApi api;
+
+  @override
+  State<BlockedUsersPage> createState() => _BlockedUsersPageState();
+}
+
+class _BlockedUsersPageState extends State<BlockedUsersPage> {
+  late Future<List<Map<String, dynamic>>> _blocked;
+  final _username = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _blocked = widget.api.blockedUsers();
+  }
+
+  @override
+  void dispose() {
+    _username.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final next = widget.api.blockedUsers();
+    setState(() => _blocked = next);
+    await next;
+  }
+
+  Future<void> _block() async {
+    final username = _username.text.trim();
+    if (username.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.blockUser(username);
+      _username.clear();
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('@${username.toLowerCase()} blocked.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _unblock(Map<String, dynamic> user) async {
+    final username = user['username'] as String?;
+    if (username == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.unblockUser(username);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('@$username unblocked.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Blocked users')),
+      body: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Row(children: [
+              Expanded(child: TextField(
+                controller: _username,
+                enabled: !_busy,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _block(),
+                decoration: const InputDecoration(
+                  labelText: 'Username to block',
+                  prefixIcon: Icon(Icons.person_off_outlined),
+                ),
+              )),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: _busy ? null : _block,
+                child: const Text('Block'),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text(
+              'Blocked accounts cannot find you in search or start a new direct chat with you. Existing group memberships and messages are not automatically removed.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _blocked,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Could not load blocked users.'),
+                    TextButton(onPressed: _refresh, child: const Text('Try again')),
+                  ],
+                ));
+              }
+              final users = snapshot.data ?? const [];
+              if (users.isEmpty) {
+                return const Center(child: Text('You have not blocked anyone.'));
+              }
+              return RefreshIndicator(
+                onRefresh: _refresh,
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: users.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final user = users[index];
+                    final username = user['username'] as String? ?? '';
+                    final display = user['displayName'] as String? ?? username;
+                    return ListTile(
+                      leading: CircleAvatar(
+                        child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
+                      title: Text(display),
+                      subtitle: Text('@$username'),
+                      trailing: TextButton(
+                        onPressed: _busy ? null : () => _unblock(user),
+                        child: const Text('Unblock'),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          )),
+        ]),
+      )),
+    );
+  }
+}
+

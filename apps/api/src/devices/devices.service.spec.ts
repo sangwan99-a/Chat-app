@@ -1,0 +1,334 @@
+import { DevicesService } from './devices.service';
+
+describe('DevicesService', () => {
+  let prisma: any;
+  let service: DevicesService;
+
+  beforeEach(() => {
+    prisma = {
+      user: { findUnique: jest.fn().mockResolvedValue({ id: 'user-1' }) },
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{
+        id: 'device-1',
+        installationId: 'installation-1',
+        identityKey: 'identity-public',
+        signedPreKey: 'signed-prekey-public',
+        signedPreKeyId: 7,
+        signedPreKeySignature: 'signature',
+      }]) },
+      $transaction: jest.fn(),
+    };
+    service = new DevicesService(prisma);
+  });
+
+  it('registers public key material only against the authenticated active installation', async () => {
+    const createdDevice = {
+      id: 'device-1',
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      _count: { oneTimePreKeys: 1 },
+    };
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      device: { create: jest.fn().mockResolvedValue(createdDevice) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.register('user-1', 'installation-1', {
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [{ keyId: 11, publicKey: 'one-time-public' }],
+    });
+
+    expect(result.device).toEqual(createdDevice);
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
+      data: { lastSeenAt: expect.any(Date) },
+    });
+    expect(tx.device.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        userId: 'user-1',
+        installationId: 'installation-1',
+        deviceLabel: 'My phone',
+      }),
+    }));
+  });
+
+  it('rejects key registration when the authenticated installation is revoked or unavailable', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      device: { create: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.register('user-1', 'revoked-installation', {
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [{ keyId: 11, publicKey: 'one-time-public' }],
+    })).rejects.toThrow('Active client installation not found');
+    expect(tx.device.create).not.toHaveBeenCalled();
+  });
+
+  it('uploads additional one-time prekeys to an owned active device', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: {
+        count: jest.fn().mockResolvedValue(12),
+        createMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.uploadOneTimePreKeys('user-1', 'device-1', {
+      oneTimePreKeys: [
+        { keyId: 101, publicKey: 'public-key-101' },
+        { keyId: 102, publicKey: 'public-key-102' },
+      ],
+    });
+
+    expect(result).toEqual({ uploaded: 2, remaining: 14 });
+    expect(tx.device.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'device-1', userId: 'user-1', revokedAt: null },
+      data: { lastSeenAt: expect.any(Date) },
+    }));
+    expect(tx.oneTimePreKey.createMany).toHaveBeenCalledWith({
+      data: [
+        { deviceId: 'device-1', keyId: 101, publicKey: 'public-key-101' },
+        { deviceId: 'device-1', keyId: 102, publicKey: 'public-key-102' },
+      ],
+    });
+  });
+
+  it('rejects duplicate prekey IDs in one upload batch', async () => {
+    await expect(service.uploadOneTimePreKeys('user-1', 'device-1', {
+      oneTimePreKeys: [
+        { keyId: 101, publicKey: 'public-key-101' },
+        { keyId: 101, publicKey: 'public-key-duplicate' },
+      ],
+    })).rejects.toThrow('One-time prekey IDs must be unique within a batch');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('caps each device at 100 unconsumed one-time prekeys', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: {
+        count: jest.fn().mockResolvedValue(100),
+        createMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.uploadOneTimePreKeys('user-1', 'device-1', {
+      oneTimePreKeys: [{ keyId: 101, publicKey: 'public-key-101' }],
+    })).rejects.toThrow('At most 100 unconsumed one-time prekeys are allowed per device');
+    expect(tx.oneTimePreKey.createMany).not.toHaveBeenCalled();
+  });
+
+  it('does not replenish a device that is not active and owned by the caller', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      oneTimePreKey: {
+        count: jest.fn(),
+        createMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.uploadOneTimePreKeys('user-1', 'other-device', {
+      oneTimePreKeys: [{ keyId: 101, publicKey: 'public-key-101' }],
+    })).rejects.toThrow('Active device not found');
+    expect(tx.oneTimePreKey.count).not.toHaveBeenCalled();
+    expect(tx.oneTimePreKey.createMany).not.toHaveBeenCalled();
+  });
+
+  it('revokes only the selected cryptographic device and its prekeys', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.revoke('user-1', 'device-1');
+
+    expect(result).toEqual({ revoked: true, accountSessionsRevoked: false });
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
+      where: { id: 'device-1', userId: 'user-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.oneTimePreKey.deleteMany).toHaveBeenCalledWith({ where: { deviceId: 'device-1' } });
+  });
+
+  it('does not revoke sessions when the requested device is not active and owned', async () => {
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      oneTimePreKey: { deleteMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.revoke('user-1', 'missing-device')).rejects.toThrow('Active device not found');
+    expect(tx.oneTimePreKey.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('revokes only the selected installation and its refresh sessions', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      device: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'device-1' }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.revokeInstallation('user-1', 'installation-1');
+
+    expect(result).toEqual({ revoked: true, installationSessionsRevoked: true });
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', installationId: 'installation-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', installationId: 'installation-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.oneTimePreKey.deleteMany).toHaveBeenCalledWith({
+      where: { deviceId: { in: ['device-1'] } },
+    });
+  });
+
+  it('does not revoke sessions when an installation is not owned or active', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      refreshSession: { updateMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.revokeInstallation('user-1', 'other-installation'))
+      .rejects.toThrow('Active installation not found');
+    expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('claims one one-time prekey and returns only its public material', async () => {
+    const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
+    const tx = {
+      oneTimePreKey: {
+        findFirst: jest.fn().mockResolvedValue(candidate),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.getKeyBundle('Alice');
+
+    expect(result).toEqual({
+      username: 'alice',
+      devices: [{
+        id: 'device-1',
+        installationId: 'installation-1',
+        identityKey: 'identity-public',
+        signedPreKey: 'signed-prekey-public',
+        signedPreKeyId: 7,
+        signedPreKeySignature: 'signature',
+        oneTimePreKey: { keyId: 42, publicKey: 'one-time-public' },
+      }],
+    });
+    expect(tx.oneTimePreKey.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { deviceId: 'device-1', consumedAt: null },
+    }));
+    expect(tx.oneTimePreKey.updateMany).toHaveBeenCalledWith({
+      where: { id: 'prekey-row-1', consumedAt: null },
+      data: { consumedAt: expect.any(Date) },
+    });
+  });
+
+  it('retries a one-time prekey claim when another request wins the race', async () => {
+    const candidates = [
+      { id: 'prekey-row-1', keyId: 41, publicKey: 'claimed-by-another-request' },
+      { id: 'prekey-row-2', keyId: 42, publicKey: 'available-public-key' },
+    ];
+    const tx = {
+      oneTimePreKey: {
+        findFirst: jest.fn()
+          .mockResolvedValueOnce(candidates[0])
+          .mockResolvedValueOnce(candidates[1]),
+        updateMany: jest.fn()
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 1 }),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.getKeyBundle('Alice');
+
+    expect(result.devices[0].oneTimePreKey).toEqual({
+      keyId: 42,
+      publicKey: 'available-public-key',
+    });
+    expect(tx.oneTimePreKey.findFirst).toHaveBeenCalledTimes(2);
+    expect(tx.oneTimePreKey.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'prekey-row-1', consumedAt: null },
+      data: { consumedAt: expect.any(Date) },
+    });
+    expect(tx.oneTimePreKey.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'prekey-row-2', consumedAt: null },
+      data: { consumedAt: expect.any(Date) },
+    });
+  });
+
+  it('does not publish key bundles for revoked or unlinked installations', async () => {
+    const tx = {
+      oneTimePreKey: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await service.getKeyBundle('Alice');
+
+    expect(prisma.device.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        installationId: { not: null },
+        installation: { is: { revokedAt: null } },
+        revokedAt: null,
+      }),
+    }));
+  });
+
+  it('returns null when a device has no unconsumed one-time prekeys', async () => {
+    const tx = {
+      oneTimePreKey: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        updateMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.getKeyBundle('Alice');
+
+    expect(result.devices[0].oneTimePreKey).toBeNull();
+    expect(tx.oneTimePreKey.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('does not disclose whether a user exists through a key bundle for an unknown username', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+
+    await expect(service.getKeyBundle('missing_user')).rejects.toThrow('User not found');
+    expect(prisma.device.findMany).not.toHaveBeenCalled();
+  });
+});

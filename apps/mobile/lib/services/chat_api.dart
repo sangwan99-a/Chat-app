@@ -1,0 +1,447 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
+
+abstract interface class TokenStore {
+  Future<String?> read();
+  Future<void> write(String token);
+  Future<void> clear();
+}
+
+abstract interface class RefreshTokenStore implements TokenStore {
+  Future<String?> readRefresh();
+  Future<void> writeRefresh(String token);
+}
+
+class SecureTokenStore implements RefreshTokenStore {
+  SecureTokenStore({FlutterSecureStorage? storage})
+      : _storage = storage ?? const FlutterSecureStorage();
+  final FlutterSecureStorage _storage;
+  static const _accessKey = 'chat.access_token';
+  static const _refreshKey = 'chat.refresh_token';
+  static const _installationKey = 'chat.installation_id';
+
+  @override
+  Future<String?> read() => _storage.read(key: _accessKey);
+  @override
+  Future<void> write(String token) => _storage.write(key: _accessKey, value: token);
+  @override
+  Future<String?> readRefresh() => _storage.read(key: _refreshKey);
+  @override
+  Future<void> writeRefresh(String token) => _storage.write(key: _refreshKey, value: token);
+  Future<String?> readInstallationId() => _storage.read(key: _installationKey);
+  Future<void> writeInstallationId(String id) => _storage.write(key: _installationKey, value: id);
+  @override
+  Future<void> clear() async {
+    await _storage.delete(key: _accessKey);
+    await _storage.delete(key: _refreshKey);
+  }
+}
+
+class ChatApiException implements Exception {
+  const ChatApiException(this.message, {this.retryable = false});
+  final String message;
+  final bool retryable;
+  @override
+  String toString() => message;
+}
+
+class MessagePage {
+  const MessagePage({required this.messages, required this.nextCursor});
+  final List<Map<String, dynamic>> messages;
+  final String? nextCursor;
+  bool get hasMore => nextCursor != null;
+}
+
+class ChatApi {
+  ChatApi({http.Client? client, TokenStore? tokenStore, String? baseUrl})
+      : _client = client ?? http.Client(),
+        tokenStore = tokenStore ?? SecureTokenStore(),
+        baseUrl = (baseUrl ?? const String.fromEnvironment('API_BASE_URL',
+          defaultValue: 'http://localhost:3000/api/v1')).replaceFirst(RegExp(r'/+$'), '');
+  final http.Client _client;
+  final TokenStore tokenStore;
+  final String baseUrl;
+  Future<bool>? _refreshFuture;
+
+  Future<Map<String, dynamic>> register({required String username,
+    required String displayName, String? email, required String password}) async {
+    final body = <String, dynamic>{'username': username, 'displayName': displayName,
+      'password': password, if (email != null && email.isNotEmpty) 'email': email};
+    return _authenticate('/auth/register', body);
+  }
+
+  Future<Map<String, dynamic>> login({required String identifier,
+    required String password}) => _authenticate('/auth/login',
+      {'identifier': identifier, 'password': password});
+
+  Future<Map<String, dynamic>> _authenticate(String path, Map<String, dynamic> body) async {
+    final installationId = await _installationId();
+    final result = await _request('POST', path, body: {...body,
+      'installationId': installationId, 'installationLabel': 'Chat app'}, authenticated: false,
+      allowRefresh: false);
+    final access = result['accessToken'] as String?;
+    if (access == null || access.isEmpty) {
+      throw const ChatApiException('The server did not return an access token.');
+    }
+    await tokenStore.write(access);
+    final refresh = result['refreshToken'] as String?;
+    if (refresh != null && tokenStore is RefreshTokenStore) {
+      await (tokenStore as RefreshTokenStore).writeRefresh(refresh);
+    }
+    return result;
+  }
+
+  Future<String> _installationId() async {
+    final storage = tokenStore;
+    if (storage is SecureTokenStore) {
+      final existing = await storage.readInstallationId();
+      if (existing != null && existing.isNotEmpty) return existing;
+      final id = _newUuidV4();
+      await storage.writeInstallationId(id);
+      return id;
+    }
+    return _fallbackInstallationId ??= _newUuidV4();
+  }
+
+  String? _fallbackInstallationId;
+
+  String _newUuidV4() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((value) => value.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<String> currentInstallationId() => _installationId();
+
+  Future<List<Map<String, dynamic>>> installations() async {
+    final result = await _request('GET', '/installations/me');
+    final items = result['installations'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<void> revokeInstallation(String installationId) async {
+    await _request('DELETE', '/installations/${Uri.encodeComponent(installationId)}');
+  }
+
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    await _request('POST', '/auth/change-password', body: {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+    // The server revokes every refresh-session family after a password change.
+    await tokenStore.clear();
+  }
+
+  Future<Map<String, dynamic>> me() => _request('GET', '/auth/me');
+
+  Future<Map<String, dynamic>> updateProfile({required String displayName}) async {
+    final result = await _request('PATCH', '/users/me', body: {'displayName': displayName});
+    final user = result['user'];
+    if (user is! Map<String, dynamic>) throw const ChatApiException('The server returned an invalid profile.');
+    return user;
+  }
+
+  Future<List<Map<String, dynamic>>> blockedUsers() async {
+    final result = await _request('GET', '/users/blocks');
+    final items = result['users'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<void> blockUser(String username) async {
+    await _request('POST', '/users/blocks/${Uri.encodeComponent(username)}');
+  }
+
+  Future<void> unblockUser(String username) async {
+    await _request('DELETE', '/users/blocks/${Uri.encodeComponent(username)}');
+  }
+
+  Future<List<Map<String, dynamic>>> searchUsers(String query) async {
+    final normalized = query.trim();
+    if (normalized.length < 3) return const [];
+    final result = await _request('GET',
+      '/users/search?query=${Uri.encodeQueryComponent(normalized)}');
+    final items = result['users'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<List<Map<String, dynamic>>> conversations() async {
+    final result = await _request('GET', '/conversations');
+    final items = result['conversations'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<MessagePage> messagesPage(String conversationId, {String? before}) async {
+    final query = before == null ? '' : '?before=${Uri.encodeQueryComponent(before)}';
+    final result = await _request('GET', '/conversations/$conversationId/messages$query');
+    final items = result['messages'];
+    final messages = items is List
+        ? items.whereType<Map<String, dynamic>>().toList()
+        : <Map<String, dynamic>>[];
+    final cursor = result['nextCursor'];
+    return MessagePage(
+      messages: messages,
+      nextCursor: cursor is String && cursor.isNotEmpty ? cursor : null,
+    );
+  }
+
+  Future<List<Map<String, dynamic>>> messages(String conversationId, {String? before}) async =>
+      (await messagesPage(conversationId, before: before)).messages;
+
+  Future<List<Map<String, dynamic>>> pinnedMessages(String conversationId) async {
+    final result = await _request('GET', '/conversations/$conversationId/messages/pinned');
+    final items = result['messages'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  /// Registers public key material generated by the approved client crypto layer.
+  /// Never pass private keys, seeds, session state, or plaintext to this method.
+  Future<Map<String, dynamic>> registerDevice({
+    String? deviceLabel,
+    required String identityKey,
+    required String signedPreKey,
+    required int signedPreKeyId,
+    required String signedPreKeySignature,
+    required List<Map<String, dynamic>> oneTimePreKeys,
+  }) async {
+    final result = await _request('POST', '/devices', body: {
+      if (deviceLabel != null && deviceLabel.isNotEmpty) 'deviceLabel': deviceLabel,
+      'identityKey': identityKey,
+      'signedPreKey': signedPreKey,
+      'signedPreKeyId': signedPreKeyId,
+      'signedPreKeySignature': signedPreKeySignature,
+      'oneTimePreKeys': oneTimePreKeys,
+    });
+    final device = result['device'];
+    if (device is! Map<String, dynamic>) {
+      throw const ChatApiException('The server returned an invalid device registration.');
+    }
+    return device;
+  }
+
+  Future<List<Map<String, dynamic>>> devices() async {
+    final result = await _request('GET', '/devices/me');
+    final items = result['devices'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<Map<String, dynamic>> uploadOneTimePreKeys({
+    required String deviceId,
+    required List<Map<String, dynamic>> oneTimePreKeys,
+  }) async => _request('POST',
+      '/devices/${Uri.encodeComponent(deviceId)}/one-time-prekeys',
+      body: {'oneTimePreKeys': oneTimePreKeys});
+
+  Future<void> revokeDevice(String deviceId) async {
+    await _request('DELETE', '/devices/${Uri.encodeComponent(deviceId)}');
+  }
+
+  /// Fetches another user's public prekey bundles. The crypto layer must
+  /// verify signedPreKeySignature and authenticate the identity key.
+  Future<List<Map<String, dynamic>>> keyBundles(String username) async {
+    final result = await _request('GET', '/keys/${Uri.encodeComponent(username)}');
+    final items = result['devices'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<void> deleteMessage({required String conversationId, required String messageId}) async {
+    await _request('DELETE', '/conversations/$conversationId/messages/$messageId');
+  }
+
+  Future<void> setReaction({required String conversationId, required String messageId, required String emoji}) async {
+    await _request('PUT', '/conversations/$conversationId/messages/$messageId/reaction', body: {'emoji': emoji});
+  }
+  Future<void> removeReaction({required String conversationId, required String messageId}) async {
+    await _request('DELETE', '/conversations/$conversationId/messages/$messageId/reaction');
+  }
+  Future<void> pinMessage({required String conversationId, required String messageId}) async {
+    await _request('PUT', '/conversations/$conversationId/messages/$messageId/pin');
+  }
+  Future<void> unpinMessage({required String conversationId, required String messageId}) async {
+    await _request('DELETE', '/conversations/$conversationId/messages/$messageId/pin');
+  }
+
+  Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
+    await _request('POST', '/conversations/$conversationId/messages/$messageId/receipt',
+      body: {'status': status});
+  }
+
+  Future<void> createDirectConversation(String username) async {
+    await _request('POST', '/conversations',
+      body: {'type': 'DIRECT', 'participantUsernames': [username]});
+  }
+
+  Future<String> createGroupConversation({
+    required String title,
+    required List<String> participantUsernames,
+  }) async {
+    final result = await _request('POST', '/conversations', body: {
+      'type': 'GROUP',
+      'title': title.trim(),
+      'participantUsernames': participantUsernames,
+    });
+    final conversation = result['conversation'];
+    if (conversation is! Map<String, dynamic> || conversation['id'] is! String) {
+      throw const ChatApiException('The server returned an invalid group conversation.');
+    }
+    return conversation['id'] as String;
+  }
+
+  Future<void> updateGroupTitle(String conversationId, String title) async {
+    await _request('PATCH', '/conversations/${Uri.encodeComponent(conversationId)}/group',
+      body: {'title': title.trim()});
+  }
+
+  Future<void> addGroupMembers(String conversationId, List<String> usernames) async {
+    await _request('POST', '/conversations/${Uri.encodeComponent(conversationId)}/members',
+      body: {'usernames': usernames});
+  }
+
+  Future<void> updateGroupMemberRole(String conversationId, String username, String role) async {
+    if (role != 'ADMIN' && role != 'MEMBER') {
+      throw const ChatApiException('Unsupported group member role.');
+    }
+    await _request('PATCH',
+      '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}/role',
+      body: {'role': role});
+  }
+
+  Future<void> removeGroupMember(String conversationId, String username) async {
+    await _request('DELETE',
+      '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}');
+  }
+
+  Future<void> logout() async {
+    final refresh = tokenStore is RefreshTokenStore
+        ? await (tokenStore as RefreshTokenStore).readRefresh() : null;
+    if (refresh != null) {
+      try {
+        await _send('POST', '/auth/logout', body: {'refreshToken': refresh},
+          authenticated: false);
+      } catch (_) {
+        // Local sign-out must still complete if the network is unavailable.
+      }
+    }
+    await tokenStore.clear();
+  }
+
+  Future<bool> _rotateRefreshToken() {
+    if (_refreshFuture != null) return _refreshFuture!;
+    final pending = _performRefresh();
+    _refreshFuture = pending;
+    return pending.whenComplete(() => _refreshFuture = null);
+  }
+
+  Future<bool> _performRefresh() async {
+    if (tokenStore is! RefreshTokenStore) return false;
+    try {
+      final store = tokenStore as RefreshTokenStore;
+      final refresh = await store.readRefresh();
+      if (refresh == null || refresh.isEmpty) return false;
+      final result = await _send('POST', '/auth/refresh',
+        body: {'refreshToken': refresh}, authenticated: false);
+      if (result.statusCode == 401 || result.statusCode == 403) {
+        await tokenStore.clear();
+        return false;
+      }
+      if (result.statusCode < 200 || result.statusCode >= 300) {
+        _decodeResponse(result);
+        await tokenStore.clear();
+        return false;
+      }
+      final decoded = _decodeResponse(result);
+      final access = decoded['accessToken'] as String?;
+      final nextRefresh = decoded['refreshToken'] as String?;
+      if (access == null || nextRefresh == null) {
+        await tokenStore.clear();
+        return false;
+      }
+      await store.write(access);
+      await store.writeRefresh(nextRefresh);
+      return true;
+    } on ChatApiException catch (error) {
+      if (error.retryable) rethrow;
+      await tokenStore.clear();
+      return false;
+    } catch (_) {
+      await tokenStore.clear();
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _request(String method, String path,
+      {Map<String, dynamic>? body, bool authenticated = true,
+      bool allowRefresh = true}) async {
+    final response = await _send(method, path, body: body, authenticated: authenticated);
+    if (response.statusCode == 401 && authenticated && allowRefresh &&
+        await _rotateRefreshToken()) {
+      final retry = await _send(method, path, body: body, authenticated: true);
+      if (retry.statusCode == 401) await tokenStore.clear();
+      return _decodeResponse(retry);
+    }
+    if (response.statusCode == 401 && authenticated) await tokenStore.clear();
+    return _decodeResponse(response);
+  }
+
+  Future<http.Response> _send(String method, String path,
+      {Map<String, dynamic>? body, bool authenticated = true}) async {
+    final token = authenticated ? await tokenStore.read() : null;
+    final headers = <String, String>{'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token'};
+    final uri = Uri.parse('$baseUrl$path');
+    try {
+      if (method == 'POST') {
+        return await _client.post(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 20));
+      }
+      if (method == 'PATCH') {
+        return await _client.patch(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 20));
+      }
+      if (method == 'PUT') {
+        return await _client.put(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 20));
+      }
+      if (method == 'DELETE') {
+        return await _client.delete(uri, headers: headers)
+          .timeout(const Duration(seconds: 20));
+      }
+      return await _client.get(uri, headers: headers)
+        .timeout(const Duration(seconds: 20));
+    } on ChatApiException {
+      rethrow;
+    } catch (_) {
+      throw const ChatApiException(
+        'Could not reach Chat. Check your connection and API address.',
+        retryable: true,
+      );
+    }
+  }
+
+  Map<String, dynamic> _decodeResponse(http.Response response) {
+    dynamic decoded;
+    try {
+      decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
+    } catch (_) {
+      throw const ChatApiException('The server returned an invalid response.');
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map<String, dynamic> ? decoded['message'] : null;
+      final readable = message is List ? message.join(', ') :
+        message is String ? message : 'Request failed (${response.statusCode}).';
+      throw ChatApiException(readable,
+        retryable: response.statusCode == 429 || response.statusCode >= 500);
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const ChatApiException('The server returned an unexpected response.');
+    }
+    return decoded;
+  }
+
+  void dispose() => _client.close();
+}
