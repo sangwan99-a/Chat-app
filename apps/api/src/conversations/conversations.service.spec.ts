@@ -24,8 +24,6 @@ describe('ConversationsService group management', () => {
         update: jest.fn().mockResolvedValue({ id: conversationId, title: 'Updated', type: ConversationType.GROUP }),
       },
       membership: {
-        findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', archivedAt: null, mutedUntil: null }),
-        update: jest.fn().mockResolvedValue({ archivedAt: new Date('2026-12-06T12:00:00.000Z'), mutedUntil: new Date('2026-12-06T20:00:00.000Z') }),
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue({
           id: 'membership-2', userId: 'user-2', role: MemberRole.MEMBER,
