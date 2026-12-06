@@ -1,5 +1,3 @@
-ALTER TABLE "User" ADD CONSTRAINT "User_id_key" UNIQUE ("id");
-
 CREATE TABLE "UserBlock" (
     "id" UUID NOT NULL,
     "blockerId" UUID NOT NULL,
