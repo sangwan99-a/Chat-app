@@ -74,6 +74,29 @@ void main() {
     api.dispose();
   });
 
+  test('blocked user list, block and unblock use authenticated endpoints', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      if (request.method == 'GET') {
+        expect(request.url.path, '/api/v1/users/blocks');
+        return jsonResponse(200, {'users': [{'username': 'alice'}]});
+      }
+      if (request.method == 'POST') {
+        expect(request.url.path, '/api/v1/users/blocks/alice');
+        return jsonResponse(201, {'blocked': true});
+      }
+      expect(request.method, 'DELETE');
+      expect(request.url.path, '/api/v1/users/blocks/alice');
+      return jsonResponse(200, {'unblocked': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    expect((await api.blockedUsers()).single['username'], 'alice');
+    await api.blockUser('alice');
+    await api.unblockUser('alice');
+    api.dispose();
+  });
+
   test('user search encodes the query and returns only decoded user results', () async {
     final store = MemoryTokenStore()..token = 'saved-token';
     final client = MockClient((request) async {

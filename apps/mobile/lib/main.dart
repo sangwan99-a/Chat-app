@@ -671,6 +671,9 @@ class _ConversationsPageState extends State<ConversationsPage> {
           IconButton(tooltip: 'Change password', icon: const Icon(Icons.lock_reset_rounded), onPressed: _profileBusy ? null : _changePassword),
           IconButton(tooltip: 'Create group', icon: const Icon(Icons.group_add_rounded),
           onPressed: _creating ? null : _newGroup),
+          IconButton(tooltip: 'Blocked users', icon: const Icon(Icons.block_rounded),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => BlockedUsersPage(api: widget.api)))),
           IconButton(tooltip: 'Devices and sessions', icon: const Icon(Icons.devices_rounded),
           onPressed: () => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => InstallationsPage(api: widget.api))),),
@@ -961,3 +964,157 @@ class _EmptyState extends StatelessWidget {
     ]));
   }
 }
+
+
+class BlockedUsersPage extends StatefulWidget {
+  const BlockedUsersPage({super.key, required this.api});
+  final ChatApi api;
+
+  @override
+  State<BlockedUsersPage> createState() => _BlockedUsersPageState();
+}
+
+class _BlockedUsersPageState extends State<BlockedUsersPage> {
+  late Future<List<Map<String, dynamic>>> _blocked;
+  final _username = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _blocked = widget.api.blockedUsers();
+  }
+
+  @override
+  void dispose() {
+    _username.dispose();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final next = widget.api.blockedUsers();
+    setState(() => _blocked = next);
+    await next;
+  }
+
+  Future<void> _block() async {
+    final username = _username.text.trim();
+    if (username.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.blockUser(username);
+      _username.clear();
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('@${username.toLowerCase()} blocked.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _unblock(Map<String, dynamic> user) async {
+    final username = user['username'] as String?;
+    if (username == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      await widget.api.unblockUser(username);
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('@$username unblocked.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Blocked users')),
+      body: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Row(children: [
+              Expanded(child: TextField(
+                controller: _username,
+                enabled: !_busy,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _block(),
+                decoration: const InputDecoration(
+                  labelText: 'Username to block',
+                  prefixIcon: Icon(Icons.person_off_outlined),
+                ),
+              )),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: _busy ? null : _block,
+                child: const Text('Block'),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+            child: Text(
+              'Blocked accounts cannot find you in search or start a new direct chat with you. Existing group memberships and messages are not automatically removed.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _blocked,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Could not load blocked users.'),
+                    TextButton(onPressed: _refresh, child: const Text('Try again')),
+                  ],
+                ));
+              }
+              final users = snapshot.data ?? const [];
+              if (users.isEmpty) {
+                return const Center(child: Text('You have not blocked anyone.'));
+              }
+              return RefreshIndicator(
+                onRefresh: _refresh,
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: users.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final user = users[index];
+                    final username = user['username'] as String? ?? '';
+                    final display = user['displayName'] as String? ?? username;
+                    return ListTile(
+                      leading: CircleAvatar(
+                        child: Text(display.isEmpty ? '?' : display[0].toUpperCase())),
+                      title: Text(display),
+                      subtitle: Text('@$username'),
+                      trailing: TextButton(
+                        onPressed: _busy ? null : () => _unblock(user),
+                        child: const Text('Unblock'),
+                      ),
+                    );
+                  },
+                ),
+              );
+            },
+          )),
+        ]),
+      )),
+    );
+  }
+}
+

@@ -146,6 +146,20 @@ class ChatApi {
     return user;
   }
 
+  Future<List<Map<String, dynamic>>> blockedUsers() async {
+    final result = await _request('GET', '/users/blocks');
+    final items = result['users'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
+  Future<void> blockUser(String username) async {
+    await _request('POST', '/users/blocks/${Uri.encodeComponent(username)}');
+  }
+
+  Future<void> unblockUser(String username) async {
+    await _request('DELETE', '/users/blocks/${Uri.encodeComponent(username)}');
+  }
+
   Future<List<Map<String, dynamic>>> searchUsers(String query) async {
     final normalized = query.trim();
     if (normalized.length < 3) return const [];
