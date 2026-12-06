@@ -22,7 +22,7 @@ describe('MessagesService', () => {
         id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'DIRECT' },
       }) },
       userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
-      message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
+      message: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
       reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
@@ -66,7 +66,6 @@ describe('MessagesService', () => {
     const saved = { id: 'group-message', conversationId, senderId: userId, senderDeviceId: deviceId,
       kind: 'TEXT', protocolVersion: 1, createdAt: new Date() };
     prisma.message.create.mockResolvedValue(saved);
-    prisma.conversation = { update: jest.fn().mockResolvedValue({}) };
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .resolves.toEqual({ message: saved, duplicate: false });
