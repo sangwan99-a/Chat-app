@@ -60,7 +60,7 @@ void main() {
       drafts.save('conversation-a', 'x' * 4001),
       throwsArgumentError,
     );
-    await expectLater(drafts.read('  '), throwsArgumentError);
+    expect(() => drafts.read('  '), throwsArgumentError);
     expect(storage.values, isEmpty);
   });
 }
