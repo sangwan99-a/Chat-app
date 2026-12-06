@@ -18,12 +18,16 @@ describe('MessagesService', () => {
 
   beforeEach(() => {
     prisma = {
-      membership: { findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', role: 'MEMBER', conversation: { type: 'DIRECT' } }) },
+      membership: { findFirst: jest.fn().mockResolvedValue({
+        id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'DIRECT' },
+      }) },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       message: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
       reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
+      conversation: { update: jest.fn().mockResolvedValue({}) },
       $transaction: jest.fn(),
     };
     prisma.$transaction.mockImplementation((callback: (transaction: any) => unknown) => callback(prisma));
@@ -36,6 +40,37 @@ describe('MessagesService', () => {
     await expect(service.send(userId, 'installation-1', conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects new messages in an existing direct conversation after either user blocks the other', async () => {
+    prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
+      where: { OR: [
+        { blockerId: userId, blockedId: 'peer-1' },
+        { blockerId: 'peer-1', blockedId: userId },
+      ] },
+      select: { id: true },
+    });
+    expect(prisma.message.findUnique).not.toHaveBeenCalled();
+    expect(prisma.device.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not apply personal blocks to group conversations', async () => {
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    const saved = { id: 'group-message', conversationId, senderId: userId, senderDeviceId: deviceId,
+      kind: 'TEXT', protocolVersion: 1, createdAt: new Date() };
+    prisma.message.create.mockResolvedValue(saved);
+    prisma.conversation = { update: jest.fn().mockResolvedValue({}) };
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .resolves.toEqual({ message: saved, duplicate: false });
+    expect(prisma.userBlock.findFirst).not.toHaveBeenCalled();
   });
 
   it('requires an active device linked to the authenticated installation', async () => {

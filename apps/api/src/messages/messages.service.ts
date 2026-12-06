@@ -50,8 +50,27 @@ export class MessagesService {
     return { pinned, messageId, pinnedAt, pinnedById: pinned ? userId : null };
   }
 
+  private async assertNotBlockedInDirectConversation(userId: string, conversationId: string) {
+    const peer = await this.prisma.membership.findFirst({
+      where: { conversationId, userId: { not: userId }, leftAt: null },
+      select: { userId: true, conversation: { select: { type: true } } },
+    });
+    if (!peer || peer.conversation.type !== 'DIRECT') return;
+    const block = await this.prisma.userBlock.findFirst({
+      where: { OR: [
+        { blockerId: userId, blockedId: peer.userId },
+        { blockerId: peer.userId, blockedId: userId },
+      ] },
+      select: { id: true },
+    });
+    if (block) {
+      throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
+    }
+  }
+
   async send(userId: string, installationId: string, conversationId: string, dto: SendMessageDto) {
     await this.assertMember(userId, conversationId);
+    await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const existing = await this.prisma.message.findUnique({
       where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
       select: { id: true, conversationId: true, createdAt: true, kind: true },

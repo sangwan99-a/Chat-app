@@ -29,7 +29,7 @@
 ## User blocking and privacy
 
 - Authenticated users can block and unblock accounts with `POST /api/v1/users/blocks/:username` and `DELETE /api/v1/users/blocks/:username`; `GET /api/v1/users/blocks` lists the caller's blocked accounts.
-- User search excludes accounts blocked by the caller and accounts that have blocked the caller. Direct-conversation creation is rejected when either participant has blocked the other. Existing group memberships and historical conversations are not silently modified by a block; group-level moderation and message visibility need separate product policy.
+- User search excludes accounts blocked by the caller and accounts that have blocked the caller. Direct-conversation creation and new message submissions in an existing direct conversation are rejected when either participant has blocked the other. Historical direct-conversation messages remain available; blocks do not automatically remove group memberships or suppress group messages.
 - Blocking is account-level and does not reveal the block relationship to the other account through a dedicated endpoint. It does not erase messages already stored on devices or revoke other users' installations.
 
 ## Deployment requirements
