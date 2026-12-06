@@ -138,12 +138,23 @@ export class DevicesService {
     return { revoked: true, installationSessionsRevoked: true };
   }
 
-  async getKeyBundle(username: string) {
+  async getKeyBundle(requesterId: string, username: string) {
     const user = await this.prisma.user.findUnique({
       where: { username: username.toLowerCase() },
       select: { id: true },
     });
     if (!user) throw new NotFoundException('User not found');
+
+    // A blocked relationship must prevent key discovery and must not consume
+    // one-time prekeys. Use the same response for either direction.
+    const block = await this.prisma.userBlock.findFirst({
+      where: { OR: [
+        { blockerId: requesterId, blockedId: user.id },
+        { blockerId: user.id, blockedId: requesterId },
+      ] },
+      select: { id: true },
+    });
+    if (block) throw new NotFoundException('Key bundle unavailable');
 
     const devices = await this.prisma.device.findMany({
       where: {

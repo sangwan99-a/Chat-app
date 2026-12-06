@@ -7,6 +7,7 @@ describe('DevicesService', () => {
   beforeEach(() => {
     prisma = {
       user: { findUnique: jest.fn().mockResolvedValue({ id: 'user-1' }) },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{
         id: 'device-1',
         installationId: 'installation-1',
@@ -223,6 +224,23 @@ describe('DevicesService', () => {
     expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
   });
 
+  it('does not disclose key bundles or consume prekeys when either account blocked the other', async () => {
+    prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+
+    await expect(service.getKeyBundle('requester-1', 'Alice'))
+      .rejects.toThrow('Key bundle unavailable');
+
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
+      where: { OR: [
+        { blockerId: 'requester-1', blockedId: 'user-1' },
+        { blockerId: 'user-1', blockedId: 'requester-1' },
+      ] },
+      select: { id: true },
+    });
+    expect(prisma.device.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('claims one one-time prekey and returns only its public material', async () => {
     const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
     const tx = {
@@ -233,7 +251,7 @@ describe('DevicesService', () => {
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
-    const result = await service.getKeyBundle('Alice');
+    const result = await service.getKeyBundle('requester-1', 'Alice');
 
     expect(result).toEqual({
       username: 'alice',
@@ -328,7 +346,7 @@ describe('DevicesService', () => {
   it('does not disclose whether a user exists through a key bundle for an unknown username', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
 
-    await expect(service.getKeyBundle('missing_user')).rejects.toThrow('User not found');
+    await expect(service.getKeyBundle('requester-1', 'missing_user')).rejects.toThrow('User not found');
     expect(prisma.device.findMany).not.toHaveBeenCalled();
   });
 });

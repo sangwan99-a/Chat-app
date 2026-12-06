@@ -47,7 +47,7 @@ export class DevicesController {
   }
 
   @Get('keys/:username')
-  getKeyBundle(@Param('username') username: string) {
-    return this.devices.getKeyBundle(username);
+  getKeyBundle(@CurrentUser() user: AuthenticatedUser, @Param('username') username: string) {
+    return this.devices.getKeyBundle(user.id, username);
   }
 }
