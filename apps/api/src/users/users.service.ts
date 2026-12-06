@@ -1,10 +1,25 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { RealtimeGateway } from '../realtime/realtime.gateway';
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService, private readonly realtime: RealtimeGateway) {}
+
+  async exportMyData(userId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, username: true, displayName: true, email: true, phone: true, avatarKey: true, readReceiptsEnabled: true, showOnlineStatus: true, createdAt: true, updatedAt: true } });
+    if (!user) throw new NotFoundException('Account not found.');
+    const [memberships, messages, blocks, installations, devices] = await Promise.all([
+      this.prisma.membership.findMany({ where: { userId }, orderBy: { joinedAt: 'asc' }, select: { id: true, role: true, joinedAt: true, leftAt: true, archivedAt: true, mutedUntil: true, conversation: { select: { id: true, type: true, title: true, createdAt: true, updatedAt: true } } } }),
+      this.prisma.message.findMany({ where: { conversation: { memberships: { some: { userId } } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 10001, select: { id: true, conversationId: true, senderId: true, clientMessageId: true, kind: true, ciphertext: true, protocolVersion: true, createdAt: true, editedAt: true, deletedAt: true, pinnedAt: true, pinnedById: true, receipts: { select: { userId: true, deliveredAt: true, readAt: true } }, reactions: { select: { userId: true, emoji: true, createdAt: true } } } }),
+      this.prisma.userBlock.findMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] }, orderBy: { createdAt: 'asc' }, select: { blockerId: true, blockedId: true, createdAt: true } }),
+      this.prisma.clientInstallation.findMany({ where: { userId }, orderBy: { createdAt: 'asc' }, select: { id: true, label: true, lastSeenAt: true, revokedAt: true, createdAt: true } }),
+      this.prisma.device.findMany({ where: { userId }, orderBy: { createdAt: 'asc' }, select: { id: true, installationId: true, deviceLabel: true, identityKey: true, signedPreKey: true, signedPreKeyId: true, signedPreKeySignature: true, revokedAt: true, createdAt: true, oneTimePreKeys: { select: { keyId: true, publicKey: true, consumedAt: true, createdAt: true } } } }),
+    ]);
+    const truncated = messages.length > 10000;
+    const exportedMessages = messages.slice(0, 10000).map((message: any) => ({ ...message, ciphertextBase64: Buffer.from(message.ciphertext).toString('base64'), ciphertext: undefined }));
+    return { exportedAt: new Date().toISOString(), formatVersion: 1, limits: { messagesIncluded: exportedMessages.length, messageLimit: 10000, messagesTruncated: truncated }, account: user, memberships, messages: exportedMessages, blocks, installations, publicKeyDevices: devices, exclusions: ['Password hashes, access tokens, refresh-token digests and server secrets are never exported.', 'Private identity keys and local E2EE session material are stored only on client devices and are not available to the server export.', 'Message bodies are exported only as opaque ciphertext; this server cannot decrypt them.'] };
+  }
 
   async updateProfile(userId: string, rawDisplayName: string) {
     const displayName = rawDisplayName.trim();

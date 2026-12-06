@@ -6,8 +6,29 @@ describe('UsersService', () => {
 
   beforeEach(() => {
     prisma = { user: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), update: jest.fn() },
+      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      message: { findMany: jest.fn().mockResolvedValue([]) },
+      clientInstallation: { findMany: jest.fn().mockResolvedValue([]) },
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) } };
     service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
+  });
+
+  it('exports account data without authentication secrets and bounds ciphertext history', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil', email: null, phone: null, avatarKey: null, readReceiptsEnabled: true, showOnlineStatus: true, createdAt: new Date(0), updatedAt: new Date(0) });
+    prisma.message.findMany.mockResolvedValue([{ id: 'message-1', ciphertext: Buffer.from('opaque-ciphertext'), receipts: [], reactions: [] }]);
+    const result = await service.exportMyData('me');
+    expect(result.account).not.toHaveProperty('passwordHash');
+    expect(result).not.toHaveProperty('refreshSessions');
+    expect(result.messages[0].ciphertextBase64).toBe(Buffer.from('opaque-ciphertext').toString('base64'));
+    expect(result.messages[0]).not.toHaveProperty('ciphertext');
+    expect(result.limits).toEqual({ messagesIncluded: 1, messageLimit: 10000, messagesTruncated: false });
+    expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 10001, where: { conversation: { memberships: { some: { userId: 'me' } } } } }));
+  });
+
+  it('rejects export when the authenticated account no longer exists', async () => {
+    prisma.user.findUnique.mockResolvedValue(null);
+    await expect(service.exportMyData('missing')).rejects.toThrow('Account not found.');
+    expect(prisma.message.findMany).not.toHaveBeenCalled();
   });
 
   it("updates the authenticated user's display name and returns only public profile fields", async () => {

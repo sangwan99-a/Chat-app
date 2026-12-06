@@ -52,3 +52,11 @@ The local E2EE private-material vault supports explicit account/device-scoped de
 ## Conversation preferences
 
 Archive and mute state are stored on the authenticated user's membership row, never on the shared conversation. Updating preferences requires an active membership; clients cannot change another participant's settings. Mute is metadata only until a background notification delivery system exists.
+
+## Account data export
+
+- Authenticated users can request a JSON export from `GET /api/v1/users/me/export`.
+- The export includes the caller's profile/settings, conversation memberships and preferences, up to 10,000 messages from conversations they have belonged to, receipts, reactions, block relationships, installation metadata and public device-key registrations.
+- Message ciphertext is represented as base64 opaque bytes; the server cannot decrypt it.
+- Password hashes, access tokens, refresh-token digests, server secrets, private identity keys and local session material are excluded.
+- The message limit prevents unbounded responses; the response explicitly reports truncation.

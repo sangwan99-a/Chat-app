@@ -19,6 +19,11 @@ export class UsersController {
     return this.users.updatePrivacySettings(user.id, dto.readReceiptsEnabled, dto.showOnlineStatus);
   }
 
+  @Get('me/export')
+  exportMyData(@CurrentUser() user: AuthenticatedUser) {
+    return this.users.exportMyData(user.id);
+  }
+
   @Get('blocks')
   listBlocked(@CurrentUser() user: AuthenticatedUser) {
     return this.users.listBlocked(user.id);

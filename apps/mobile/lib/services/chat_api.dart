@@ -139,6 +139,9 @@ class ChatApi {
 
   Future<Map<String, dynamic>> me() => _request('GET', '/auth/me');
 
+  /// Exports server-held account data; ciphertext stays opaque and private E2EE keys never reach the API.
+  Future<Map<String, dynamic>> exportMyData() => _request('GET', '/users/me/export');
+
   Future<Map<String, dynamic>> updateProfile({required String displayName}) async {
     final result = await _request('PATCH', '/users/me', body: {'displayName': displayName});
     final user = result['user'];
