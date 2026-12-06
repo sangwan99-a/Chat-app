@@ -60,6 +60,28 @@ describe('MessagesService', () => {
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
   });
 
+  it('rejects new reactions in a direct conversation after either participant blocks the other', async () => {
+    prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+
+    await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' } as any))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.message.findFirst).not.toHaveBeenCalled();
+    expect(prisma.reaction.upsert).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects new delivery and read receipts in a blocked direct conversation', async () => {
+    prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+
+    await expect(service.recordReceipt(userId, conversationId, 'message-1', 'read'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.message.findFirst).not.toHaveBeenCalled();
+    expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
   it('does not apply personal blocks to group conversations', async () => {
     prisma.membership.findFirst.mockResolvedValue({
       id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'GROUP' },

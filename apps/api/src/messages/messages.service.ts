@@ -163,6 +163,7 @@ export class MessagesService {
 
   async setReaction(userId: string, conversationId: string, messageId: string, dto: SetMessageReactionDto) {
     await this.assertMember(userId, conversationId);
+    await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
     if (!message) throw new NotFoundException('Message not found');
     return this.prisma.$transaction(async (tx) => {
@@ -188,6 +189,7 @@ export class MessagesService {
   }
   async recordReceipt(userId: string, conversationId: string, messageId: string, status: 'delivered' | 'read') {
     await this.assertMember(userId, conversationId);
+    await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const message = await this.prisma.message.findFirst({
       where: { id: messageId, conversationId },
       select: { id: true, senderId: true },
