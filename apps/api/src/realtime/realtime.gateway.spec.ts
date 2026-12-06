@@ -47,7 +47,7 @@ describe('RealtimeGateway', () => {
       refreshSession: { findFirst: jest.fn().mockResolvedValue({ id: 'session-1' }) },
       membership: {
         findFirst: jest.fn().mockResolvedValue({ id: 'membership-1', conversation: { type: 'GROUP' } }),
-        findMany: jest.fn().mockResolvedValue([{ conversationId, userId: 'other-user' }]),
+        findMany: jest.fn().mockResolvedValue([{ conversationId, userId: 'other-user', user: { showOnlineStatus: true }, conversation: { type: 'GROUP', memberships: [] } }]),
       },
     };
     redis = {
