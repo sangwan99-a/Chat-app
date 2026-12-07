@@ -18,6 +18,14 @@
 - Encrypt attachments before upload. No push provider or push-token storage is currently implemented. If background notifications are added later, payloads must never contain message text, sender plaintext, ciphertext, attachment names or key material.
 - Do not claim E2EE is active until client protocol integration, multi-device behavior, key verification, recovery/revocation, and independent security review are complete.
 
+## Peer identity continuity
+
+- The Flutter client computes SHA-256 fingerprints locally from the exact base64 identity-key text returned by the key-bundle API; the server-provided fingerprint is informational and is not trusted as an authenticator.
+- First-seen peer/device keys are unverified. The local secure-storage record is scoped by account, peer and peer device, so observations survive app restarts without conflating separate devices.
+- A changed key is stored as pending while the prior fingerprint is retained. Repeated observations continue to report a key change; the client must not silently replace the prior identity.
+- The user may confirm a fingerprint only after comparing it through an independent channel. A stale confirmation is rejected if the pending fingerprint has changed.
+- This store is a safety-state primitive, not a complete verification UI, key-transparency system, signed-prekey verifier or E2EE implementation. The messaging composer remains disabled until the reviewed cryptographic protocol is integrated and the full peer-verification flow is shipped.
+
 ## Device revocation
 
 - Login and registration require a client installation UUID, generated with a cryptographically secure random source and stored in platform secure storage.
@@ -35,107 +43,4 @@
 
 - Device registration is limited to five requests per minute per client IP. One-time-prekey uploads and device revocations are limited to ten per minute; device and installation list reads are limited to thirty per minute.
 - Installation revocation is limited to five requests per minute. Public-key-bundle lookup is limited to ten requests per minute because each successful lookup can consume one one-time prekey per active target device.
-- Logout is limited to ten requests per minute. Registration, login, refresh, logout, and device routes use the same shared Redis-backed throttler as other API endpoints.
-- These IP-based limits reduce bursts and automated key depletion; they do not replace per-account quotas, monitoring, or abuse response.
-
-## Conversation and messaging API rate limits
-
-- Conversation creation is limited to ten requests per minute; conversation and pinned-message reads are limited to thirty per minute; per-user conversation preference changes are limited to thirty per minute.
-- Group rename, membership changes and role changes are limited to ten requests per minute. These endpoints still enforce group role and active-membership authorization independently of throttling.
-- Message submission and history pagination are limited to sixty requests per minute per client IP. Reactions are limited to sixty per minute, receipt writes to 120 per minute to accommodate delivery/read batching, message pin changes to thirty per minute, and message deletion to ten per minute.
-- All limits use the shared Redis-backed NestJS throttler. They are per route and client IP, not per account or conversation; deployments behind proxies must configure trusted proxy handling correctly. Rate limits complement, but do not replace, payload limits, membership checks, authorization and abuse monitoring.
-
-## Account data export
-
-- `GET /api/v1/users/me/export` is authenticated and limited to two requests per minute per client IP to bound the cost of assembling large exports. Responses include `Cache-Control: private, no-store, max-age=0` and `Pragma: no-cache`; intermediaries and browsers must not cache account exports.
-- Exports contain sensitive account and conversation metadata. Clients should store downloaded exports securely and delete temporary copies when no longer needed.
-
-## User blocking and privacy
-
-- Authenticated users can block and unblock accounts with `POST /api/v1/users/blocks/:username` and `DELETE /api/v1/users/blocks/:username`; `GET /api/v1/users/blocks` lists the caller's blocked accounts.
-- User search excludes accounts blocked by the caller and accounts that have blocked the caller. Direct-conversation creation and new message submissions, reactions, and delivery/read receipts in an existing direct conversation are rejected when either participant has blocked the other. Key-bundle retrieval is also denied in either direction before any one-time prekey is consumed. Historical direct-conversation messages and existing reactions/receipts remain available; users may still remove their own reactions. Blocks do not automatically remove group memberships or suppress group messages.
-- Blocking is account-level and does not reveal the block relationship to the other account through a dedicated endpoint. It does not erase messages already stored on devices or revoke other users' installations.
-- Users can disable online-status visibility through `PATCH /api/v1/users/me/privacy`. The gateway omits hidden users from presence snapshots and publishes an offline-shaped update when visibility is disabled, clearing stale online indicators without disclosing whether the user is connected. This is a presence-visibility preference, not a guarantee of anonymity from network or timing analysis.
-
-## Realtime session enforcement
-
-- Socket connections authenticate against an active refresh-session family and installation at handshake, then revalidate that same family/installation before every conversation-room join and during the 30-second presence lease refresh. Installation revocation is also published through a dedicated Redis pub/sub channel after the database transaction commits; each API replica immediately disconnects its local sockets for that installation. Periodic database validation remains the fallback if a revocation event is missed during a Redis outage.
-- Revoked, expired or database-unverifiable sessions are disconnected; a failed validation never refreshes the presence lease. This limits stale sockets after sign-out or remote installation revocation, while revocation propagation to an already-connected socket is bounded by the periodic check unless it attempts another room join sooner.
-
-## Realtime presence privacy
-
-- Presence snapshots and live presence updates are suppressed inside a direct conversation whenever either participant has blocked the other. The check is bidirectional and does not reveal which participant created the block.
-- Group conversation presence remains unchanged by personal blocks, matching the account-blocking policy for group participation and messaging. The user's global online-status visibility preference still applies in both direct and group conversations.
-- Presence filtering is a privacy feature, not a guarantee that historical presence observations, network metadata or timing information can be erased.
-
-## Deployment requirements
-
-- Set a unique high-entropy JWT_ACCESS_SECRET per environment and rotate it through a planned token invalidation process.
-- Terminate TLS at a trusted ingress and use HTTPS/WSS only in production.
-- Restrict CORS to explicit production origins.
-- Use managed secrets; never commit .env files or production credentials.
-- Configure Redis-backed rate limiting and monitoring before horizontal scaling.
-- Run dependency, container and secret scanning in CI; maintain a vulnerability response process.
-
-## Current limitations
-
-The repository now includes Argon2id password hashing, short-lived access JWTs, rotating opaque refresh sessions, authenticated device registration and public prekey-bundle retrieval, ciphertext-envelope message APIs, receipt handling, a transactional outbox and authenticated Socket.IO conversation rooms. These are infrastructure capabilities, not proof that the client is performing encryption. The API does not verify signed-prekey signatures or prove that submitted base64 message bodies are ciphertext. Flutter device identity generation, signed-prekey verification, Signal Protocol sessions/Double Ratchet, peer identity verification, encrypted attachments, account email verification/recovery, key transparency, and independent security review remain incomplete. Production deployment hardening and monitoring, platform-specific release validation, encrypted attachment implementation and independent security review remain incomplete. This remains a development foundation, not a production security certification.
-
-The local E2EE private-material vault supports explicit account/device-scoped deletion for device removal and account deletion. This is sequential cleanup, not an atomic transaction; failures may leave records behind and must be surfaced/retried. Ordinary sign-out must not silently delete identity/session keys.
-
-## Conversation preferences
-
-Pin, archive and mute state are stored on the authenticated user's membership row, never on the shared conversation. Updating preferences requires an active membership; clients cannot change another participant's settings. Pinned conversations sort first for that user. Mute is metadata only until a background notification delivery system exists.
-
-## Account data export
-
-- Authenticated users can request a JSON export from `GET /api/v1/users/me/export`.
-- The export includes the caller's profile/settings, conversation memberships and preferences, the newest 10,000 messages from conversations they have belonged to (returned in chronological order), receipts, reactions, per-user pin/archive/mute preferences, block relationships, installation metadata and public device-key registrations.
-- Message ciphertext is represented as base64 opaque bytes; the server cannot decrypt it.
-- Password hashes, access tokens, refresh-token digests, server secrets, private identity keys and local session material are excluded.
-- The message limit prevents unbounded responses; the response explicitly reports truncation.
-
-## Local drafts
-
-- Unsent conversation drafts are stored locally through the platform secure-storage plugin under conversation-scoped keys; the API never receives draft text.
-- Drafts are not synchronized or backed up by the server. Clearing a draft removes its secure-storage entry on the current installation only.
-- Secure-storage guarantees and platform configuration depend on the operating system/browser. Do not treat local drafts as end-to-end encrypted conversations or as recoverable backups.
-
-
-## Message deletion and retained metadata
-
-- Deleting a message atomically replaces its ciphertext with an empty tombstone, clears pin metadata, removes all delivery/read receipts and reactions for that message, and writes the realtime deletion event in the same database transaction.
-- The tombstone remains in history so clients can synchronize that a message was deleted; message content and associated per-user activity metadata are not retained by the server after deletion.
-
-
-## HTTP response caching
-
-- The API applies `Cache-Control: private, no-store, max-age=0`, `Pragma: no-cache` and `Expires: 0` to every HTTP response, not only account exports. Authenticated profiles, conversation metadata, message ciphertext and key bundles must not be retained by browser or intermediary HTTP caches.
-
-
-## Realtime reconnect credentials
-
-- Socket.IO automatic reconnect is disabled in the Flutter client so reconnect attempts cannot reuse the access token captured by the first handshake.
-- Every new handshake requests a fresh access JWT. When the token is within 60 seconds of expiry, the client performs the existing serialized refresh-token rotation before opening a new socket.
-- Reconnect attempts use capped exponential backoff (1–30 seconds). Temporary refresh network/server failures preserve stored credentials; a still-valid access token may be used until expiry, while expired or malformed tokens are not sent.
-- A successful socket connection rejoins the active conversation; the thread then reconciles missed message history and pinned state through authenticated REST queries. This does not replace server-side session/installation revocation checks.
-
-
-## Key-bundle revocation race protection
-
-- Key-bundle retrieval revalidates each candidate device inside the same database transaction that claims its one-time prekey. The conditional device update requires both the device and its parent installation to remain active.
-- The device-row write serializes key-bundle issuance against device revocation, which updates the same row and removes remaining one-time prekeys. If the device is no longer active, no one-time prekey is selected or consumed and the response contains no prekey for that device.
-- This is server-side lifecycle enforcement only. It does not verify signed-prekey signatures, authenticate identity keys, or provide peer identity verification; those require the selected Signal Protocol client implementation.
-
-
-## Signed-prekey rotation lifecycle
-
-- An authenticated device can replace its current signed prekey through `POST /api/v1/devices/:deviceId/signed-prekey`. The request must include the expected identity key and current signed-prekey ID; the API uses a conditional update requiring the device and parent installation to remain active and the stored identity/key ID to match.
-- The compare-and-swap update prevents stale clients from overwriting a newer signed prekey and does not provide an API for silently changing a device identity key. Identity-key replacement requires a separately designed, explicit re-enrolment and peer key-change workflow.
-- The API validates encoding and payload bounds but does not cryptographically verify the signed-prekey signature. Clients must verify signatures and peer identity with the eventual audited protocol implementation; this endpoint alone does not enable E2EE.
-
-
-## Public identity-key fingerprints
-
-- Device listings and key bundles include a SHA-256 fingerprint of the exact canonical base64 identity-key representation. Clients can retain a previously observed fingerprint and warn when a later bundle differs, rather than silently replacing a peer's remembered identity.
-- A fingerprint is a comparison/display aid, not proof of identity: the API can return substituted key material and a matching substituted fingerprint. Clients must independently calculate the fingerprint, persist trusted fingerprints locally, and provide an out-of-band verification flow before treating a peer as verified. Server-side fingerprinting does not provide key transparency or E2EE.
+- Logout is limited to ten requests per minute. Registration, login, refresh, logout, and device routes use the same shared Redis-backed throttler as other NestJS routes.

@@ -1,0 +1,201 @@
+import 'dart:convert';
+
+import 'package:chat/services/e2ee_private_material_vault.dart';
+import 'package:chat/services/trusted_peer_identity_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class MemorySecretStorage implements SecretStorage {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
+  }
+
+  @override
+  Future<Map<String, String>> readAll() async => Map.of(values);
+}
+
+void main() {
+  const account = 'account-1';
+  const peer = 'peer-1';
+  const device = 'device-1';
+  final firstKey = base64Encode([1, 2, 3, 4]);
+  final secondKey = base64Encode([5, 6, 7, 8]);
+
+  test('first observation is explicitly unverified and survives recreation', () async {
+    final storage = MemorySecretStorage();
+    final firstStore = TrustedPeerIdentityStore(storage: storage);
+    final first = await firstStore.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+
+    expect(first.status, PeerIdentityStatus.firstSeenUnverified);
+    expect(first.mayEncrypt, isFalse);
+
+    final restartedStore = TrustedPeerIdentityStore(storage: storage);
+    final afterRestart = await restartedStore.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    expect(afterRestart.status, PeerIdentityStatus.unchangedUnverified);
+    expect(afterRestart.fingerprint, first.fingerprint);
+  });
+
+  test('unchanged identity becomes verified only after explicit confirmation', () async {
+    final store = TrustedPeerIdentityStore(storage: MemorySecretStorage());
+    final observed = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    await store.confirmVerified(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      expectedFingerprint: observed.fingerprint,
+    );
+
+    final next = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    expect(next.status, PeerIdentityStatus.verified);
+    expect(next.mayEncrypt, isTrue);
+  });
+
+  test('changed key is held as pending and old fingerprint is not silently replaced', () async {
+    final storage = MemorySecretStorage();
+    final store = TrustedPeerIdentityStore(storage: storage);
+    final first = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    await store.confirmVerified(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      expectedFingerprint: first.fingerprint,
+    );
+
+    final changed = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: secondKey,
+    );
+    expect(changed.status, PeerIdentityStatus.keyChanged);
+    expect(changed.previousFingerprint, first.fingerprint);
+    expect(changed.mayEncrypt, isFalse);
+
+    final repeated = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: secondKey,
+    );
+    expect(repeated.status, PeerIdentityStatus.keyChanged);
+    expect(repeated.previousFingerprint, first.fingerprint);
+
+    await store.confirmVerified(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      expectedFingerprint: changed.fingerprint,
+    );
+    final accepted = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: secondKey,
+    );
+    expect(accepted.status, PeerIdentityStatus.verified);
+  });
+
+  test('stale confirmation cannot accept a different key', () async {
+    final store = TrustedPeerIdentityStore(storage: MemorySecretStorage());
+    final first = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: secondKey,
+    );
+
+    await expectLater(
+      store.confirmVerified(
+        accountId: account,
+        peerUserId: peer,
+        peerDeviceId: device,
+        expectedFingerprint: first.fingerprint,
+      ),
+      throwsStateError,
+    );
+  });
+
+  test('identities are isolated by account, peer and device', () async {
+    final store = TrustedPeerIdentityStore(storage: MemorySecretStorage());
+    await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+
+    final otherDevice = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: 'device-2',
+      identityKeyBase64: firstKey,
+    );
+    final otherPeer = await store.observe(
+      accountId: account,
+      peerUserId: 'peer-2',
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    expect(otherDevice.status, PeerIdentityStatus.firstSeenUnverified);
+    expect(otherPeer.status, PeerIdentityStatus.firstSeenUnverified);
+  });
+
+  test('rejects malformed base64 and corrupted local records', () async {
+    final storage = MemorySecretStorage();
+    final store = TrustedPeerIdentityStore(storage: storage);
+    expect(() => store.fingerprintFor('not base64!'), throwsFormatException);
+
+    storage.values['chat.peer-identity.v1.YWNjb3VudC0x.cGVlci0x.ZGV2aWNlLTE'] =
+        '{broken';
+    await expectLater(
+      store.observe(
+        accountId: account,
+        peerUserId: peer,
+        peerDeviceId: device,
+        identityKeyBase64: firstKey,
+      ),
+      throwsFormatException,
+    );
+  });
+}
