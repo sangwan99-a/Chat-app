@@ -6,6 +6,19 @@ import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
 import 'services/conversation_draft_store.dart';
 import 'services/message_sync.dart';
+import 'services/trusted_peer_identity_store.dart';
+
+class _PeerDeviceIdentityStatus {
+  const _PeerDeviceIdentityStatus({
+    required this.deviceId,
+    required this.label,
+    required this.observation,
+  });
+
+  final String deviceId;
+  final String label;
+  final PeerIdentityObservation observation;
+}
 
 class ChatThreadPage extends StatefulWidget {
   const ChatThreadPage({super.key, required this.api, required this.conversation, this.draftStore});
@@ -46,6 +59,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _hasMoreHistory = true;
   String? _error;
   String? _currentUserId;
+  final TrustedPeerIdentityStore _peerIdentityStore = TrustedPeerIdentityStore();
+  List<_PeerDeviceIdentityStatus> _peerIdentityStatuses = [];
+  bool _peerIdentityLoading = false;
+  String? _peerIdentityError;
   String get _conversationId => widget.conversation['id'] as String;
   static const _reactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏'];
 
@@ -62,6 +79,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       final profile = await widget.api.me();
       _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
       await _loadPeerBlockState();
+      await _refreshPeerIdentityStatuses();
       final page = await widget.api.messagesPage(_conversationId);
       await _refreshPinnedMessages();
       if (mounted) setState(() {
@@ -456,6 +474,188 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _blockStateLoaded = false;
   bool _blockActionBusy = false;
 
+  String? get _directPeerUserId {
+    if (widget.conversation['type'] != 'DIRECT') return null;
+    for (final membership in (widget.conversation['memberships'] as List? ?? const []).whereType<Map>()) {
+      final user = membership['user'];
+      if (user is Map && user['id'] is String && user['id'] != _currentUserId) {
+        return user['id'] as String;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _refreshPeerIdentityStatuses() async {
+    final username = _directPeerUsername;
+    final peerId = _directPeerUserId;
+    if (username == null || peerId == null || _currentUserId == null) {
+      if (mounted) setState(() {
+        _peerIdentityStatuses = [];
+        _peerIdentityError = null;
+      });
+      return;
+    }
+    if (_peerIdentityLoading) return;
+    setState(() {
+      _peerIdentityLoading = true;
+      _peerIdentityError = null;
+    });
+    try {
+      final bundles = await widget.api.keyBundles(username);
+      final statuses = <_PeerDeviceIdentityStatus>[];
+      for (final bundle in bundles) {
+        final deviceId = bundle['id'];
+        final identityKey = bundle['identityKey'];
+        if (deviceId is! String || identityKey is! String) continue;
+        final observation = await _peerIdentityStore.observe(
+          accountId: _currentUserId!,
+          peerUserId: peerId,
+          peerDeviceId: deviceId,
+          identityKeyBase64: identityKey,
+        );
+        statuses.add(_PeerDeviceIdentityStatus(
+          deviceId: deviceId,
+          label: bundle['deviceLabel'] is String ? bundle['deviceLabel'] as String : 'Device',
+          observation: observation,
+        ));
+      }
+      if (mounted) setState(() {
+        _peerIdentityStatuses = statuses;
+        _peerIdentityError = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _peerIdentityError = 'Could not check peer identity: $error');
+    } finally {
+      if (mounted) setState(() => _peerIdentityLoading = false);
+    }
+  }
+
+  Future<void> _confirmPeerIdentity(_PeerDeviceIdentityStatus status) async {
+    final username = _directPeerUsername;
+    final peerId = _directPeerUserId;
+    final accountId = _currentUserId;
+    if (username == null || peerId == null || accountId == null) return;
+    final fingerprint = status.observation.fingerprint;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Verify device identity'),
+        content: SelectableText(
+          'Compare this complete fingerprint with $username using a separate trusted channel (for example, in person or a voice/video call). Do not approve it based only on information in this chat.\\n\\n$fingerprint',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('I compared and verified')),
+        ],
+      ),
+    );
+    if (accepted != true || !mounted) return;
+    try {
+      await _peerIdentityStore.confirmVerified(
+        accountId: accountId,
+        peerUserId: peerId,
+        peerDeviceId: status.deviceId,
+        expectedFingerprint: fingerprint,
+      );
+      await _refreshPeerIdentityStatuses();
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Identity verification was not saved: $error')));
+      await _refreshPeerIdentityStatuses();
+    }
+  }
+
+  Widget _buildPeerIdentityPanel(ThemeData theme) {
+    if (_directPeerUsername == null) return const SizedBox.shrink();
+    final colorScheme = theme.colorScheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.verified_user_outlined, size: 18),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Peer device identity', style: theme.textTheme.titleSmall)),
+          IconButton(
+            tooltip: 'Refresh identity',
+            visualDensity: VisualDensity.compact,
+            onPressed: _peerIdentityLoading ? null : _refreshPeerIdentityStatuses,
+            icon: _peerIdentityLoading
+                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.refresh, size: 19),
+          ),
+        ]),
+        if (_peerIdentityError != null)
+          Text(_peerIdentityError!, style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error)),
+        if (_peerIdentityLoading && _peerIdentityStatuses.isEmpty)
+          const LinearProgressIndicator(),
+        if (!_peerIdentityLoading && _peerIdentityStatuses.isEmpty && _peerIdentityError == null)
+          Text('No active public identity keys are registered for this peer.',
+            style: theme.textTheme.bodySmall),
+        for (final status in _peerIdentityStatuses) ...[
+          const Divider(height: 18),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(
+              status.observation.status == PeerIdentityStatus.verified
+                  ? Icons.verified_user_rounded
+                  : status.observation.status == PeerIdentityStatus.keyChanged
+                      ? Icons.warning_amber_rounded
+                      : Icons.help_outline_rounded,
+              color: status.observation.status == PeerIdentityStatus.verified
+                  ? Colors.green
+                  : status.observation.status == PeerIdentityStatus.keyChanged
+                      ? colorScheme.error
+                      : colorScheme.onSurfaceVariant,
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(status.label, style: theme.textTheme.labelLarge),
+              Text(
+                status.observation.status == PeerIdentityStatus.verified
+                    ? 'Verified on this device'
+                    : status.observation.status == PeerIdentityStatus.keyChanged
+                        ? 'WARNING: identity key changed'
+                        : status.observation.status == PeerIdentityStatus.firstSeenUnverified
+                            ? 'New identity · not verified'
+                            : 'Identity unchanged · not verified',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: status.observation.status == PeerIdentityStatus.keyChanged
+                      ? colorScheme.error : colorScheme.onSurfaceVariant,
+                  fontWeight: status.observation.status == PeerIdentityStatus.keyChanged
+                      ? FontWeight.w700 : FontWeight.normal,
+                ),
+              ),
+              SelectableText(status.observation.fingerprint,
+                style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace')),
+              if (status.observation.status == PeerIdentityStatus.keyChanged &&
+                  status.observation.previousFingerprint != null)
+                SelectableText('Previously: ${status.observation.previousFingerprint}',
+                  style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace')),
+              if (status.observation.status != PeerIdentityStatus.verified)
+                Align(alignment: Alignment.centerLeft, child: TextButton(
+                  onPressed: () => _confirmPeerIdentity(status),
+                  child: Text(status.observation.status == PeerIdentityStatus.keyChanged
+                      ? 'Verify replacement key' : 'Verify fingerprint'),
+                )),
+            ])),
+          ]),
+        ],
+        const SizedBox(height: 4),
+        Text('Verification is a local comparison aid, not proof against a compromised server. Encryption and sending remain disabled.',
+          style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant)),
+      ]),
+    );
+  }
+
   Future<void> _loadPeerBlockState() async {
     final username = _directPeerUsername;
     if (username == null) return;
@@ -582,6 +782,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
               ),
             ),
           ),
+        _buildPeerIdentityPanel(theme),
         Container(
           width: double.infinity,
           margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
