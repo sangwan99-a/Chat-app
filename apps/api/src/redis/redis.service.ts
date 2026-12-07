@@ -82,10 +82,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       try {
         const event = JSON.parse(message) as { userId?: unknown; installationId?: unknown };
         if (typeof event.userId !== 'string' || typeof event.installationId !== 'string') return;
-        for (const listener of this.revocationListeners) listener({
-          userId: event.userId,
-          installationId: event.installationId,
-        });
+        for (const listener of this.revocationListeners) {
+          try {
+            listener({ userId: event.userId, installationId: event.installationId });
+          } catch (error) {
+            this.logger.warn(`Installation-revocation listener failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+          }
+        }
       } catch (error) {
         this.logger.warn(`Ignoring malformed installation-revocation event: ${error instanceof Error ? error.message : 'unknown error'}`);
       }

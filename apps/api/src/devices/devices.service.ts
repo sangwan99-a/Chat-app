@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { RedisService } from '../redis/redis.service';
@@ -6,6 +6,8 @@ import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
 
 @Injectable()
 export class DevicesService {
+  private readonly logger = new Logger(DevicesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
@@ -141,7 +143,13 @@ export class DevicesService {
     });
     // Publish only after the database transaction commits. Every API replica
     // disconnects its own sockets for this installation immediately.
-    await this.redis.publishInstallationRevoked(userId, installationId);
+    try {
+      await this.redis.publishInstallationRevoked(userId, installationId);
+    } catch (error) {
+      // The database revocation is authoritative and has already committed.
+      // Keep the API result successful; periodic socket validation is fallback.
+      this.logger.warn(`Installation revocation event could not be published: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
     return { revoked: true, installationSessionsRevoked: true };
   }
 

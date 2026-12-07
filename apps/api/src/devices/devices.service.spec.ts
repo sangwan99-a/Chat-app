@@ -222,6 +222,24 @@ describe('DevicesService', () => {
     expect(redis.publishInstallationRevoked).not.toHaveBeenCalled();
   });
 
+  it('keeps a committed installation revocation successful if Redis publication is unavailable', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      device: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+    redis.publishInstallationRevoked.mockRejectedValue(new Error('Redis unavailable'));
+
+    await expect(service.revokeInstallation('user-1', 'installation-1'))
+      .resolves.toEqual({ revoked: true, installationSessionsRevoked: true });
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledTimes(1);
+  });
+
   it('does not revoke sessions when an installation is not owned or active', async () => {
     const tx = {
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
