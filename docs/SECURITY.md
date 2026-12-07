@@ -7,7 +7,7 @@
 - Access tokens are short-lived (15 minutes), signed with a deployment secret of at least 32 characters, and validated for issuer and audience.
 - Refresh tokens are opaque 48-byte random values; only SHA-256 digests are stored. Rotation atomically consumes the presented token and inserts its replacement. A replayed token, including one that loses a concurrent rotation race, revokes the complete token family. Clients must serialize refresh attempts and treat a failed refresh as a sign-in requirement.
 - Protected API routes must use the JWT guard. Never trust user IDs supplied in request bodies when an authenticated identity is available.
-- Global API throttling is enabled; registration and login have stricter per-route limits. Redis-backed counters are shared across API replicas. Socket.IO handshakes are also rate-limited through Redis.
+- Global API throttling is enabled; registration and login have stricter per-route limits. Redis-backed counters are shared across API replicas. Socket.IO handshakes are also rate-limited through Redis. Authenticated Socket.IO conversation-room joins are additionally limited to 30 per account per minute through a shared Redis counter; the gateway fails closed if that limiter is unavailable.
 - Do not log passwords, access tokens, private keys, plaintext messages or decrypted attachment content.
 
 ## End-to-end encryption

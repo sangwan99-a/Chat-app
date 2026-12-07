@@ -9,6 +9,12 @@ if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return hits
 `;
 
+const SOCKET_CONVERSATION_JOIN_LIMIT_SCRIPT = `
+local hits = redis.call('INCR', KEYS[1])
+if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return hits
+`;
+
 const REGISTER_SOCKET_SCRIPT = `
 local members = redis.call('SMEMBERS', KEYS[1])
 for _, member in ipairs(members) do
@@ -80,6 +86,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       '60',
     ));
     return hits <= 60;
+  }
+
+  async allowSocketConversationJoin(userId: string): Promise<boolean> {
+    const userHash = createHash('sha256').update(userId).digest('hex');
+    const hits = Number(await this.client.eval(
+      SOCKET_CONVERSATION_JOIN_LIMIT_SCRIPT,
+      1,
+      `chat:throttle:socket-conversation-join:${userHash}`,
+      '60',
+    ));
+    return hits <= 30;
   }
 
   async registerSocketPresence(userId: string, socketId: string): Promise<boolean> {

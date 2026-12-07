@@ -19,6 +19,7 @@ describe('RealtimeGateway', () => {
     removeSocketPresence: jest.Mock;
     isUserOnline: jest.Mock;
     allowSocketHandshake: jest.Mock;
+    allowSocketConversationJoin: jest.Mock;
   };
   let gateway: RealtimeGateway;
 
@@ -58,6 +59,7 @@ describe('RealtimeGateway', () => {
       removeSocketPresence: jest.fn().mockResolvedValue(false),
       isUserOnline: jest.fn().mockResolvedValue(true),
       allowSocketHandshake: jest.fn().mockResolvedValue(true),
+      allowSocketConversationJoin: jest.fn().mockResolvedValue(true),
     };
     gateway = new RealtimeGateway(
       jwt as unknown as JwtService,
@@ -260,6 +262,34 @@ describe('RealtimeGateway', () => {
         .resolves.toEqual({ ok: false, error: 'Invalid conversation' });
       expect(prisma.membership.findFirst).not.toHaveBeenCalled();
       expect(client.join).not.toHaveBeenCalled();
+    });
+
+    it('rate limits conversation room joins per account before database membership work', async () => {
+      redis.allowSocketConversationJoin.mockResolvedValue(false);
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Rate limit exceeded' });
+      expect(redis.allowSocketConversationJoin).toHaveBeenCalledWith(userId);
+      expect(prisma.refreshSession.findFirst).not.toHaveBeenCalled();
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+      expect(client.join).not.toHaveBeenCalled();
+    });
+
+    it('disconnects when the shared room-join limiter is unavailable', async () => {
+      redis.allowSocketConversationJoin.mockRejectedValue(new Error('Redis unavailable'));
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Realtime temporarily unavailable' });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
     });
 
     it('revalidates the installation session before joining a conversation room', async () => {

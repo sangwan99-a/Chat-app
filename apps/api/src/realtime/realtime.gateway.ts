@@ -196,6 +196,15 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const userId = client.data.userId as string | undefined;
     const conversationId = body?.conversationId;
     if (!userId || !conversationId || !isUUID(conversationId)) return { ok: false, error: 'Invalid conversation' };
+    try {
+      if (!(await this.redis.allowSocketConversationJoin(userId))) {
+        return { ok: false, error: 'Rate limit exceeded' };
+      }
+    } catch (error) {
+      this.logger.warn(`Realtime room-join rate limit failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+      client.disconnect(true);
+      return { ok: false, error: 'Realtime temporarily unavailable' };
+    }
     if (!(await this.validateActiveSocketSession(client))) return { ok: false, error: 'Session expired' };
     const membership = await this.prisma.membership.findFirst({
       where: { userId, conversationId, leftAt: null },
