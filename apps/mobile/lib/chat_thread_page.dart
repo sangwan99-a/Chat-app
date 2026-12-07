@@ -255,13 +255,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   void _applyDeletion(Map<String, dynamic> event) {
     if (event['conversationId'] != _conversationId || event['id'] is! String || !mounted) return;
+    // Refresh even when the deleted message is outside the currently loaded page.
+    unawaited(_refreshPinnedMessages());
     final index = _messages.indexWhere((message) => message['id'] == event['id']);
     if (index < 0) return;
     setState(() {
       _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'pinnedAt': null, 'pinnedById': null};
     });
-    // A remote deletion may have removed a pinned item from the tray.
-    unawaited(_refreshPinnedMessages());
   }
 
   void _applyReaction(Map<String, dynamic> event) {
@@ -279,14 +279,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
   void _applyPin(Map<String, dynamic> event) {
     if (event['conversationId'] != _conversationId || !mounted) return;
+    // The pinned message may be older than the locally loaded history window.
+    unawaited(_refreshPinnedMessages());
     final messageId = event['messageId'];
     if (messageId is! String) return;
     final index = _messages.indexWhere((message) => message['id'] == messageId);
     if (index < 0) return;
     setState(() => _messages[index] = {..._messages[index],
       'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']});
-    // Keep the pinned-message tray in sync when another device changes a pin.
-    unawaited(_refreshPinnedMessages());
   }
 
   Future<void> _refreshPinnedMessages() async {
