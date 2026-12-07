@@ -5,6 +5,7 @@ import 'services/chat_api.dart';
 import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
 import 'services/conversation_draft_store.dart';
+import 'services/message_sync.dart';
 
 class ChatThreadPage extends StatefulWidget {
   const ChatThreadPage({super.key, required this.api, required this.conversation, this.draftStore});
@@ -219,13 +220,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     try {
       final page = await widget.api.messagesPage(_conversationId);
       if (!mounted) return;
+      final merged = mergeLatestMessages(_messages, page.messages);
       setState(() {
-        final known = _messages.map((m) => m['id']).toSet();
-        for (final message in page.messages.reversed) {
-          if (!known.contains(message['id'])) _messages.add(message);
-        }
+        _messages
+          ..clear()
+          ..addAll(merged);
         _hasMoreHistory = page.hasMore;
       });
+      await _refreshPinnedMessages();
       await _markIncomingRead(page.messages);
     } catch (_) {}
   }
