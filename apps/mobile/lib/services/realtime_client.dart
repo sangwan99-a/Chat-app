@@ -55,7 +55,7 @@ class RealtimeClient {
       }
       _replaceSocket();
       final apiUri = Uri.parse(baseUrl);
-      final socket = IO.io('\u0024{apiUri.origin}/realtime', IO.OptionBuilder()
+      final socket = IO.io('${apiUri.origin}/realtime', IO.OptionBuilder()
           .setTransports(['websocket'])
           .setAuth({'token': token})
           .disableReconnection()
