@@ -148,7 +148,10 @@ class TrustedPeerIdentityStore {
     final record = _decodeRecord(raw);
     final current = record['fingerprint'] as String;
     final pending = record['pendingFingerprint'] as String?;
-    if (expectedFingerprint != current && expectedFingerprint != pending) {
+    // Once a replacement is pending, only that currently observed key can
+    // be confirmed. A stale screen must not re-accept the previous key.
+    final allowedFingerprint = pending ?? current;
+    if (expectedFingerprint != allowedFingerprint) {
       throw StateError('Peer identity changed; refresh and verify the current fingerprint.');
     }
 
