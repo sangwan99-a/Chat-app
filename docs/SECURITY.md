@@ -106,3 +106,8 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 
 - Deleting a message atomically replaces its ciphertext with an empty tombstone, clears pin metadata, removes all delivery/read receipts and reactions for that message, and writes the realtime deletion event in the same database transaction.
 - The tombstone remains in history so clients can synchronize that a message was deleted; message content and associated per-user activity metadata are not retained by the server after deletion.
+
+
+## HTTP response caching
+
+- The API applies `Cache-Control: private, no-store, max-age=0`, `Pragma: no-cache` and `Expires: 0` to every HTTP response, not only account exports. Authenticated profiles, conversation metadata, message ciphertext and key bundles must not be retained by browser or intermediary HTTP caches.

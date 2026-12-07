@@ -260,6 +260,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     setState(() {
       _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'pinnedAt': null, 'pinnedById': null};
     });
+    // A remote deletion may have removed a pinned item from the tray.
+    unawaited(_refreshPinnedMessages());
   }
 
   void _applyReaction(Map<String, dynamic> event) {
@@ -283,6 +285,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (index < 0) return;
     setState(() => _messages[index] = {..._messages[index],
       'pinnedAt': event['pinnedAt'], 'pinnedById': event['pinnedById']});
+    // Keep the pinned-message tray in sync when another device changes a pin.
+    unawaited(_refreshPinnedMessages());
   }
 
   Future<void> _refreshPinnedMessages() async {

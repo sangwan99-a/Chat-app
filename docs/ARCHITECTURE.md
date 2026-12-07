@@ -60,3 +60,8 @@ Each active membership can independently pin or archive a conversation, or mute 
 ## Local conversation drafts
 
 The Flutter client can save an unsent draft per conversation using the platform secure-storage facility. Draft text is scoped to the conversation and app installation, is not sent to the API, and does not sync between devices. The draft editor is deliberately separate from message sending: the secure composer remains disabled until audited Signal Protocol integration and peer/device verification are complete. Draft storage is a convenience boundary, not a claim of end-to-end encryption or a substitute for an encrypted backup.
+
+
+## HTTP cache policy
+
+All API responses carry private no-store cache headers. This applies to authenticated user data, conversation/message metadata, ciphertext envelopes and public-key bundles so browser and intermediary caches do not persist responses.
