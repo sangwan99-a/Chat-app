@@ -37,7 +37,7 @@ describe('DevicesService', () => {
     };
     const tx = {
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      device: { create: jest.fn().mockResolvedValue(createdDevice) },
+      device: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(createdDevice) },
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
@@ -55,6 +55,10 @@ describe('DevicesService', () => {
       where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
       data: { lastSeenAt: expect.any(Date) },
     });
+    expect(tx.device.findFirst).toHaveBeenCalledWith({
+      where: { userId: 'user-1', installationId: 'installation-1', revokedAt: null },
+      select: { id: true },
+    });
     expect(tx.device.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         userId: 'user-1',
@@ -64,10 +68,31 @@ describe('DevicesService', () => {
     }));
   });
 
+  it('rejects duplicate registration instead of creating a replacement identity', async () => {
+    const tx = {
+      clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      device: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'existing-device' }),
+        create: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.register('user-1', 'installation-1', {
+      deviceLabel: 'My phone',
+      identityKey: 'different-identity',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 8,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [{ keyId: 12, publicKey: 'one-time-public' }],
+    })).rejects.toThrow('already has an active cryptographic device');
+    expect(tx.device.create).not.toHaveBeenCalled();
+  });
+
   it('rejects key registration when the authenticated installation is revoked or unavailable', async () => {
     const tx = {
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      device: { create: jest.fn() },
+      device: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 

@@ -26,6 +26,8 @@
 
 ## Device revocation
 
+- Each active client installation may have only one active cryptographic device record. Registration checks for an existing active record inside the installation transaction and returns a conflict instead of silently creating a second identity; a PostgreSQL partial unique index provides a final concurrency guard.
+- Repeating device registration is not an identity-reset mechanism. Clients must reuse the existing device record and its local key material; if that identity is lost or must be replaced, explicitly revoke the old device (or its installation) before enrolling a new identity. Peers must verify the resulting new or changed identity independently.
 - Login and registration require a client installation UUID, generated with a cryptographically secure random source and stored in platform secure storage.
 - Refresh-session rows are associated with a `ClientInstallation`; access JWTs include its ID. Protected REST requests and Socket.IO handshakes verify both the active session family and active installation ownership.
 - `DELETE /api/v1/installations/:installationId` atomically revokes that installation and only its refresh sessions. Other installations for the same account remain active. Connected sockets re-check database state every 30 seconds.

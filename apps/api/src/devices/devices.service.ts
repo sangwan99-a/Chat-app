@@ -21,6 +21,20 @@ export class DevicesService {
         data: { lastSeenAt: new Date() },
       });
       if (active.count !== 1) throw new NotFoundException('Active client installation not found');
+
+      // One installation represents one cryptographic identity. Touching the
+      // installation row above serializes concurrent registration attempts;
+      // the partial unique index is the final database-level race guard.
+      const existing = await tx.device.findFirst({
+        where: { userId, installationId, revokedAt: null },
+        select: { id: true },
+      });
+      if (existing) {
+        throw new ConflictException(
+          'This installation already has an active cryptographic device; reuse it or revoke it before re-enrolling',
+        );
+      }
+
       return tx.device.create({
         data: {
           userId,
