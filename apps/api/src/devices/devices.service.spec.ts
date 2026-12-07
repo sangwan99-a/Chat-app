@@ -321,7 +321,7 @@ describe('DevicesService', () => {
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
-    const result = await service.getKeyBundle('Alice');
+    const result = await service.getKeyBundle('requester-1', 'Alice');
 
     expect(result.devices[0].oneTimePreKey).toEqual({
       keyId: 42,
@@ -380,7 +380,7 @@ describe('DevicesService', () => {
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
-    const result = await service.getKeyBundle('Alice');
+    const result = await service.getKeyBundle('requester-1', 'Alice');
 
     expect(result.devices[0].oneTimePreKey).toBeNull();
     expect(tx.oneTimePreKey.updateMany).not.toHaveBeenCalled();
