@@ -272,6 +272,7 @@ describe('DevicesService', () => {
   it('claims one one-time prekey and returns only its public material', async () => {
     const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
     const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         findFirst: jest.fn().mockResolvedValue(candidate),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -308,6 +309,7 @@ describe('DevicesService', () => {
       { id: 'prekey-row-2', keyId: 42, publicKey: 'available-public-key' },
     ];
     const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         findFirst: jest.fn()
           .mockResolvedValueOnce(candidates[0])
@@ -336,8 +338,9 @@ describe('DevicesService', () => {
     });
   });
 
-  it('does not publish key bundles for revoked or unlinked installations', async () => {
+  it('does not publish key bundles for devices revoked after the initial lookup', async () => {
     const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       oneTimePreKey: {
         findFirst: jest.fn().mockResolvedValue(null),
         updateMany: jest.fn(),
@@ -345,8 +348,19 @@ describe('DevicesService', () => {
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
-    await service.getKeyBundle('Alice');
+    const result = await service.getKeyBundle('requester-1', 'Alice');
 
+    expect(result.devices[0].oneTimePreKey).toBeNull();
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'device-1',
+        userId: 'user-1',
+        revokedAt: null,
+        installation: { is: { revokedAt: null } },
+      },
+      data: { lastSeenAt: expect.any(Date) },
+    });
+    expect(tx.oneTimePreKey.findFirst).not.toHaveBeenCalled();
     expect(prisma.device.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         installationId: { not: null },
@@ -358,6 +372,7 @@ describe('DevicesService', () => {
 
   it('returns null when a device has no unconsumed one-time prekeys', async () => {
     const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         findFirst: jest.fn().mockResolvedValue(null),
         updateMany: jest.fn(),

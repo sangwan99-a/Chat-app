@@ -186,6 +186,20 @@ export class DevicesService {
 
     const bundles = await Promise.all(devices.map(async (device) => {
       const oneTimePreKey = await this.prisma.$transaction(async (tx) => {
+        // Re-check and write-touch the device inside the same transaction as
+        // the prekey claim. This serializes bundle issuance with device revoke,
+        // which also updates this row and deletes its remaining prekeys.
+        const active = await tx.device.updateMany({
+          where: {
+            id: device.id,
+            userId: user.id,
+            revokedAt: null,
+            installation: { is: { revokedAt: null } },
+          },
+          data: { lastSeenAt: new Date() },
+        });
+        if (active.count !== 1) return null;
+
         for (let attempt = 0; attempt < 5; attempt += 1) {
           const candidate = await tx.oneTimePreKey.findFirst({
             where: { deviceId: device.id, consumedAt: null },
