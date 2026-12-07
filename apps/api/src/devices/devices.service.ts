@@ -15,7 +15,9 @@ export class DevicesService {
   ) {}
 
   async register(userId: string, installationId: string, dto: RegisterDeviceDto) {
-    const device = await this.prisma.$transaction(async (tx) => {
+    let device;
+    try {
+      device = await this.prisma.$transaction(async (tx) => {
       const active = await tx.clientInstallation.updateMany({
         where: { id: installationId, userId, revokedAt: null },
         data: { lastSeenAt: new Date() },
@@ -59,7 +61,17 @@ export class DevicesService {
           _count: { select: { oneTimePreKeys: true } },
         },
       });
-    });
+      });
+    } catch (error) {
+      // The partial unique index closes the concurrent-registration race.
+      // Surface that database conflict as a client-correctable response.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException(
+          'This installation already has an active cryptographic device; reuse it or revoke it before re-enrolling',
+        );
+      }
+      throw error;
+    }
     return { device };
   }
 

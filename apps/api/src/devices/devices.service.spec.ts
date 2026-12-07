@@ -1,4 +1,5 @@
 import { DevicesService } from './devices.service';
+import { Prisma } from '@prisma/client';
 import { RedisService } from '../redis/redis.service';
 
 describe('DevicesService', () => {
@@ -87,6 +88,23 @@ describe('DevicesService', () => {
       oneTimePreKeys: [{ keyId: 12, publicKey: 'one-time-public' }],
     })).rejects.toThrow('already has an active cryptographic device');
     expect(tx.device.create).not.toHaveBeenCalled();
+  });
+
+  it('maps a concurrent active-device uniqueness race to a conflict', async () => {
+    const uniqueError = new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+      code: 'P2002',
+      clientVersion: 'test',
+    });
+    prisma.$transaction.mockRejectedValue(uniqueError);
+
+    await expect(service.register('user-1', 'installation-1', {
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [],
+    })).rejects.toThrow('already has an active cryptographic device');
   });
 
   it('rejects key registration when the authenticated installation is revoked or unavailable', async () => {
