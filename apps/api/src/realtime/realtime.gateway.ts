@@ -12,7 +12,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { isUUID } from 'class-validator';
-import type { Server, Socket } from 'socket.io';
+import type { Namespace, Socket } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../database/prisma.service';
@@ -31,7 +31,7 @@ type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: stri
 })
 export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
-  private server!: Server;
+  private server!: Namespace;
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly presenceTimers = new Map<string, NodeJS.Timeout>();
   private readonly sessionChecksInFlight = new Set<string>();
@@ -54,7 +54,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     });
   }
 
-  afterInit(server: Server) {
+  afterInit(server: Namespace) {
     server.adapter(createAdapter(this.redis.pubClient, this.redis.subClient));
   }
 
