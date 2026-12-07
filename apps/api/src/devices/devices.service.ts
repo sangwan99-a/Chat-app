@@ -1,11 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
 
 @Injectable()
 export class DevicesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+  ) {}
 
   async register(userId: string, installationId: string, dto: RegisterDeviceDto) {
     const device = await this.prisma.$transaction(async (tx) => {
@@ -135,6 +139,9 @@ export class DevicesService {
       await tx.device.updateMany({ where: { userId, installationId, revokedAt: null }, data: { revokedAt: now } });
       await tx.oneTimePreKey.deleteMany({ where: { deviceId: { in: devices.map((device) => device.id) } } });
     });
+    // Publish only after the database transaction commits. Every API replica
+    // disconnects its own sockets for this installation immediately.
+    await this.redis.publishInstallationRevoked(userId, installationId);
     return { revoked: true, installationSessionsRevoked: true };
   }
 

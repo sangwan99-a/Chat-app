@@ -60,6 +60,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   readonly client: Redis;
   readonly pubClient: Redis;
   readonly subClient: Redis;
+  private readonly revocationPublisher: Redis;
+  private readonly revocationSubscriber: Redis;
+  private readonly revocationListeners = new Set<(event: { userId: string; installationId: string }) => void>();
 
   constructor(config: ConfigService) {
     const url = config.get<string>('REDIS_URL') ?? 'redis://localhost:6379';
@@ -71,10 +74,38 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     this.client = new Redis(url, options);
     this.pubClient = this.client.duplicate(options);
     this.subClient = this.client.duplicate(options);
+    // Keep application revocation traffic isolated from Socket.IO adapter channels.
+    this.revocationPublisher = this.client.duplicate(options);
+    this.revocationSubscriber = this.client.duplicate(options);
+    this.revocationSubscriber.on('message', (channel, message) => {
+      if (channel !== 'chat:installation-revoked') return;
+      try {
+        const event = JSON.parse(message) as { userId?: unknown; installationId?: unknown };
+        if (typeof event.userId !== 'string' || typeof event.installationId !== 'string') return;
+        for (const listener of this.revocationListeners) listener({
+          userId: event.userId,
+          installationId: event.installationId,
+        });
+      } catch (error) {
+        this.logger.warn(`Ignoring malformed installation-revocation event: ${error instanceof Error ? error.message : 'unknown error'}`);
+      }
+    });
 
-    for (const connection of [this.client, this.pubClient, this.subClient]) {
+    for (const connection of [this.client, this.pubClient, this.subClient, this.revocationPublisher, this.revocationSubscriber]) {
       connection.on('error', (error) => this.logger.error(`Redis connection error: ${error.message}`));
     }
+  }
+
+  onInstallationRevoked(listener: (event: { userId: string; installationId: string }) => void): () => void {
+    this.revocationListeners.add(listener);
+    return () => this.revocationListeners.delete(listener);
+  }
+
+  async publishInstallationRevoked(userId: string, installationId: string): Promise<void> {
+    await this.revocationPublisher.publish(
+      'chat:installation-revoked',
+      JSON.stringify({ userId, installationId }),
+    );
   }
 
   async allowSocketHandshake(remoteAddress: string): Promise<boolean> {
@@ -144,14 +175,15 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleInit() {
-    const connections = [this.client, this.pubClient, this.subClient];
+    const connections = [this.client, this.pubClient, this.subClient, this.revocationPublisher, this.revocationSubscriber];
     await Promise.all(connections.map((connection) => connection.connect()));
     await Promise.all(connections.map((connection) => connection.ping()));
-    this.logger.log('Connected to Redis (commands, Socket.IO publisher and subscriber)');
+    await this.revocationSubscriber.subscribe('chat:installation-revoked');
+    this.logger.log('Connected to Redis (commands, Socket.IO adapter and revocation pub/sub)');
   }
 
   async onModuleDestroy() {
-    const connections = [this.client, this.pubClient, this.subClient];
+    const connections = [this.client, this.pubClient, this.subClient, this.revocationPublisher, this.revocationSubscriber];
     await Promise.all(
       connections
         .filter((connection) => connection.status !== 'end')

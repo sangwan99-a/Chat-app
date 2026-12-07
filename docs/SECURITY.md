@@ -59,7 +59,7 @@
 
 ## Realtime session enforcement
 
-- Socket connections authenticate against an active refresh-session family and installation at handshake, then revalidate that same family/installation before every conversation-room join and during the 30-second presence lease refresh.
+- Socket connections authenticate against an active refresh-session family and installation at handshake, then revalidate that same family/installation before every conversation-room join and during the 30-second presence lease refresh. Installation revocation is also published through a dedicated Redis pub/sub channel after the database transaction commits; each API replica immediately disconnects its local sockets for that installation. Periodic database validation remains the fallback if a revocation event is missed during a Redis outage.
 - Revoked, expired or database-unverifiable sessions are disconnected; a failed validation never refreshes the presence lease. This limits stale sockets after sign-out or remote installation revocation, while revocation propagation to an already-connected socket is bounded by the periodic check unless it attempts another room join sooner.
 
 ## Realtime presence privacy

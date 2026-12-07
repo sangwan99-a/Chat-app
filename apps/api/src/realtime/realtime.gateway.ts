@@ -41,7 +41,18 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
-  ) {}
+  ) {
+    this.redis.onInstallationRevoked(({ userId, installationId }) => {
+      if (!this.server) return;
+      // This listener runs on every API replica; close only sockets owned by
+      // the revoked installation on this replica.
+      for (const socket of this.server.sockets.values()) {
+        if (socket.data.userId === userId && socket.data.installationId === installationId) {
+          socket.disconnect(true);
+        }
+      }
+    });
+  }
 
   afterInit(server: Server) {
     server.adapter(createAdapter(this.redis.pubClient, this.redis.subClient));

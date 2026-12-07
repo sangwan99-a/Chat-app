@@ -20,6 +20,7 @@ describe('RealtimeGateway', () => {
     isUserOnline: jest.Mock;
     allowSocketHandshake: jest.Mock;
     allowSocketConversationJoin: jest.Mock;
+    onInstallationRevoked: jest.Mock;
   };
   let gateway: RealtimeGateway;
 
@@ -60,6 +61,7 @@ describe('RealtimeGateway', () => {
       isUserOnline: jest.fn().mockResolvedValue(true),
       allowSocketHandshake: jest.fn().mockResolvedValue(true),
       allowSocketConversationJoin: jest.fn().mockResolvedValue(true),
+      onInstallationRevoked: jest.fn().mockReturnValue(jest.fn()),
     };
     gateway = new RealtimeGateway(
       jwt as unknown as JwtService,
@@ -75,6 +77,48 @@ describe('RealtimeGateway', () => {
       gateway.afterInit({ adapter } as any);
       expect(adapter).toHaveBeenCalledTimes(1);
       expect(typeof adapter.mock.calls[0][0]).toBe('function');
+    });
+  });
+
+  describe('installation revocation events', () => {
+    it('disconnects only local sockets belonging to the revoked installation', () => {
+      const listener = jest.fn();
+      redis.onInstallationRevoked.mockImplementation((callback) => {
+        listener.mockImplementation(callback);
+        return jest.fn();
+      });
+      const first = socket('first');
+      first.data.userId = 'user-1';
+      first.data.installationId = 'revoked-installation';
+      const second = socket('second');
+      second.data.userId = 'user-1';
+      second.data.installationId = 'other-installation';
+      const third = socket('third');
+      third.data.userId = 'other-user';
+      third.data.installationId = 'revoked-installation';
+      gateway['server'] = { sockets: new Map([
+        ['first', first], ['second', second], ['third', third],
+      ]) } as any;
+
+      // The constructor registers the callback, so replay it through the
+      // captured registration hook on a fresh gateway instance.
+      const localRedis = {
+        ...redis,
+        onInstallationRevoked: jest.fn((callback) => {
+          listener.mockImplementation(callback);
+          return jest.fn();
+        }),
+      };
+      const localGateway = new RealtimeGateway(
+        jwt as any, config as any, prisma as any, localRedis as any,
+      );
+      localGateway['server'] = gateway['server'];
+      listener({ userId: 'user-1', installationId: 'revoked-installation' });
+
+      expect(first.disconnect).toHaveBeenCalledWith(true);
+      expect(second.disconnect).not.toHaveBeenCalled();
+      expect(third.disconnect).not.toHaveBeenCalled();
+      expect(localRedis.onInstallationRevoked).toHaveBeenCalledTimes(1);
     });
   });
 

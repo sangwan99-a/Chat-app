@@ -1,8 +1,10 @@
 import { DevicesService } from './devices.service';
+import { RedisService } from '../redis/redis.service';
 
 describe('DevicesService', () => {
   let prisma: any;
   let service: DevicesService;
+  let redis: { publishInstallationRevoked: jest.Mock };
 
   beforeEach(() => {
     prisma = {
@@ -18,7 +20,8 @@ describe('DevicesService', () => {
       }]) },
       $transaction: jest.fn(),
     };
-    service = new DevicesService(prisma);
+    redis = { publishInstallationRevoked: jest.fn().mockResolvedValue(undefined) };
+    service = new DevicesService(prisma, redis as unknown as RedisService);
   });
 
   it('registers public key material only against the authenticated active installation', async () => {
@@ -210,6 +213,13 @@ describe('DevicesService', () => {
     expect(tx.oneTimePreKey.deleteMany).toHaveBeenCalledWith({
       where: { deviceId: { in: ['device-1'] } },
     });
+    expect(redis.publishInstallationRevoked).toHaveBeenCalledWith('user-1', 'installation-1');
+  });
+
+  it('does not publish a revocation event when the database transaction fails', async () => {
+    prisma.$transaction.mockRejectedValue(new Error('database unavailable'));
+    await expect(service.revokeInstallation('user-1', 'installation-1')).rejects.toThrow('database unavailable');
+    expect(redis.publishInstallationRevoked).not.toHaveBeenCalled();
   });
 
   it('does not revoke sessions when an installation is not owned or active', async () => {
