@@ -121,7 +121,7 @@ export class DevicesService {
   }
 
   private identityKeyFingerprint(identityKey: string) {
-    // Hash the exact canonical base64 representation supplied at registration.
+    // Hash the exact base64 text representation supplied at registration.
     return `sha256:${createHash('sha256').update(identityKey, 'utf8').digest('hex')}`;
   }
 

@@ -18,6 +18,12 @@
 - Encrypt attachments before upload. No push provider or push-token storage is currently implemented. If background notifications are added later, payloads must never contain message text, sender plaintext, ciphertext, attachment names or key material.
 - Do not claim E2EE is active until client protocol integration, multi-device behavior, key verification, recovery/revocation, and independent security review are complete.
 
+## Mobile peer identity status
+
+- Direct conversation screens fetch active peer device key bundles and pass each public identity key to the local trusted-peer identity store. The screen displays per-device first-seen, unchanged-unverified, verified, and key-changed states, including the current and previously observed fingerprints where applicable.
+- Users are asked to compare the full fingerprint through a separate trusted channel before explicitly confirming it. A key-change warning is shown in the conversation; refreshing the bundle does not automatically accept the replacement.
+- This interface is informational and does not enable message encryption, decrypt message content, or permit sending. The composer remains a local draft until the audited protocol and complete verification lifecycle are integrated.
+
 ## Device revocation
 
 - Login and registration require a client installation UUID, generated with a cryptographically secure random source and stored in platform secure storage.
