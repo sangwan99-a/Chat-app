@@ -18,49 +18,49 @@ export class DevicesService {
     let device;
     try {
       device = await this.prisma.$transaction(async (tx) => {
-      const active = await tx.clientInstallation.updateMany({
-        where: { id: installationId, userId, revokedAt: null },
-        data: { lastSeenAt: new Date() },
-      });
-      if (active.count !== 1) throw new NotFoundException('Active client installation not found');
+        const active = await tx.clientInstallation.updateMany({
+          where: { id: installationId, userId, revokedAt: null },
+          data: { lastSeenAt: new Date() },
+        });
+        if (active.count !== 1) throw new NotFoundException('Active client installation not found');
 
-      // One installation represents one cryptographic identity. Touching the
-      // installation row above serializes concurrent registration attempts;
-      // the partial unique index is the final database-level race guard.
-      const existing = await tx.device.findFirst({
-        where: { userId, installationId, revokedAt: null },
-        select: { id: true },
-      });
-      if (existing) {
-        throw new ConflictException(
-          'This installation already has an active cryptographic device; reuse it or revoke it before re-enrolling',
-        );
-      }
+        // One installation represents one cryptographic identity. Touching the
+        // installation row above serializes concurrent registration attempts;
+        // the partial unique index is the final database-level race guard.
+        const existing = await tx.device.findFirst({
+          where: { userId, installationId, revokedAt: null },
+          select: { id: true },
+        });
+        if (existing) {
+          throw new ConflictException(
+            'This installation already has an active cryptographic device; reuse it or revoke it before re-enrolling',
+          );
+        }
 
-      return tx.device.create({
-        data: {
-          userId,
-          installationId,
-          deviceLabel: dto.deviceLabel,
-          identityKey: dto.identityKey,
-          signedPreKey: dto.signedPreKey,
-          signedPreKeyId: dto.signedPreKeyId,
-          signedPreKeySignature: dto.signedPreKeySignature,
-          oneTimePreKeys: {
-            create: dto.oneTimePreKeys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey })),
+        return tx.device.create({
+          data: {
+            userId,
+            installationId,
+            deviceLabel: dto.deviceLabel,
+            identityKey: dto.identityKey,
+            signedPreKey: dto.signedPreKey,
+            signedPreKeyId: dto.signedPreKeyId,
+            signedPreKeySignature: dto.signedPreKeySignature,
+            oneTimePreKeys: {
+              create: dto.oneTimePreKeys.map((key) => ({ keyId: key.keyId, publicKey: key.publicKey })),
+            },
           },
-        },
-        select: {
-          id: true,
-          deviceLabel: true,
-          identityKey: true,
-          signedPreKey: true,
-          signedPreKeyId: true,
-          signedPreKeySignature: true,
-          createdAt: true,
-          _count: { select: { oneTimePreKeys: true } },
-        },
-      });
+          select: {
+            id: true,
+            deviceLabel: true,
+            identityKey: true,
+            signedPreKey: true,
+            signedPreKeyId: true,
+            signedPreKeySignature: true,
+            createdAt: true,
+            _count: { select: { oneTimePreKeys: true } },
+          },
+        });
       });
     } catch (error) {
       // The partial unique index closes the concurrent-registration race.
