@@ -119,3 +119,10 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - Every new handshake requests a fresh access JWT. When the token is within 60 seconds of expiry, the client performs the existing serialized refresh-token rotation before opening a new socket.
 - Reconnect attempts use capped exponential backoff (1–30 seconds). Temporary refresh network/server failures preserve stored credentials; a still-valid access token may be used until expiry, while expired or malformed tokens are not sent.
 - A successful socket connection rejoins the active conversation; the thread then reconciles missed message history and pinned state through authenticated REST queries. This does not replace server-side session/installation revocation checks.
+
+
+## Key-bundle revocation race protection
+
+- Key-bundle retrieval revalidates each candidate device inside the same database transaction that claims its one-time prekey. The conditional device update requires both the device and its parent installation to remain active.
+- The device-row write serializes key-bundle issuance against device revocation, which updates the same row and removes remaining one-time prekeys. If the device is no longer active, no one-time prekey is selected or consumed and the response contains no prekey for that device.
+- This is server-side lifecycle enforcement only. It does not verify signed-prekey signatures, authenticate identity keys, or provide peer identity verification; those require the selected Signal Protocol client implementation.

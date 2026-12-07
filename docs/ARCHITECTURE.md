@@ -70,3 +70,8 @@ All API responses carry private no-store cache headers. This applies to authenti
 ## Realtime reconnect and token renewal
 
 The Flutter Socket.IO client disables automatic reconnect and retries with capped exponential backoff. Each new handshake asks the API client for a current access JWT; tokens nearing expiry are refreshed through the existing serialized refresh-token rotation before the socket is recreated. A transient refresh outage preserves a still-valid access token and refresh session; an expired or malformed token does not start an unauthenticated reconnect loop. Successful reconnects rejoin the active conversation, after which the thread performs cursor-based history and pinned-message reconciliation. This is transport/session recovery only and does not enable message composition or establish E2EE.
+
+
+## Device-key bundle lifecycle
+
+Key-bundle lookup filters revoked devices and revoked installations, then revalidates each candidate device inside the same transaction used to claim its one-time prekey. The conditional update locks the device row against concurrent device revocation before any prekey is consumed. A device that is no longer active receives no prekey in the response. This is a server-side race and lifecycle safeguard; signature verification, identity-key change detection, peer verification and protocol session establishment remain client-side work and are not implemented yet.
