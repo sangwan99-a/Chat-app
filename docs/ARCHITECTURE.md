@@ -65,3 +65,8 @@ The Flutter client can save an unsent draft per conversation using the platform 
 ## HTTP cache policy
 
 All API responses carry private no-store cache headers. This applies to authenticated user data, conversation/message metadata, ciphertext envelopes and public-key bundles so browser and intermediary caches do not persist responses.
+
+
+## Realtime reconnect and token renewal
+
+The Flutter Socket.IO client disables automatic reconnect and retries with capped exponential backoff. Each new handshake asks the API client for a current access JWT; tokens nearing expiry are refreshed through the existing serialized refresh-token rotation before the socket is recreated. A transient refresh outage preserves a still-valid access token and refresh session; an expired or malformed token does not start an unauthenticated reconnect loop. Successful reconnects rejoin the active conversation, after which the thread performs cursor-based history and pinned-message reconciliation. This is transport/session recovery only and does not enable message composition or establish E2EE.

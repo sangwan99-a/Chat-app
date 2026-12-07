@@ -160,9 +160,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   Future<void> _startRealtime() async {
-    final token = await widget.api.tokenStore.read();
-    if (!mounted || token == null) return;
-    final client = RealtimeClient(baseUrl: widget.api.baseUrl, token: token);
+    if (!mounted) return;
+    final client = RealtimeClient(
+      baseUrl: widget.api.baseUrl,
+      tokenProvider: widget.api.realtimeAccessToken,
+    );
     _realtime = client;
     _messageSubscription = client.messages.listen(_appendMessage);
     _receiptSubscription = client.receipts.listen(_applyReceipt);

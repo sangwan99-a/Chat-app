@@ -357,6 +357,38 @@ class ChatApi {
     await tokenStore.clear();
   }
 
+  /// Returns a usable access token for a new realtime handshake.
+  /// Refreshes shortly before expiry so reconnects never reuse a stale JWT.
+  Future<String?> realtimeAccessToken({Duration refreshSkew = const Duration(seconds: 60)}) async {
+    var token = await tokenStore.read();
+    if (token == null || token.isEmpty) return null;
+    var expiry = _jwtExpiry(token);
+    if (expiry == null) return null;
+    if (expiry.isAfter(DateTime.now().toUtc().add(refreshSkew))) return token;
+    try {
+      await _rotateRefreshToken();
+    } on ChatApiException catch (error) {
+      if (!error.retryable) return null;
+    }
+    token = await tokenStore.read();
+    if (token == null || token.isEmpty) return null;
+    expiry = _jwtExpiry(token);
+    if (expiry == null || !expiry.isAfter(DateTime.now().toUtc().add(const Duration(seconds: 5)))) return null;
+    return token;
+  }
+
+  DateTime? _jwtExpiry(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return null;
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      if (payload is! Map<String, dynamic> || payload['exp'] is! num) return null;
+      return DateTime.fromMillisecondsSinceEpoch(((payload['exp'] as num) * 1000).round(), isUtc: true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<bool> _rotateRefreshToken() {
     if (_refreshFuture != null) return _refreshFuture!;
     final pending = _performRefresh();

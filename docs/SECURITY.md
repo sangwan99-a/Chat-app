@@ -111,3 +111,11 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ## HTTP response caching
 
 - The API applies `Cache-Control: private, no-store, max-age=0`, `Pragma: no-cache` and `Expires: 0` to every HTTP response, not only account exports. Authenticated profiles, conversation metadata, message ciphertext and key bundles must not be retained by browser or intermediary HTTP caches.
+
+
+## Realtime reconnect credentials
+
+- Socket.IO automatic reconnect is disabled in the Flutter client so reconnect attempts cannot reuse the access token captured by the first handshake.
+- Every new handshake requests a fresh access JWT. When the token is within 60 seconds of expiry, the client performs the existing serialized refresh-token rotation before opening a new socket.
+- Reconnect attempts use capped exponential backoff (1–30 seconds). Temporary refresh network/server failures preserve stored credentials; a still-valid access token may be used until expiry, while expired or malformed tokens are not sent.
+- A successful socket connection rejoins the active conversation; the thread then reconciles missed message history and pinned state through authenticated REST queries. This does not replace server-side session/installation revocation checks.

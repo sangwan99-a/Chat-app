@@ -496,6 +496,31 @@ void main() {
     api.dispose();
   });
 
+  test('realtime token provider refreshes an access JWT before expiry', () async {
+    String jwt(int expiresAt) { final payload = base64Url.encode(utf8.encode(jsonEncode({'exp': expiresAt}))).replaceAll('=', ''); return 'header.$payload.signature'; }
+    final store = MemoryTokenStore()..token = jwt(DateTime.now().toUtc().add(const Duration(seconds: 10)).millisecondsSinceEpoch ~/ 1000)..refreshToken = 'refresh-old';
+    var refreshCalls = 0;
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/v1/auth/refresh'); refreshCalls++;
+      return jsonResponse(200, {'accessToken': jwt(DateTime.now().toUtc().add(const Duration(minutes: 10)).millisecondsSinceEpoch ~/ 1000), 'refreshToken': 'refresh-new'});
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    final token = await api.realtimeAccessToken();
+    expect(token, store.token); expect(refreshCalls, 1); expect(store.refreshToken, 'refresh-new');
+    api.dispose();
+  });
+
+  test('realtime token provider reuses a JWT outside the refresh window', () async {
+    final payload = base64Url.encode(utf8.encode(jsonEncode({'exp': DateTime.now().toUtc().add(const Duration(minutes: 5)).millisecondsSinceEpoch ~/ 1000}))).replaceAll('=', '');
+    final validToken = 'header.$payload.signature';
+    final store = MemoryTokenStore()..token = validToken..refreshToken = 'refresh-old';
+    var requests = 0;
+    final client = MockClient((_) async { requests++; return jsonResponse(500, {}); });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    expect(await api.realtimeAccessToken(), validToken); expect(requests, 0);
+    api.dispose();
+  });
+
   test('password change uses the authenticated endpoint and clears local sessions', () async {
     final store = MemoryTokenStore()..token = 'access-token'..refreshToken = 'refresh-token';
     final client = MockClient((request) async {

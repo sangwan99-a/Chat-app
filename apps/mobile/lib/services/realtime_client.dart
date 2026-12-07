@@ -1,11 +1,21 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 
+typedef RealtimeTokenProvider = Future<String?> Function();
+
 class RealtimeClient {
-  RealtimeClient({required this.baseUrl, required this.token});
+  RealtimeClient({required this.baseUrl, required this.tokenProvider});
   final String baseUrl;
-  final String token;
+  final RealtimeTokenProvider tokenProvider;
   IO.Socket? _socket;
+  Timer? _retryTimer;
+  String? _conversationId;
+  int _retryAttempt = 0;
+  bool _disposed = false;
+  bool _connecting = false;
+  bool _replacingSocket = false;
+
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _receipts = StreamController<Map<String, dynamic>>.broadcast();
   final _messageDeletions = StreamController<Map<String, dynamic>>.broadcast();
@@ -24,54 +34,84 @@ class RealtimeClient {
   Stream<Map<String, dynamic>> get presenceSnapshots => _presenceSnapshots.stream;
 
   void connect(String conversationId) {
-    final apiUri = Uri.parse(baseUrl);
-    final origin = apiUri.origin;
-    final socket = IO.io('$origin/realtime', IO.OptionBuilder()
-      .setTransports(['websocket'])
-      .setAuth({'token': token})
-      .enableReconnection()
-      .enableForceNew()
-      .build());
-    _socket = socket;
-    socket.onConnect((_) {
-      _connection.add(true);
-      socket.emit('conversation:join', {'conversationId': conversationId});
-    });
-    socket.onDisconnect((_) => _connection.add(false));
-    socket.onConnectError((_) => _connection.add(false));
-    socket.on('message:new', (data) {
-      if (data is Map) _messages.add(Map<String, dynamic>.from(data));
-    });
-    socket.on('message:deleted', (data) {
-      if (data is Map) _messageDeletions.add(Map<String, dynamic>.from(data));
-    });
-    socket.on('message:reaction', (data) {
-      if (data is Map) _reactions.add(Map<String, dynamic>.from(data));
-    });
-    socket.on('message:pinned', (data) {
-      if (data is Map) _pins.add(Map<String, dynamic>.from(data));
-    });
-    socket.on('message:receipt', (data) {
-      if (data is Map) _receipts.add(Map<String, dynamic>.from(data));
-    });
-    socket.on('presence:update', (data) {
-      if (data is Map) _presenceUpdates.add(Map<String, dynamic>.from(data));
-    });
-    socket.on('presence:snapshot', (data) {
-      if (data is Map) _presenceSnapshots.add(Map<String, dynamic>.from(data));
-    });
+    if (_disposed) return;
+    _conversationId = conversationId;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryAttempt = 0;
+    unawaited(_connectWithFreshToken());
+  }
+
+  Future<void> _connectWithFreshToken() async {
+    if (_disposed || _connecting) return;
+    _connecting = true;
+    try {
+      final token = await tokenProvider();
+      if (_disposed) return;
+      if (token == null || token.isEmpty) {
+        _connection.add(false);
+        _scheduleReconnect();
+        return;
+      }
+      _replaceSocket();
+      final apiUri = Uri.parse(baseUrl);
+      final socket = IO.io('\u0024{apiUri.origin}/realtime', IO.OptionBuilder()
+          .setTransports(['websocket'])
+          .setAuth({'token': token})
+          .disableReconnection()
+          .enableForceNew()
+          .build());
+      _socket = socket;
+      socket.onConnect((_) {
+        _retryAttempt = 0;
+        _connection.add(true);
+        final conversationId = _conversationId;
+        if (conversationId != null) socket.emit('conversation:join', {'conversationId': conversationId});
+      });
+      socket.onDisconnect((_) {
+        _connection.add(false);
+        if (!_replacingSocket) _scheduleReconnect();
+      });
+      socket.onConnectError((_) {
+        _connection.add(false);
+        if (!_replacingSocket) _scheduleReconnect();
+      });
+      socket.on('message:new', (data) { if (data is Map) _messages.add(Map<String, dynamic>.from(data)); });
+      socket.on('message:deleted', (data) { if (data is Map) _messageDeletions.add(Map<String, dynamic>.from(data)); });
+      socket.on('message:reaction', (data) { if (data is Map) _reactions.add(Map<String, dynamic>.from(data)); });
+      socket.on('message:pinned', (data) { if (data is Map) _pins.add(Map<String, dynamic>.from(data)); });
+      socket.on('message:receipt', (data) { if (data is Map) _receipts.add(Map<String, dynamic>.from(data)); });
+      socket.on('presence:update', (data) { if (data is Map) _presenceUpdates.add(Map<String, dynamic>.from(data)); });
+      socket.on('presence:snapshot', (data) { if (data is Map) _presenceSnapshots.add(Map<String, dynamic>.from(data)); });
+    } catch (_) {
+      if (!_disposed) { _connection.add(false); _scheduleReconnect(); }
+    } finally {
+      _connecting = false;
+    }
+  }
+
+  void _replaceSocket() {
+    _replacingSocket = true;
+    try { _socket?.dispose(); _socket = null; }
+    finally { _replacingSocket = false; }
+  }
+
+  void _scheduleReconnect() {
+    if (_disposed || _retryTimer?.isActive == true) return;
+    final exponent = math.min(_retryAttempt, 5);
+    final delay = Duration(seconds: math.min(30, 1 << exponent));
+    _retryAttempt++;
+    _retryTimer = Timer(delay, () { _retryTimer = null; unawaited(_connectWithFreshToken()); });
   }
 
   void dispose() {
-    _socket?.dispose();
-    _socket = null;
-    _messages.close();
-    _receipts.close();
-    _messageDeletions.close();
-    _reactions.close();
-    _pins.close();
-    _connection.close();
-    _presenceUpdates.close();
-    _presenceSnapshots.close();
+    if (_disposed) return;
+    _disposed = true;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _replaceSocket();
+    _messages.close(); _receipts.close(); _messageDeletions.close();
+    _reactions.close(); _pins.close(); _connection.close();
+    _presenceUpdates.close(); _presenceSnapshots.close();
   }
 }
