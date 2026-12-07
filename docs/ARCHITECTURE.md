@@ -80,3 +80,8 @@ Key-bundle lookup filters revoked devices and revoked installations, then revali
 ## Signed-prekey rotation
 
 An authenticated device may rotate its signed prekey using a compare-and-swap update bound to the expected immutable identity key and prior signed-prekey ID. The API rejects stale state and inactive/revoked devices, and does not expose a silent identity-key replacement operation. Signature verification remains a client responsibility of the selected audited protocol library; identity-key changes still need an explicit re-enrolment, peer warning and verification flow before E2EE can be enabled.
+
+
+## Peer identity change signals
+
+Device listings and public key bundles expose a SHA-256 fingerprint of each identity key's canonical base64 representation. A client can compare it with a locally persisted previously observed fingerprint and surface a key-change warning. The fingerprint is not an authentication mechanism: clients must calculate it independently, keep trusted history locally, and offer out-of-band verification. A server-returned fingerprint alone cannot prevent key substitution or establish peer trust.

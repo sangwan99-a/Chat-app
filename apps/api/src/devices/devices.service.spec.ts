@@ -291,6 +291,7 @@ describe('DevicesService', () => {
         signedPreKey: 'signed-prekey-public',
         signedPreKeyId: 7,
         signedPreKeySignature: 'signature',
+        identityKeyFingerprint: 'sha256:5639db03756c380a76cc1c27272cc54d6af409e98f95d3275612cb9adb9a0ba6',
         oneTimePreKey: { keyId: 42, publicKey: 'one-time-public' },
       }],
     });
@@ -391,6 +392,11 @@ describe('DevicesService', () => {
 
     await expect(service.getKeyBundle('requester-1', 'missing_user')).rejects.toThrow('User not found');
     expect(prisma.device.findMany).not.toHaveBeenCalled();
+  });
+
+  it('returns a stable SHA-256 fingerprint for a public identity key', async () => {
+    const result = await service.getKeyBundle('requester-1', 'Alice');
+    expect(result.devices[0].identityKeyFingerprint).toBe('sha256:5639db03756c380a76cc1c27272cc54d6af409e98f95d3275612cb9adb9a0ba6');
   });
 
   it('rotates a signed prekey only for the expected active device identity and prior key ID', async () => {

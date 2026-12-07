@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -119,6 +120,11 @@ export class DevicesService {
     }
   }
 
+  private identityKeyFingerprint(identityKey: string) {
+    // Hash the exact canonical base64 representation supplied at registration.
+    return `sha256:${createHash('sha256').update(identityKey, 'utf8').digest('hex')}`;
+  }
+
   async listMine(userId: string) {
     const devices = await this.prisma.device.findMany({
       where: { userId, revokedAt: null },
@@ -135,7 +141,14 @@ export class DevicesService {
         _count: { select: { oneTimePreKeys: { where: { consumedAt: null } } } },
       },
     });
-    return { devices };
+    return {
+      devices: devices.map((device) => ({
+        ...device,
+        identityKeyFingerprint: device.identityKey
+          ? this.identityKeyFingerprint(device.identityKey)
+          : null,
+      })),
+    };
   }
 
   async revoke(userId: string, deviceId: string) {
@@ -247,7 +260,11 @@ export class DevicesService {
         }
         return null;
       });
-      return { ...device, oneTimePreKey };
+      return {
+        ...device,
+        identityKeyFingerprint: this.identityKeyFingerprint(device.identityKey),
+        oneTimePreKey,
+      };
     }));
 
     return { username: username.toLowerCase(), devices: bundles };
