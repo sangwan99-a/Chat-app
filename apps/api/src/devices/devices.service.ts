@@ -242,18 +242,6 @@ export class DevicesService {
     });
     if (block) throw new NotFoundException('Key bundle unavailable');
 
-    const revokedDevices = await this.prisma.device.findMany({
-      where: {
-        userId: user.id,
-        revokedAt: { not: null },
-        installationId: { not: null },
-        identityKey: { not: null },
-      },
-      orderBy: { revokedAt: 'desc' },
-      take: 50,
-      select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
-    });
-
     const devices = await this.prisma.device.findMany({
       where: {
         userId: user.id,
@@ -265,6 +253,18 @@ export class DevicesService {
         signedPreKeySignature: { not: null },
       },
       select: { id: true, identityKey: true, signedPreKey: true, signedPreKeyId: true, signedPreKeySignature: true },
+    });
+
+    const revokedDevices = await this.prisma.device.findMany({
+      where: {
+        userId: user.id,
+        revokedAt: { not: null },
+        installationId: { not: null },
+        identityKey: { not: null },
+      },
+      orderBy: { revokedAt: 'desc' },
+      take: 50,
+      select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
     });
 
     const bundles = await Promise.all(devices.map(async (device) => {
