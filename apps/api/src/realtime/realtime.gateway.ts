@@ -83,6 +83,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       client.data.installationId = payload.did;
       client.data.userId = payload.sub;
       client.data.username = payload.username;
+      client.data.disconnected = false;
     } catch {
       client.disconnect(true);
       return;
@@ -96,8 +97,16 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         this.sessionChecksInFlight.add(client.id);
         void (async () => {
           try {
+            if (client.data.disconnected === true) return;
             if (!(await this.validateActiveSocketSession(client))) return;
+            if (client.data.disconnected === true) return;
             await this.redis.refreshSocketPresence(userId, client.id);
+            // Disconnect can race an in-flight Redis refresh. Re-remove the lease
+            // if the disconnect handler already ran, otherwise it can be recreated.
+            if (client.data.disconnected === true) {
+              const remainsOnline = await this.redis.removeSocketPresence(userId, client.id);
+              if (!remainsOnline) await this.publishPresence(userId, 'offline');
+            }
           } catch (error) {
             this.logger.warn(`Realtime session/presence refresh failed: ${error instanceof Error ? error.message : 'unknown error'}`);
             client.disconnect(true);
@@ -116,6 +125,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   async handleDisconnect(client: Socket) {
+    // Mark before awaiting Redis so an in-flight lease refresh cannot resurrect
+    // this socket after its presence has been removed.
+    client.data.disconnected = true;
     const timer = this.presenceTimers.get(client.id);
     if (timer) clearInterval(timer);
     this.presenceTimers.delete(client.id);
@@ -260,7 +272,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const userId = client.data.userId as string | undefined;
     const familyId = client.data.sessionFamilyId as string | undefined;
     const installationId = client.data.installationId as string | undefined;
-    if (!userId || !familyId || !installationId) {
+    if (client.data.disconnected === true || !userId || !familyId || !installationId) {
       client.disconnect(true);
       return false;
     }
