@@ -97,6 +97,39 @@ describe('RealtimeGateway', () => {
       expect(emit).toHaveBeenNthCalledWith(2, 'presence:update', { userId, status: 'offline' });
     });
 
+    it('removes a presence lease recreated by an in-flight refresh after disconnect', async () => {
+      let tick: (() => void) | undefined;
+      let finishRefresh: (() => void) | undefined;
+      const intervalSpy = jest.spyOn(global, 'setInterval').mockImplementation(((handler: () => void) => {
+        tick = handler;
+        return { unref: jest.fn() } as unknown as NodeJS.Timeout;
+      }) as typeof setInterval);
+      redis.refreshSocketPresence.mockImplementation(() => new Promise<void>((resolve) => {
+        finishRefresh = resolve;
+      }));
+      jwt.verifyAsync.mockResolvedValue({ sub: userId, username: 'alice', typ: 'access', sid: 'family-1', did: 'installation-1' });
+      const client = socket('socket-refresh-race');
+      client.handshake.auth = { token: 'valid-token' };
+
+      try {
+        await gateway.handleConnection(client);
+        expect(tick).toBeDefined();
+        tick!();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(redis.refreshSocketPresence).toHaveBeenCalledWith(userId, 'socket-refresh-race');
+
+        await gateway.handleDisconnect(client);
+        expect(redis.removeSocketPresence).toHaveBeenCalledTimes(1);
+        finishRefresh!();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+        expect(redis.removeSocketPresence).toHaveBeenCalledTimes(2);
+        expect(client.data.disconnected).toBe(true);
+      } finally {
+        intervalSpy.mockRestore();
+      }
+    });
+
     it('does not announce offline while another device remains connected', async () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
