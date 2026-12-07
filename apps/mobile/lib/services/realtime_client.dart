@@ -98,8 +98,8 @@ class RealtimeClient {
 
   void _scheduleReconnect() {
     if (_disposed || _retryTimer?.isActive == true) return;
-    final exponent = math.min(_retryAttempt, 5);
-    final delay = Duration(seconds: math.min(30, 1 << exponent));
+    final exponent = math.min(_retryAttempt, 5).toInt();
+    final delay = Duration(seconds: math.min(30, 1 << exponent).toInt());
     _retryAttempt++;
     _retryTimer = Timer(delay, () { _retryTimer = null; unawaited(_connectWithFreshToken()); });
   }
