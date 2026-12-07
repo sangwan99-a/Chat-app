@@ -25,7 +25,7 @@ describe('MessagesService', () => {
       user: { findUnique: jest.fn().mockResolvedValue({ readReceiptsEnabled: true }) },
       message: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
       reaction: { upsert: jest.fn(), deleteMany: jest.fn() },
-      messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
+      messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
@@ -189,6 +189,8 @@ describe('MessagesService', () => {
       });
       const tx = {
         message: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        messageReceipt: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+        reaction: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
         outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       };
       prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
@@ -201,6 +203,12 @@ describe('MessagesService', () => {
       expect(tx.message.updateMany).toHaveBeenCalledWith({
         where: { id: 'message-1', conversationId, senderId: userId, deletedAt: null },
         data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
+      });
+      expect(tx.messageReceipt.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: 'message-1' },
+      });
+      expect(tx.reaction.deleteMany).toHaveBeenCalledWith({
+        where: { messageId: 'message-1' },
       });
       expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({

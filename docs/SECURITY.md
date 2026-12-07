@@ -100,3 +100,9 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - Unsent conversation drafts are stored locally through the platform secure-storage plugin under conversation-scoped keys; the API never receives draft text.
 - Drafts are not synchronized or backed up by the server. Clearing a draft removes its secure-storage entry on the current installation only.
 - Secure-storage guarantees and platform configuration depend on the operating system/browser. Do not treat local drafts as end-to-end encrypted conversations or as recoverable backups.
+
+
+## Message deletion and retained metadata
+
+- Deleting a message atomically replaces its ciphertext with an empty tombstone, clears pin metadata, removes all delivery/read receipts and reactions for that message, and writes the realtime deletion event in the same database transaction.
+- The tombstone remains in history so clients can synchronize that a message was deleted; message content and associated per-user activity metadata are not retained by the server after deletion.

@@ -141,6 +141,10 @@ export class MessagesService {
         data: { deletedAt, ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
       });
       if (result.count === 1) {
+        // A deleted message must not retain auxiliary account-level activity.
+        // Keep the tombstone itself for history sync, but purge receipts/reactions.
+        await tx.messageReceipt.deleteMany({ where: { messageId } });
+        await tx.reaction.deleteMany({ where: { messageId } });
         await tx.outboxEvent.create({
           data: {
             eventType: 'message:deleted',

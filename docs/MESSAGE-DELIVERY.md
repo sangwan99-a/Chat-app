@@ -25,3 +25,8 @@
 ## Client pagination behavior
 
 The Flutter API client exposes the server `nextCursor` through `MessagePage`. Conversation threads only show **Load older messages** while a next page exists, update that state after loading, and preserve the cursor-based history boundary. Existing list-returning API callers remain supported.
+
+
+## Deletion cleanup
+
+Message deletion is a single database transaction: the message ciphertext is cleared, pin state is removed, associated delivery/read receipts and reactions are deleted, and a tombstone event is written to the outbox. The tombstone remains available to history pagination so clients can reconcile deletions after reconnect without retaining the deleted message's auxiliary activity records.
