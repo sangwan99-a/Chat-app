@@ -150,3 +150,10 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - A changed key is stored as pending while the prior fingerprint is retained. Repeated observations continue to report a key change; the client must not silently replace the prior identity.
 - The user may confirm a fingerprint only after comparing it through an independent channel. A stale confirmation is rejected if the pending fingerprint has changed.
 - This store is a safety-state primitive, not a complete verification UI, key-transparency system, signed-prekey verifier or E2EE implementation. The messaging composer remains disabled until the reviewed cryptographic protocol is integrated and the full peer-verification flow is shipped.
+
+
+## Peer-visible device revocation history
+
+- Key-bundle lookups return active public key bundles separately from a bounded roster of the latest 50 revoked device tombstones for the requested account. Tombstones contain only the device ID, optional label, locally reproducible identity-key fingerprint and revocation timestamp; revoked public keys, signed prekeys and one-time prekeys are never returned.
+- The direct-chat identity panel displays revoked device identities separately from active devices. This helps distinguish a device removal/replacement from a peer with no active key registrations. The roster is refreshed when the chat identity panel is refreshed or the conversation is opened; it is not a push notification or a guarantee that an offline peer has seen the revocation.
+- A revoked device ID must never be re-enrolled. A replacement is a new device identity and must be independently verified. This roster is an audit hint, not cryptographic proof that the account owner initiated revocation.

@@ -61,6 +61,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   String? _currentUserId;
   final TrustedPeerIdentityStore _peerIdentityStore = TrustedPeerIdentityStore();
   List<_PeerDeviceIdentityStatus> _peerIdentityStatuses = [];
+  List<Map<String, dynamic>> _revokedPeerDevices = [];
   bool _peerIdentityLoading = false;
   String? _peerIdentityError;
   String get _conversationId => widget.conversation['id'] as String;
@@ -491,6 +492,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (username == null || peerId == null || _currentUserId == null) {
       if (mounted) setState(() {
         _peerIdentityStatuses = [];
+        _revokedPeerDevices = [];
         _peerIdentityError = null;
       });
       return;
@@ -501,7 +503,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       _peerIdentityError = null;
     });
     try {
-      final bundles = await widget.api.keyBundles(username);
+      final roster = await widget.api.keyBundleRoster(username);
+      final rawBundles = roster['devices'];
+      final rawRevoked = roster['revokedDevices'];
+      final bundles = rawBundles is List
+          ? rawBundles.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+      final revoked = rawRevoked is List
+          ? rawRevoked.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
       final statuses = <_PeerDeviceIdentityStatus>[];
       for (final bundle in bundles) {
         final deviceId = bundle['id'];
@@ -521,6 +531,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       }
       if (mounted) setState(() {
         _peerIdentityStatuses = statuses;
+        _revokedPeerDevices = revoked;
         _peerIdentityError = null;
       });
     } catch (error) {
@@ -600,6 +611,35 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         if (!_peerIdentityLoading && _peerIdentityStatuses.isEmpty && _peerIdentityError == null)
           Text('No active public identity keys are registered for this peer.',
             style: theme.textTheme.bodySmall),
+        if (_revokedPeerDevices.isNotEmpty) ...[
+          const Divider(height: 18),
+          Row(children: [
+            Icon(Icons.no_accounts_outlined, size: 19, color: colorScheme.error),
+            const SizedBox(width: 8),
+            Expanded(child: Text(
+              'Revoked device identities (${_revokedPeerDevices.length})',
+              style: theme.textTheme.labelLarge?.copyWith(color: colorScheme.error),
+            )),
+          ]),
+          Text(
+            'These devices are no longer offered for new key exchanges. Verify any replacement device fingerprint independently.',
+            style: theme.textTheme.bodySmall,
+          ),
+          for (final revoked in _revokedPeerDevices) ...[
+            const SizedBox(height: 8),
+            Text(
+              (revoked['deviceLabel'] is String ? revoked['deviceLabel'] as String : 'Device') +
+              ' · revoked ' +
+              (revoked['revokedAt'] is String ? (revoked['revokedAt'] as String).split('T').first : 'date unavailable'),
+              style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            if (revoked['identityKeyFingerprint'] is String)
+              SelectableText(
+                revoked['identityKeyFingerprint'] as String,
+                style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+              ),
+          ],
+        ],
         for (final status in _peerIdentityStatuses) ...[
           const Divider(height: 18),
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

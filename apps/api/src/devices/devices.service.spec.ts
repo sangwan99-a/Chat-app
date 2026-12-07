@@ -442,6 +442,48 @@ describe('DevicesService', () => {
     expect(result.devices[0].identityKeyFingerprint).toBe('sha256:5639db03756c380a76cc1c27272cc54d6af409e98f95d3275612cb9adb9a0ba6');
   });
 
+  it('returns revoked device tombstones without exposing their public key material', async () => {
+    prisma.device.findMany
+      .mockResolvedValueOnce([{
+        id: 'active-device',
+        identityKey: 'identity-public',
+        signedPreKey: 'signed-prekey-public',
+        signedPreKeyId: 7,
+        signedPreKeySignature: 'signature',
+      }])
+      .mockResolvedValueOnce([{
+        id: 'revoked-device',
+        deviceLabel: 'Old phone',
+        identityKey: 'identity-public',
+        revokedAt: new Date('2026-12-01T10:00:00.000Z'),
+      }]);
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    const result = await service.getKeyBundle('requester-1', 'Alice');
+
+    expect(result.revokedDevices).toEqual([{
+      id: 'revoked-device',
+      deviceLabel: 'Old phone',
+      identityKeyFingerprint: 'sha256:5639db03756c380a76cc1c27272cc54d6af409e98f95d3275612cb9adb9a0ba6',
+      revokedAt: new Date('2026-12-01T10:00:00.000Z'),
+    }]);
+    expect(prisma.device.findMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        userId: 'user-1',
+        revokedAt: { not: null },
+        installationId: { not: null },
+        identityKey: { not: null },
+      },
+      orderBy: { revokedAt: 'desc' },
+      take: 50,
+      select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
+    });
+  });
+
   it('rotates a signed prekey only for the expected active device identity and prior key ID', async () => {
     prisma.device.updateMany.mockResolvedValue({ count: 1 });
 

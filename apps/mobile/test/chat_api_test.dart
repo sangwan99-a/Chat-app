@@ -273,6 +273,28 @@ void main() {
     api.dispose();
   });
 
+  test('key bundle roster exposes revoked-device tombstones without key material', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.url.path, '/api/v1/keys/alice');
+      return jsonResponse(200, {
+        'username': 'alice',
+        'devices': [{'id': 'new-device', 'identityKey': 'bmV3'}],
+        'revokedDevices': [{
+          'id': 'old-device',
+          'deviceLabel': 'Old phone',
+          'identityKeyFingerprint': 'sha256:' + List.filled(64, 'a').join(),
+          'revokedAt': '2026-12-01T10:00:00.000Z',
+        }],
+      });
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    final roster = await api.keyBundleRoster('alice');
+    expect((roster['devices'] as List).single['id'], 'new-device');
+    expect((roster['revokedDevices'] as List).single['id'], 'old-device');
+    api.dispose();
+  });
+
   test('device revocation uses the authenticated device endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {

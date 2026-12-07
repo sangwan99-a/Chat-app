@@ -37,3 +37,8 @@ Use the existing PostgreSQL, Redis, NestJS and Socket.IO stack. Do not introduce
 - Other installations belonging to the same account remain active.
 - Revoked E2EE keys are no longer offered to peers once the cryptographic device link is implemented.
 - No claim is made that remote revocation erases offline device secrets or that E2EE is active before client cryptography is verified.
+
+
+## Peer-visible revocation roster
+
+Key-bundle lookup now returns a separate, bounded list of up to 50 recently revoked device tombstones. Each tombstone includes the device ID, optional label, identity-key fingerprint and revocation time, but never returns revoked key material. The Flutter direct-conversation identity panel renders this history separately from active key bundles so a peer can see that a device was removed. This is fetched on conversation load/manual refresh, not delivered as a guaranteed push event. New devices remain first-seen/unverified and require independent fingerprint comparison.

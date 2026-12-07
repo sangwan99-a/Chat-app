@@ -242,6 +242,18 @@ export class DevicesService {
     });
     if (block) throw new NotFoundException('Key bundle unavailable');
 
+    const revokedDevices = await this.prisma.device.findMany({
+      where: {
+        userId: user.id,
+        revokedAt: { not: null },
+        installationId: { not: null },
+        identityKey: { not: null },
+      },
+      orderBy: { revokedAt: 'desc' },
+      take: 50,
+      select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
+    });
+
     const devices = await this.prisma.device.findMany({
       where: {
         userId: user.id,
@@ -293,6 +305,19 @@ export class DevicesService {
       };
     }));
 
-    return { username: username.toLowerCase(), devices: bundles };
+    return {
+      username: username.toLowerCase(),
+      devices: bundles,
+      // Public-key material is never returned for revoked devices. This
+      // tombstone roster lets peers distinguish removal from an empty list.
+      revokedDevices: revokedDevices
+        .filter((device) => device.revokedAt != null)
+        .map((device) => ({
+          id: device.id,
+          deviceLabel: device.deviceLabel,
+          identityKeyFingerprint: this.identityKeyFingerprint(device.identityKey),
+          revokedAt: device.revokedAt,
+        })),
+    };
   }
 }

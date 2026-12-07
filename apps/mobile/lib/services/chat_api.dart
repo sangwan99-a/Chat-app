@@ -259,8 +259,12 @@ class ChatApi {
 
   /// Fetches another user's public prekey bundles. The crypto layer must
   /// verify signedPreKeySignature and authenticate the identity key.
+  Future<Map<String, dynamic>> keyBundleRoster(String username) async {
+    return _request('GET', '/keys/${Uri.encodeComponent(username)}');
+  }
+
   Future<List<Map<String, dynamic>>> keyBundles(String username) async {
-    final result = await _request('GET', '/keys/${Uri.encodeComponent(username)}');
+    final result = await keyBundleRoster(username);
     final items = result['devices'];
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
