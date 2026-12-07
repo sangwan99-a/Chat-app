@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
+import { RegisterDeviceDto, RotateSignedPreKeyDto, UploadOneTimePreKeysDto } from './device.dto';
 
 @Injectable()
 export class DevicesService {
@@ -46,6 +46,38 @@ export class DevicesService {
       });
     });
     return { device };
+  }
+
+  async rotateSignedPreKey(userId: string, deviceId: string, dto: RotateSignedPreKeyDto) {
+    if (dto.signedPreKeyId === dto.expectedSignedPreKeyId) {
+      throw new BadRequestException('A signed prekey rotation must use a new key ID');
+    }
+
+    // The identity key is deliberately immutable through this endpoint. The
+    // caller supplies the identity it expects, and compare-and-swap prevents a
+    // stale client from rotating a key after another update or re-enrolment.
+    const updated = await this.prisma.device.updateMany({
+      where: {
+        id: deviceId,
+        userId,
+        revokedAt: null,
+        identityKey: dto.expectedIdentityKey,
+        signedPreKeyId: dto.expectedSignedPreKeyId,
+        installation: { is: { revokedAt: null } },
+      },
+      data: {
+        signedPreKeyId: dto.signedPreKeyId,
+        signedPreKey: dto.signedPreKey,
+        signedPreKeySignature: dto.signedPreKeySignature,
+        lastSeenAt: new Date(),
+      },
+    });
+
+    if (updated.count !== 1) {
+      throw new ConflictException('Device key state changed or device is inactive; refresh device keys before retrying');
+    }
+
+    return { rotated: true, signedPreKeyId: dto.signedPreKeyId };
   }
 
   async uploadOneTimePreKeys(userId: string, deviceId: string, dto: UploadOneTimePreKeysDto) {

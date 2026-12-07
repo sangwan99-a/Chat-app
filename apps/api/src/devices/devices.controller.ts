@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/c
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, AuthenticatedUser } from '../auth/jwt-auth.guard';
-import { RegisterDeviceDto, UploadOneTimePreKeysDto } from './device.dto';
+import { RegisterDeviceDto, RotateSignedPreKeyDto, UploadOneTimePreKeysDto } from './device.dto';
 import { DevicesService } from './devices.service';
 
 @Controller()
@@ -14,6 +14,16 @@ export class DevicesController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   register(@CurrentUser() user: AuthenticatedUser, @Body() dto: RegisterDeviceDto) {
     return this.devices.register(user.id, user.installationId, dto);
+  }
+
+  @Post('devices/:deviceId/signed-prekey')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  rotateSignedPreKey(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('deviceId') deviceId: string,
+    @Body() dto: RotateSignedPreKeyDto,
+  ) {
+    return this.devices.rotateSignedPreKey(user.id, deviceId, dto);
   }
 
   @Post('devices/:deviceId/one-time-prekeys')

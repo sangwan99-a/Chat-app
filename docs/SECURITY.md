@@ -126,3 +126,10 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - Key-bundle retrieval revalidates each candidate device inside the same database transaction that claims its one-time prekey. The conditional device update requires both the device and its parent installation to remain active.
 - The device-row write serializes key-bundle issuance against device revocation, which updates the same row and removes remaining one-time prekeys. If the device is no longer active, no one-time prekey is selected or consumed and the response contains no prekey for that device.
 - This is server-side lifecycle enforcement only. It does not verify signed-prekey signatures, authenticate identity keys, or provide peer identity verification; those require the selected Signal Protocol client implementation.
+
+
+## Signed-prekey rotation lifecycle
+
+- An authenticated device can replace its current signed prekey through `POST /api/v1/devices/:deviceId/signed-prekey`. The request must include the expected identity key and current signed-prekey ID; the API uses a conditional update requiring the device and parent installation to remain active and the stored identity/key ID to match.
+- The compare-and-swap update prevents stale clients from overwriting a newer signed prekey and does not provide an API for silently changing a device identity key. Identity-key replacement requires a separately designed, explicit re-enrolment and peer key-change workflow.
+- The API validates encoding and payload bounds but does not cryptographically verify the signed-prekey signature. Clients must verify signatures and peer identity with the eventual audited protocol implementation; this endpoint alone does not enable E2EE.

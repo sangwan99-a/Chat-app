@@ -59,6 +59,33 @@ export class RegisterDeviceDto {
 }
 
 
+export class RotateSignedPreKeyDto {
+  @IsString()
+  @IsBase64()
+  @MaxLength(2048)
+  expectedIdentityKey!: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  expectedSignedPreKeyId!: number;
+
+  @IsInt()
+  @Min(1)
+  @Max(2_147_483_647)
+  signedPreKeyId!: number;
+
+  @IsString()
+  @IsBase64()
+  @MaxLength(2048)
+  signedPreKey!: string;
+
+  @IsString()
+  @IsBase64()
+  @MaxLength(2048)
+  signedPreKeySignature!: string;
+}
+
 
 export class UploadOneTimePreKeysDto {
   @IsArray()

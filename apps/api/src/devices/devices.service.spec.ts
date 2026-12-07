@@ -392,4 +392,58 @@ describe('DevicesService', () => {
     await expect(service.getKeyBundle('requester-1', 'missing_user')).rejects.toThrow('User not found');
     expect(prisma.device.findMany).not.toHaveBeenCalled();
   });
+
+  it('rotates a signed prekey only for the expected active device identity and prior key ID', async () => {
+    prisma.device.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await service.rotateSignedPreKey('user-1', 'device-1', {
+      expectedIdentityKey: 'identity-public',
+      expectedSignedPreKeyId: 7,
+      signedPreKeyId: 8,
+      signedPreKey: 'next-signed-prekey',
+      signedPreKeySignature: 'next-signature',
+    });
+
+    expect(result).toEqual({ rotated: true, signedPreKeyId: 8 });
+    expect(prisma.device.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'device-1',
+        userId: 'user-1',
+        revokedAt: null,
+        identityKey: 'identity-public',
+        signedPreKeyId: 7,
+        installation: { is: { revokedAt: null } },
+      },
+      data: {
+        signedPreKeyId: 8,
+        signedPreKey: 'next-signed-prekey',
+        signedPreKeySignature: 'next-signature',
+        lastSeenAt: expect.any(Date),
+      },
+    });
+  });
+
+  it('rejects a signed prekey rotation when the prior key ID is stale or device is inactive', async () => {
+    prisma.device.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.rotateSignedPreKey('user-1', 'device-1', {
+      expectedIdentityKey: 'identity-public',
+      expectedSignedPreKeyId: 7,
+      signedPreKeyId: 8,
+      signedPreKey: 'next-signed-prekey',
+      signedPreKeySignature: 'next-signature',
+    })).rejects.toThrow('Device key state changed or device is inactive');
+  });
+
+  it('does not allow a signed prekey rotation to reuse its current key ID', async () => {
+    await expect(service.rotateSignedPreKey('user-1', 'device-1', {
+      expectedIdentityKey: 'identity-public',
+      expectedSignedPreKeyId: 7,
+      signedPreKeyId: 7,
+      signedPreKey: 'next-signed-prekey',
+      signedPreKeySignature: 'next-signature',
+    })).rejects.toThrow('must use a new key ID');
+    expect(prisma.device.updateMany).not.toHaveBeenCalled();
+  });
+
 });

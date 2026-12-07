@@ -75,3 +75,8 @@ The Flutter Socket.IO client disables automatic reconnect and retries with cappe
 ## Device-key bundle lifecycle
 
 Key-bundle lookup filters revoked devices and revoked installations, then revalidates each candidate device inside the same transaction used to claim its one-time prekey. The conditional update locks the device row against concurrent device revocation before any prekey is consumed. A device that is no longer active receives no prekey in the response. This is a server-side race and lifecycle safeguard; signature verification, identity-key change detection, peer verification and protocol session establishment remain client-side work and are not implemented yet.
+
+
+## Signed-prekey rotation
+
+An authenticated device may rotate its signed prekey using a compare-and-swap update bound to the expected immutable identity key and prior signed-prekey ID. The API rejects stale state and inactive/revoked devices, and does not expose a silent identity-key replacement operation. Signature verification remains a client responsibility of the selected audited protocol library; identity-key changes still need an explicit re-enrolment, peer warning and verification flow before E2EE can be enabled.
