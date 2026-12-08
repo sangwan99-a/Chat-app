@@ -156,6 +156,101 @@ void main() {
     );
   });
 
+  test('a newer third key replaces only the pending candidate and invalidates stale approval', () async {
+    final store = TrustedPeerIdentityStore(storage: MemorySecretStorage());
+    final thirdKey = base64Encode([9,  10, 11, 12]);
+    final first = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    await store.confirmVerified(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      expectedFingerprint: first.fingerprint,
+    );
+
+    final second = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: secondKey,
+    );
+    final third = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: thirdKey,
+    );
+
+    expect(third.status, PeerIdentityStatus.keyChanged);
+    expect(third.previousFingerprint, first.fingerprint);
+    expect(third.fingerprint, isNot(second.fingerprint));
+    expect(third.mayEncrypt, isFalse);
+    await expectLater(
+      store.confirmVerified(
+        accountId: account,
+        peerUserId: peer,
+        peerDeviceId: device,
+        expectedFingerprint: second.fingerprint,
+      ),
+      throwsStateError,
+    );
+
+    await store.confirmVerified(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      expectedFingerprint: third.fingerprint,
+    );
+    final accepted = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: thirdKey,
+    );
+    expect(accepted.status, PeerIdentityStatus.verified);
+    expect(accepted.mayEncrypt, isTrue);
+  });
+
+  test('forgetting a peer device removes only that device identity history', () async {
+    final store = TrustedPeerIdentityStore(storage: MemorySecretStorage());
+    await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: 'device-2',
+      identityKeyBase64: firstKey,
+    );
+
+    await store.forgetPeer(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+    );
+    final forgotten = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: device,
+      identityKeyBase64: firstKey,
+    );
+    final retained = await store.observe(
+      accountId: account,
+      peerUserId: peer,
+      peerDeviceId: 'device-2',
+      identityKeyBase64: firstKey,
+    );
+    expect(forgotten.status, PeerIdentityStatus.firstSeenUnverified);
+    expect(retained.status, PeerIdentityStatus.unchangedUnverified);
+  });
+
   test('identities are isolated by account, peer and device', () async {
     final store = TrustedPeerIdentityStore(storage: MemorySecretStorage());
     await store.observe(
