@@ -8,6 +8,7 @@ import {
   IsString,
   Max,
   MaxLength,
+  MinLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -22,6 +23,7 @@ export class OneTimePreKeyDto {
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   publicKey!: string;
 }
 
@@ -34,11 +36,13 @@ export class RegisterDeviceDto {
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   identityKey!: string;
 
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   signedPreKey!: string;
 
   @IsInt()
@@ -49,6 +53,7 @@ export class RegisterDeviceDto {
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   signedPreKeySignature!: string;
 
   @IsArray()
@@ -63,6 +68,7 @@ export class RotateSignedPreKeyDto {
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   expectedIdentityKey!: string;
 
   @IsInt()
