@@ -160,7 +160,12 @@ export class DevicesService {
 
   async listMine(userId: string) {
     const devices = await this.prisma.device.findMany({
-      where: { userId, revokedAt: null },
+      where: {
+        userId,
+        revokedAt: null,
+        installationId: { not: null },
+        installation: { is: { revokedAt: null } },
+      },
       orderBy: { createdAt: 'asc' },
       select: {
         id: true,

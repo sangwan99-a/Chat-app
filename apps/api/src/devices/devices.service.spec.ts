@@ -495,6 +495,21 @@ describe('DevicesService', () => {
     expect(result.devices[0].identityKeyFingerprint).toBe('sha256:5639db03756c380a76cc1c27272cc54d6af409e98f95d3275612cb9adb9a0ba6');
   });
 
+  it('lists only devices attached to active client installations', async () => {
+    prisma.device.findMany.mockResolvedValue([]);
+
+    await service.listMine('user-1');
+
+    expect(prisma.device.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        userId: 'user-1',
+        revokedAt: null,
+        installationId: { not: null },
+        installation: { is: { revokedAt: null } },
+      },
+    }));
+  });
+
   it('returns revoked device tombstones without exposing their public key material', async () => {
     prisma.device.findMany
       .mockResolvedValueOnce([{

@@ -163,3 +163,8 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 - Key-bundle lookups return active public key bundles separately from a bounded roster of the latest 50 revoked device tombstones for the requested account. Tombstones contain only the device ID, optional label, locally reproducible identity-key fingerprint and revocation timestamp; revoked public keys, signed prekeys and one-time prekeys are never returned.
 - The direct-chat identity panel displays revoked device identities separately from active devices. This helps distinguish a device removal/replacement from a peer with no active key registrations. The roster is refreshed when the conversation opens, when the app resumes, after a realtime reconnect, or when the user manually refreshes the identity panel; overlapping refresh requests are coalesced so a lifecycle transition cannot be silently lost. It is not a push notification or a guarantee that an offline peer has seen the revocation.
 - A revoked device ID must never be re-enrolled. A replacement is a new device identity and must be independently verified. This roster is an audit hint, not cryptographic proof that the account owner initiated revocation.
+
+
+## Active device inventory
+
+- The authenticated device inventory endpoint returns only non-revoked cryptographic devices linked to a non-revoked client installation. This is defense in depth for legacy, partially migrated or inconsistent records; installation revocation also revokes its device records transactionally.
