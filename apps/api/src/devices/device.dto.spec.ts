@@ -33,8 +33,8 @@ describe('device key DTO validation', () => {
       expectedIdentityKey: 'AA=',
       expectedSignedPreKeyId: 1,
       signedPreKeyId: 2,
-      signedPreKey: 'AA==',
-      signedPreKeySignature: 'AQ==',
+      signedPreKey: 'AA=',
+      signedPreKeySignature: 'AQ=',
     });
     const errors = await validate(rotation);
     expect(errors.map((error) => error.property)).toContain('expectedIdentityKey');

@@ -84,11 +84,13 @@ export class RotateSignedPreKeyDto {
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   signedPreKey!: string;
 
   @IsString()
   @IsBase64()
   @MaxLength(2048)
+  @MinLength(4)
   signedPreKeySignature!: string;
 }
 
