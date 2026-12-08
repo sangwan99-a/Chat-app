@@ -29,7 +29,7 @@ class ChatThreadPage extends StatefulWidget {
   State<ChatThreadPage> createState() => _ChatThreadPageState();
 }
 
-class _ChatThreadPageState extends State<ChatThreadPage> {
+class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObserver {
   late Future<List<Map<String, dynamic>>> _history;
   RealtimeClient? _realtime;
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
@@ -66,6 +66,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _peerRosterRollbackDetected = false;
   int? _peerRosterVersion;
   bool _peerIdentityLoading = false;
+  bool _peerIdentityRefreshQueued = false;
   String? _peerIdentityError;
   String get _conversationId => widget.conversation['id'] as String;
   static const _reactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏'];
@@ -73,6 +74,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _history = _loadHistory();
     _loadDraft();
     _startRealtime();
@@ -241,6 +243,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
   Future<void> _syncAfterReconnect() async {
+    unawaited(_refreshPeerIdentityStatuses());
     try {
       final page = await widget.api.messagesPage(_conversationId);
       if (!mounted) return;
@@ -432,6 +435,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
     _deletionSubscription?.cancel();
@@ -489,6 +493,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     return null;
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshPeerIdentityStatuses());
+    }
+  }
+
   Future<void> _refreshPeerIdentityStatuses() async {
     final username = _directPeerUsername;
     final peerId = _directPeerUserId;
@@ -500,7 +511,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       });
       return;
     }
-    if (_peerIdentityLoading) return;
+    if (_peerIdentityLoading) {
+      _peerIdentityRefreshQueued = true;
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _peerIdentityLoading = true;
       _peerIdentityError = null;
@@ -550,7 +565,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     } catch (error) {
       if (mounted) setState(() => _peerIdentityError = 'Could not check peer identity: $error');
     } finally {
-      if (mounted) setState(() => _peerIdentityLoading = false);
+      if (mounted) {
+        setState(() => _peerIdentityLoading = false);
+        if (_peerIdentityRefreshQueued) {
+          _peerIdentityRefreshQueued = false;
+          unawaited(_refreshPeerIdentityStatuses());
+        }
+      }
     }
   }
 
