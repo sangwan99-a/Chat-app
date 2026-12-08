@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
@@ -243,7 +244,53 @@ class ChatApi {
   Future<List<Map<String, dynamic>>> devices() async {
     final result = await _request('GET', '/devices/me');
     final items = result['devices'];
-    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+    if (items is! List) {
+      throw const ChatApiException('The server returned an invalid device inventory.');
+    }
+    final ids = <String>{};
+    final devices = <Map<String, dynamic>>[];
+    for (final item in items) {
+      if (item is! Map<String, dynamic>) {
+        throw const ChatApiException('The server returned an invalid device entry.');
+      }
+      final id = item['id'];
+      final label = item['deviceLabel'];
+      final identityKey = item['identityKey'];
+      final signedPreKey = item['signedPreKey'];
+      final signedPreKeyId = item['signedPreKeyId'];
+      final signature = item['signedPreKeySignature'];
+      final fingerprint = item['identityKeyFingerprint'];
+      final createdAt = item['createdAt'];
+      final lastSeenAt = item['lastSeenAt'];
+      final count = item['_count'];
+      if (id is! String || id.isEmpty || !ids.add(id) ||
+          label is! String || label.isEmpty ||
+          identityKey is! String || signedPreKey is! String ||
+          signedPreKeyId is! int || signedPreKeyId < 0 ||
+          signature is! String || signature.isEmpty ||
+          fingerprint is! String ||
+          createdAt is! String || DateTime.tryParse(createdAt) == null ||
+          lastSeenAt is! String || DateTime.tryParse(lastSeenAt) == null ||
+          count is! Map || count['oneTimePreKeys'] is! int ||
+          (count['oneTimePreKeys'] as int) < 0) {
+        throw const ChatApiException('The server returned an incomplete or malformed device entry.');
+      }
+      try {
+        final decoded = base64Decode(identityKey);
+        if (decoded.isEmpty || base64Encode(decoded) != identityKey) {
+          throw const FormatException();
+        }
+      } on FormatException {
+        throw const ChatApiException('The server returned an invalid device identity key.');
+      }
+      final expectedFingerprint =
+          'sha256:${sha256.convert(utf8.encode(identityKey))}';
+      if (fingerprint != expectedFingerprint) {
+        throw const ChatApiException('The server returned a mismatched device identity fingerprint.');
+      }
+      devices.add(item);
+    }
+    return devices;
   }
 
   Future<Map<String, dynamic>> uploadOneTimePreKeys({

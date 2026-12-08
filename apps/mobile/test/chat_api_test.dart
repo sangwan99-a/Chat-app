@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:crypto/crypto.dart';
 
 import 'package:chat/services/chat_api.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -258,7 +259,16 @@ void main() {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
       if (request.url.path.endsWith('/devices/me')) {
-        return jsonResponse(200, {'devices': [{'id': 'device-1'}]});
+        return jsonResponse(200, {'devices': [{
+          'id': 'device-1', 'deviceLabel': 'This phone',
+          'identityKey': 'aWRlbnRpdHk=',
+          'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 7,
+          'signedPreKeySignature': 'c2lnbmF0dXJl',
+          'identityKeyFingerprint': 'sha256:${sha256.convert(utf8.encode('aWRlbnRpdHk='))}',
+          'createdAt': '2026-12-08T10:00:00.000Z',
+          'lastSeenAt': '2026-12-08T10:00:00.000Z',
+          '_count': {'oneTimePreKeys': 12},
+        }]});
       }
       expect(request.url.path, '/api/v1/keys/alice');
       return jsonResponse(200, {'username': 'alice', 'deviceRosterVersion': 1,
@@ -275,6 +285,33 @@ void main() {
 
     expect((await api.devices()).single['id'], 'device-1');
     expect((await api.keyBundles('alice')).single['identityKey'], 'cHVibGlj');
+    api.dispose();
+  });
+
+  test('device inventory rejects incomplete entries and mismatched identity fingerprints', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var entry = <String, dynamic>{
+      'id': 'device-1', 'deviceLabel': 'Phone',
+      'identityKey': 'aWRlbnRpdHk=', 'signedPreKey': 'c2lnbmVk',
+      'signedPreKeyId': 7, 'signedPreKeySignature': 'c2lnbmF0dXJl',
+      'identityKeyFingerprint': 'sha256:${sha256.convert(utf8.encode('wrong'))}',
+      'createdAt': '2026-12-08T10:00:00.000Z',
+      'lastSeenAt': '2026-12-08T10:00:00.000Z',
+      '_count': {'oneTimePreKeys': 2},
+    };
+    final client = MockClient((_) async => jsonResponse(200, {'devices': [entry]}));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.devices(), throwsA(isA<ChatApiException>()));
+    entry = {
+      'id': 'device-1', 'deviceLabel': 'Phone',
+      'identityKey': 'aWRlbnRpdHk=', 'signedPreKey': 'c2lnbmVk',
+      'signedPreKeyId': 7, 'signedPreKeySignature': 'c2lnbmF0dXJl',
+      'identityKeyFingerprint': 'sha256:${sha256.convert(utf8.encode('aWRlbnRpdHk='))}',
+      'createdAt': 'not-a-date', 'lastSeenAt': '2026-12-08T10:00:00.000Z',
+      '_count': {'oneTimePreKeys': 2},
+    };
+    await expectLater(api.devices(), throwsA(isA<ChatApiException>()));
     api.dispose();
   });
 
