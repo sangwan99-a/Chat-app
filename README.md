@@ -20,7 +20,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 
 ```text
 apps/
-  mobile/       Flutter client (Android, iOS, Web)
+  mobile/       Flutter client (Android, iOS, Web, Windows, macOS, Linux)
   api/          NestJS backend
 infra/          Local development infrastructure
 docs/           Architecture, security and API decisions
@@ -36,7 +36,7 @@ The project follows a zero-cost, no-new-account rule: no paid services, required
 
 ## Getting started
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The encrypted attachment design and its implementation gates are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
+The local setup scripts generate the missing Flutter platform runners and wait for healthy local services before migrations/tests. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The encrypted attachment design and its implementation gates are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
 
 ## Security
 

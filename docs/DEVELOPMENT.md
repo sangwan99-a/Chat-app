@@ -25,7 +25,7 @@ bash scripts/setup-local.sh
 
 Prerequisites: Git, Node.js 22+, npm, Docker with Compose, and Flutter stable. These tools are installed locally once; no cloud account is needed.
 
-The scripts start PostgreSQL on `localhost:5432`, Redis on `localhost:6379`, and MinIO on `localhost:9000` (console: `localhost:9001`). The API connects to Redis at `REDIS_URL` and will not start if Redis is unavailable, because request throttling is shared through Redis. Compose credentials are for local development only and must be changed before any shared deployment.
+The scripts wait for PostgreSQL and Redis health checks before running migrations or tests. They also generate any missing Flutter platform runners locally. The scripts start PostgreSQL on `localhost:5432`, Redis on `localhost:6379`, and MinIO on `localhost:9000` (console: `localhost:9001`). The API connects to Redis at `REDIS_URL` and will not start if Redis is unavailable, because request throttling is shared through Redis. Compose credentials are for local development only and must be changed before any shared deployment.
 
 ## API
 
@@ -61,7 +61,13 @@ flutter pub get
 flutter run -d chrome
 ```
 
-For native targets, configure the platform toolchain and run on an emulator or device.
+The repository stores the shared Dart source but does not check in generated platform runners. Generate all six runners before building or running a target:
+
+```bash
+flutter create --platforms=android,ios,web,windows,macos,linux .
+```
+
+The local setup scripts perform this generation automatically. Android/iOS require their respective SDK/toolchains; Windows, macOS and Linux desktop builds require the matching host operating system and toolchain. Generating a runner does not certify signing, secure-storage behavior, release packaging or E2EE.
 
 ## Important
 

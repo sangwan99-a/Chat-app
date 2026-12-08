@@ -5,8 +5,9 @@ Targets Android, iOS, Web, Windows, macOS and Linux.
 ## Run locally
 
 ```bash
+flutter create --platforms=android,ios,web,windows,macos,linux .
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://localhost:3000/api/v1
+flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:3000/api/v1
 ```
 
 For the Android emulator use `http://10.0.2.2:3000/api/v1`. For a physical device use the development machine's LAN IP and allow the API port. Web builds require an API origin allowed by backend `CORS_ORIGINS`.
@@ -52,13 +53,13 @@ The client connects to the `/realtime` Socket.IO namespace with its bearer acces
 
 ## Native platform generation
 
-The repository currently contains the shared Flutter `lib/`, `test/` and package manifest, but does not yet check in generated native platform folders. From this directory, generate the six platform runners before attempting device builds:
+The repository contains the shared Flutter `lib/`, `test/` and package manifest; generated platform runners are created locally to avoid committing machine/toolchain-specific scaffolding. From this directory, generate the six platform runners before attempting device builds:
 
 ```bash
 flutter create --platforms=android,ios,web,windows,macos,linux .
 ```
 
-Review the generated changes before committing them. This creates the Android Gradle/manifest and iOS Runner files needed for platform-specific configuration; do not replace the app's existing Dart source.
+This creates the Android Gradle/manifest, iOS Runner, Web, Windows, macOS and Linux runner files needed for platform-specific configuration; it does not replace the app's Dart source. The repository's one-command setup scripts run this command automatically. Native builds still require the matching platform SDK and host operating system.
 
 ## Notifications
 

@@ -11,6 +11,17 @@ for command in node npm docker flutter; do
   }
 done
 
+NODE_MAJOR="$(node -p "Number(process.versions.node.split('.')[0])")"
+if (( NODE_MAJOR < 22 )); then
+  echo "Node.js 22 or newer is required (found $(node --version))." >&2
+  exit 1
+fi
+
+docker compose version >/dev/null 2>&1 || {
+  echo "Docker Compose v2 is required. Enable the Compose plugin, then rerun." >&2
+  exit 1
+}
+
 if [[ ! -f .env ]]; then
   cp .env.example .env
 fi
@@ -24,7 +35,8 @@ fi
 # Nest and Prisma run from apps/api, so mirror local-only config there.
 cp .env apps/api/.env
 
-docker compose up -d
+# Wait for PostgreSQL and Redis health checks before Prisma or API work starts.
+docker compose up -d --wait --wait-timeout 120
 
 (
   cd apps/api
@@ -37,6 +49,8 @@ docker compose up -d
 
 (
   cd apps/mobile
+  # The repository keeps shared Dart source only; generate missing native/web runners.
+  flutter create --platforms=android,ios,web,windows,macos,linux .
   flutter pub get
   flutter analyze
   flutter test
