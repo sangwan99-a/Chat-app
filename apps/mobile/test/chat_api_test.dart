@@ -452,18 +452,33 @@ void main() {
 
   test('key bundle roster rejects malformed optional one-time prekeys', () async {
     final store = MemoryTokenStore()..token = 'access-token';
+    var oneTimePreKey = <String, dynamic>{
+      'keyId': -1, 'publicKey': 'b25lLXRpbWU=',
+    };
+    var signedPreKeyId = 1;
     final client = MockClient((_) async => jsonResponse(200, {
       'username': 'alice', 'deviceRosterVersion': 7,
       'devices': [{
         'id': 'device-1', 'identityKey': 'aWRlbnRpdHk=',
-        'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 1,
+        'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': signedPreKeyId,
         'signedPreKeySignature': 'c2lnbmF0dXJl',
-        'oneTimePreKey': {'keyId': -1, 'publicKey': 'b25lLXRpbWU='},
+        'oneTimePreKey': oneTimePreKey,
       }],
       'revokedDevices': [],
     }));
     final api = ChatApi(client: client, tokenStore: store,
       baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    oneTimePreKey = {'keyId': 0, 'publicKey': 'b25lLXRpbWU='};
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    oneTimePreKey = {'keyId': 1, 'publicKey': 'not-base64!'};
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    oneTimePreKey = {'keyId': 1, 'publicKey': 'b25lLXRpbWU='};
+    signedPreKeyId = 0;
     await expectLater(api.keyBundleRoster('alice'),
       throwsA(isA<ChatApiException>()));
     api.dispose();

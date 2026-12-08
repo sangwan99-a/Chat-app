@@ -267,7 +267,7 @@ class ChatApi {
           (label != null && label is! String) ||
           (label is String && label.isEmpty) ||
           identityKey is! String || signedPreKey is! String ||
-          signedPreKeyId is! int || signedPreKeyId < 0 ||
+          signedPreKeyId is! int || signedPreKeyId < 1 ||
           signature is! String || signature.isEmpty ||
           fingerprint is! String ||
           createdAt is! String || DateTime.tryParse(createdAt) == null ||
@@ -331,14 +331,14 @@ class ChatApi {
           item['id'] is! String || (item['id'] as String).isEmpty ||
           item['identityKey'] is! String || (item['identityKey'] as String).isEmpty ||
           item['signedPreKey'] is! String || (item['signedPreKey'] as String).isEmpty ||
-          item['signedPreKeyId'] is! int || (item['signedPreKeyId'] as int) < 0 ||
+          item['signedPreKeyId'] is! int || (item['signedPreKeyId'] as int) < 1 ||
           item['signedPreKeySignature'] is! String ||
           (item['signedPreKeySignature'] as String).isEmpty ||
           (item['deviceLabel'] != null && item['deviceLabel'] is! String) ||
           (item['oneTimePreKey'] != null &&
               (item['oneTimePreKey'] is! Map<String, dynamic> ||
                   (item['oneTimePreKey'] as Map<String, dynamic>)['keyId'] is! int ||
-                  ((item['oneTimePreKey'] as Map<String, dynamic>)['keyId'] as int) < 0 ||
+                  ((item['oneTimePreKey'] as Map<String, dynamic>)['keyId'] as int) < 1 ||
                   (item['oneTimePreKey'] as Map<String, dynamic>)['publicKey'] is! String ||
                   ((item['oneTimePreKey'] as Map<String, dynamic>)['publicKey'] as String).isEmpty)) ||
           !activeIds.add(item['id'] as String)) {
@@ -347,6 +347,13 @@ class ChatApi {
       _requireCanonicalBase64(item['identityKey'] as String, 'peer identity key');
       _requireCanonicalBase64(item['signedPreKey'] as String, 'peer signed prekey');
       _requireCanonicalBase64(item['signedPreKeySignature'] as String, 'peer signed prekey signature');
+      final oneTimePreKey = item['oneTimePreKey'];
+      if (oneTimePreKey != null) {
+        _requireCanonicalBase64(
+          (oneTimePreKey as Map<String, dynamic>)['publicKey'] as String,
+          'peer one-time prekey',
+        );
+      }
     }
 
     final revokedIds = <String>{};
