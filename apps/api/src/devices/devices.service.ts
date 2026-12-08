@@ -233,7 +233,7 @@ export class DevicesService {
   async getKeyBundle(requesterId: string, username: string) {
     const user = await this.prisma.user.findUnique({
       where: { username: username.toLowerCase() },
-      select: { id: true, deviceRosterVersion: true },
+      select: { id: true },
     });
     if (!user) throw new NotFoundException('User not found');
 
@@ -311,10 +311,19 @@ export class DevicesService {
       };
     }));
 
+    // Read the revision after assembling the roster. If a registration or
+    // revocation commits while device rows are being fetched, this response
+    // carries the newer revision and prompts the peer to review the snapshot.
+    const latestRoster = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { deviceRosterVersion: true },
+    });
+    if (!latestRoster) throw new NotFoundException('User not found');
+
     return {
       username: username.toLowerCase(),
       // Monotonic account-level roster revision: a change signal, not proof of identity.
-      deviceRosterVersion: user.deviceRosterVersion,
+      deviceRosterVersion: latestRoster.deviceRosterVersion,
       devices: bundles,
       // Public-key material is never returned for revoked devices. This
       // tombstone roster lets peers distinguish removal from an empty list.

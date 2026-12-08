@@ -60,6 +60,9 @@ describe('DevicesService', () => {
       where: { userId: 'user-1', installationId: 'installation-1', revokedAt: null },
       select: { id: true },
     });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' }, data: { deviceRosterVersion: { increment: 1 } },
+    });
     expect(tx.device.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         userId: 'user-1',
@@ -212,6 +215,9 @@ describe('DevicesService', () => {
       where: { id: 'device-1', userId: 'user-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' }, data: { deviceRosterVersion: { increment: 1 } },
+    });
     expect(tx.oneTimePreKey.deleteMany).toHaveBeenCalledWith({ where: { deviceId: 'device-1' } });
   });
 
@@ -252,6 +258,9 @@ describe('DevicesService', () => {
     expect(tx.device.updateMany).toHaveBeenCalledWith({
       where: { userId: 'user-1', installationId: 'installation-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' }, data: { deviceRosterVersion: { increment: 1 } },
     });
     expect(tx.oneTimePreKey.deleteMany).toHaveBeenCalledWith({
       where: { deviceId: { in: ['device-1'] } },
@@ -436,6 +445,20 @@ describe('DevicesService', () => {
 
     await expect(service.getKeyBundle('requester-1', 'missing_user')).rejects.toThrow('User not found');
     expect(prisma.device.findMany).not.toHaveBeenCalled();
+  });
+
+  it('reads the roster revision after assembling the device snapshot', async () => {
+    prisma.user.findUnique
+      .mockResolvedValueOnce({ id: 'user-1' })
+      .mockResolvedValueOnce({ deviceRosterVersion: 3 });
+
+    const result = await service.getKeyBundle('requester-1', 'Alice');
+
+    expect(result.deviceRosterVersion).toBe(3);
+    expect(prisma.user.findUnique).toHaveBeenNthCalledWith(2, {
+      where: { id: 'user-1' },
+      select: { deviceRosterVersion: true },
+    });
   });
 
   it('returns a stable SHA-256 fingerprint for a public identity key', async () => {
