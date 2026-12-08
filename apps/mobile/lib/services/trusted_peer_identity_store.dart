@@ -62,20 +62,36 @@ class TrustedPeerIdentityStore {
     final key = _rosterStorageKey(accountId, peerUserId);
     final raw = await _storage.read(key);
     if (raw == null) {
-      await _storage.write(key, jsonEncode({'version': 1, 'highest': version, 'acknowledged': version}));
+      await _storage.write(key, jsonEncode({
+        'version': 1, 'highest': version, 'acknowledged': version,
+        'rollbackObserved': false,
+      }));
       return PeerRosterObservation(changed: false, rollbackDetected: false, highestVersion: version);
     }
     final record = _decodeRosterRecord(raw);
     final highest = record['highest'] as int;
     final acknowledged = record['acknowledged'] as int;
-    final rollback = version < highest;
     final nextHighest = version > highest ? version : highest;
-    if (nextHighest != highest) {
-      await _storage.write(key, jsonEncode({'version': 1, 'highest': nextHighest, 'acknowledged': acknowledged}));
+    // Persist a rollback warning across subsequent reads. A single lower
+    // response must not make the warning disappear on the next normal read.
+    // Clear it only after the server again reaches the highest revision seen.
+    final rollbackObserved = version < highest
+        ? true
+        : version >= highest
+            ? false
+            : record['rollbackObserved'] == true;
+    if (nextHighest != highest ||
+        rollbackObserved != (record['rollbackObserved'] == true)) {
+      await _storage.write(key, jsonEncode({
+        'version': 1,
+        'highest': nextHighest,
+        'acknowledged': acknowledged,
+        'rollbackObserved': rollbackObserved,
+      }));
     }
     return PeerRosterObservation(
       changed: nextHighest > acknowledged,
-      rollbackDetected: rollback,
+      rollbackDetected: rollbackObserved,
       highestVersion: nextHighest,
     );
   }
@@ -96,7 +112,10 @@ class TrustedPeerIdentityStore {
     if (highest != expectedVersion) {
       throw StateError('Peer device roster changed; refresh and review the latest list.');
     }
-    await _storage.write(key, jsonEncode({'version': 1, 'highest': highest, 'acknowledged': highest}));
+    await _storage.write(key, jsonEncode({
+      'version': 1, 'highest': highest, 'acknowledged': highest,
+      'rollbackObserved': record['rollbackObserved'] == true,
+    }));
   }
 
   /// SHA-256 over the exact base64 text received for the public identity key.
@@ -253,7 +272,9 @@ class TrustedPeerIdentityStore {
       if (value is! Map<String, dynamic> || value['version'] != 1 ||
           value['highest'] is! int || value['highest'] < 0 ||
           value['acknowledged'] is! int || value['acknowledged'] < 0 ||
-          value['acknowledged'] > value['highest']) throw const FormatException();
+          value['acknowledged'] > value['highest'] ||
+          (value.containsKey('rollbackObserved') &&
+              value['rollbackObserved'] is! bool)) throw const FormatException();
       return value;
     } on FormatException {
       throw const FormatException('Stored peer roster record is corrupted.');
