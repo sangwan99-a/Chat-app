@@ -37,7 +37,7 @@ export class DevicesService {
           );
         }
 
-        return tx.device.create({
+        const created = await tx.device.create({
           data: {
             userId,
             installationId,
@@ -61,6 +61,8 @@ export class DevicesService {
             _count: { select: { oneTimePreKeys: true } },
           },
         });
+        await tx.user.update({ where: { id: userId }, data: { deviceRosterVersion: { increment: 1 } } });
+        return created;
       });
     } catch (error) {
       // The partial unique index closes the concurrent-registration race.
@@ -185,6 +187,7 @@ export class DevicesService {
         data: { revokedAt: now },
       });
       if (result.count !== 1) throw new NotFoundException('Active device not found');
+      await tx.user.update({ where: { id: userId }, data: { deviceRosterVersion: { increment: 1 } } });
       await tx.oneTimePreKey.deleteMany({ where: { deviceId } });
     });
     return { revoked: true, accountSessionsRevoked: false };
@@ -208,8 +211,11 @@ export class DevicesService {
       });
       if (revoked.count !== 1) throw new NotFoundException('Active installation not found');
       await tx.refreshSession.updateMany({ where: { userId, installationId, revokedAt: null }, data: { revokedAt: now } });
-      const devices = await tx.device.findMany({ where: { userId, installationId }, select: { id: true } });
+      const devices = await tx.device.findMany({ where: { userId, installationId, revokedAt: null }, select: { id: true } });
       await tx.device.updateMany({ where: { userId, installationId, revokedAt: null }, data: { revokedAt: now } });
+      if (devices.length > 0) {
+        await tx.user.update({ where: { id: userId }, data: { deviceRosterVersion: { increment: 1 } } });
+      }
       await tx.oneTimePreKey.deleteMany({ where: { deviceId: { in: devices.map((device) => device.id) } } });
     });
     // Publish only after the database transaction commits. Every API replica
@@ -227,7 +233,7 @@ export class DevicesService {
   async getKeyBundle(requesterId: string, username: string) {
     const user = await this.prisma.user.findUnique({
       where: { username: username.toLowerCase() },
-      select: { id: true },
+      select: { id: true, deviceRosterVersion: true },
     });
     if (!user) throw new NotFoundException('User not found');
 
@@ -307,6 +313,8 @@ export class DevicesService {
 
     return {
       username: username.toLowerCase(),
+      // Monotonic account-level roster revision: a change signal, not proof of identity.
+      deviceRosterVersion: user.deviceRosterVersion,
       devices: bundles,
       // Public-key material is never returned for revoked devices. This
       // tombstone roster lets peers distinguish removal from an empty list.

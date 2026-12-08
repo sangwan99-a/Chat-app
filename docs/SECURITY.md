@@ -154,6 +154,10 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 
 ## Peer-visible device revocation history
 
+- Each account has a monotonically increasing `deviceRosterVersion`, incremented in the same database transaction as a new device registration or a device/installation revocation that affects at least one active cryptographic device. Key-bundle responses include this revision alongside active bundles and revoked tombstones.
+- The Flutter client stores the highest observed revision and a separate acknowledgement in secure storage, scoped to the signed-in account and peer. A higher revision creates a persistent review warning until the user explicitly marks the device list reviewed. A lower revision than the highest locally observed value raises a possible server/backup rollback warning.
+- This is a durable change signal and local rollback heuristic, not a signed transparency log or cryptographic proof. A compromised server can forge or roll back the revision, and restoring an older device backup or clearing secure storage can erase local history. Identity fingerprints must still be verified independently; a roster acknowledgement never verifies a key.
+
 - Key-bundle lookups return active public key bundles separately from a bounded roster of the latest 50 revoked device tombstones for the requested account. Tombstones contain only the device ID, optional label, locally reproducible identity-key fingerprint and revocation timestamp; revoked public keys, signed prekeys and one-time prekeys are never returned.
 - The direct-chat identity panel displays revoked device identities separately from active devices. This helps distinguish a device removal/replacement from a peer with no active key registrations. The roster is refreshed when the chat identity panel is refreshed or the conversation is opened; it is not a push notification or a guarantee that an offline peer has seen the revocation.
 - A revoked device ID must never be re-enrolled. A replacement is a new device identity and must be independently verified. This roster is an audit hint, not cryptographic proof that the account owner initiated revocation.

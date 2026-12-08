@@ -62,6 +62,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   final TrustedPeerIdentityStore _peerIdentityStore = TrustedPeerIdentityStore();
   List<_PeerDeviceIdentityStatus> _peerIdentityStatuses = [];
   List<Map<String, dynamic>> _revokedPeerDevices = [];
+  bool _peerRosterChanged = false;
+  bool _peerRosterRollbackDetected = false;
   bool _peerIdentityLoading = false;
   String? _peerIdentityError;
   String get _conversationId => widget.conversation['id'] as String;
@@ -506,6 +508,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       final roster = await widget.api.keyBundleRoster(username);
       final rawBundles = roster['devices'];
       final rawRevoked = roster['revokedDevices'];
+      final rawRosterVersion = roster['deviceRosterVersion'];
+      final rosterVersion = rawRosterVersion is int ? rawRosterVersion : 0;
+      final rosterObservation = await _peerIdentityStore.observeRosterVersion(
+        accountId: _currentUserId!, peerUserId: peerId, version: rosterVersion);
       final bundles = rawBundles is List
           ? rawBundles.whereType<Map<String, dynamic>>().toList()
           : <Map<String, dynamic>>[];
@@ -532,12 +538,27 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       if (mounted) setState(() {
         _peerIdentityStatuses = statuses;
         _revokedPeerDevices = revoked;
+        _peerRosterChanged = rosterObservation.changed;
+        _peerRosterRollbackDetected = rosterObservation.rollbackDetected;
         _peerIdentityError = null;
       });
     } catch (error) {
       if (mounted) setState(() => _peerIdentityError = 'Could not check peer identity: $error');
     } finally {
       if (mounted) setState(() => _peerIdentityLoading = false);
+    }
+  }
+
+  Future<void> _acknowledgePeerRoster() async {
+    final peerId = _directPeerUserId;
+    final accountId = _currentUserId;
+    if (peerId == null || accountId == null) return;
+    try {
+      await _peerIdentityStore.acknowledgeRosterVersion(accountId: accountId, peerUserId: peerId);
+      if (mounted) setState(() => _peerRosterChanged = false);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not acknowledge device roster: $error')));
     }
   }
 
@@ -606,6 +627,17 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         ]),
         if (_peerIdentityError != null)
           Text(_peerIdentityError!, style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error)),
+        if (_peerRosterRollbackDetected)
+          Text('WARNING: the peer device-roster revision is older than one previously observed. The server response may have been rolled back; do not rely on this roster as proof of identity.',
+            style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error, fontWeight: FontWeight.w700)),
+        if (_peerRosterChanged) ...[
+          Text('Peer device roster changed since your last review. Check active and revoked devices before trusting new identities.',
+            style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error, fontWeight: FontWeight.w700)),
+          Align(alignment: Alignment.centerLeft, child: TextButton(
+            onPressed: _peerIdentityLoading ? null : _acknowledgePeerRoster,
+            child: const Text('Mark device roster reviewed'),
+          )),
+        ],
         if (_peerIdentityLoading && _peerIdentityStatuses.isEmpty)
           const LinearProgressIndicator(),
         if (!_peerIdentityLoading && _peerIdentityStatuses.isEmpty && _peerIdentityError == null)

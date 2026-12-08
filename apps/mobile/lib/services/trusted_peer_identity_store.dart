@@ -12,6 +12,13 @@ enum PeerIdentityStatus {
   keyChanged,
 }
 
+class PeerRosterObservation {
+  const PeerRosterObservation({required this.changed, required this.rollbackDetected, required this.highestVersion});
+  final bool changed;
+  final bool rollbackDetected;
+  final int highestVersion;
+}
+
 /// A local observation. A changed key never replaces the previously observed
 /// key until the user explicitly verifies the new fingerprint out of band.
 class PeerIdentityObservation {
@@ -40,6 +47,53 @@ class TrustedPeerIdentityStore {
 
   final SecretStorage _storage;
   static const _prefix = 'chat.peer-identity.v1';
+  static const _rosterPrefix = 'chat.peer-roster.v1';
+
+  /// Records a server roster revision without treating it as cryptographic proof.
+  /// A lower revision than previously seen is surfaced as a possible rollback.
+  Future<PeerRosterObservation> observeRosterVersion({
+    required String accountId,
+    required String peerUserId,
+    required int version,
+  }) async {
+    _validateScope(accountId, 'accountId');
+    _validateScope(peerUserId, 'peerUserId');
+    if (version < 0) throw ArgumentError.value(version, 'version');
+    final key = _rosterStorageKey(accountId, peerUserId);
+    final raw = await _storage.read(key);
+    if (raw == null) {
+      await _storage.write(key, jsonEncode({'version': 1, 'highest': version, 'acknowledged': version}));
+      return PeerRosterObservation(changed: false, rollbackDetected: false, highestVersion: version);
+    }
+    final record = _decodeRosterRecord(raw);
+    final highest = record['highest'] as int;
+    var acknowledged = record['acknowledged'] as int;
+    final rollback = version < highest;
+    final nextHighest = version > highest ? version : highest;
+    if (nextHighest != highest) {
+      await _storage.write(key, jsonEncode({'version': 1, 'highest': nextHighest, 'acknowledged': acknowledged}));
+    }
+    return PeerRosterObservation(
+      changed: nextHighest > acknowledged,
+      rollbackDetected: rollback,
+      highestVersion: nextHighest,
+    );
+  }
+
+  /// Acknowledges the latest roster only after the user has reviewed its device list.
+  Future<void> acknowledgeRosterVersion({
+    required String accountId,
+    required String peerUserId,
+  }) async {
+    _validateScope(accountId, 'accountId');
+    _validateScope(peerUserId, 'peerUserId');
+    final key = _rosterStorageKey(accountId, peerUserId);
+    final raw = await _storage.read(key);
+    if (raw == null) throw StateError('No peer device roster has been observed.');
+    final record = _decodeRosterRecord(raw);
+    final highest = record['highest'] as int;
+    await _storage.write(key, jsonEncode({'version': 1, 'highest': highest, 'acknowledged': highest}));
+  }
 
   /// SHA-256 over the exact base64 text received for the public identity key.
   /// This matches the server's documented fingerprint input representation,
@@ -189,6 +243,19 @@ class TrustedPeerIdentityStore {
         }),
       );
 
+  Map<String, dynamic> _decodeRosterRecord(String raw) {
+    try {
+      final value = jsonDecode(raw);
+      if (value is! Map<String, dynamic> || value['version'] != 1 ||
+          value['highest'] is! int || value['highest'] < 0 ||
+          value['acknowledged'] is! int || value['acknowledged'] < 0 ||
+          value['acknowledged'] > value['highest']) throw const FormatException();
+      return value;
+    } on FormatException {
+      throw const FormatException('Stored peer roster record is corrupted.');
+    }
+  }
+
   Map<String, dynamic> _decodeRecord(String raw) {
     try {
       final value = jsonDecode(raw);
@@ -209,6 +276,13 @@ class TrustedPeerIdentityStore {
     } on FormatException {
       throw const FormatException('Stored peer identity record is corrupted.');
     }
+  }
+
+  String _rosterStorageKey(String accountId, String peerUserId) {
+    final scope = [accountId, peerUserId]
+        .map((part) => base64Url.encode(utf8.encode(part)).replaceAll('=', ''))
+        .join('.');
+    return '$_rosterPrefix.$scope';
   }
 
   String _storageKey(String accountId, String peerUserId, String peerDeviceId) {

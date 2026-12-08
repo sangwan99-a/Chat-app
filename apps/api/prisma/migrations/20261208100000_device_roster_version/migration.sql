@@ -1,0 +1,1 @@
+ALTER TABLE "User" ADD COLUMN "deviceRosterVersion" INTEGER NOT NULL DEFAULT 0;

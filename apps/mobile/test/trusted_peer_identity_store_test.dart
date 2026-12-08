@@ -181,6 +181,24 @@ void main() {
     expect(otherPeer.status, PeerIdentityStatus.firstSeenUnverified);
   });
 
+  test('persists roster-change warnings and detects a lower server revision', () async {
+    final storage = MemorySecretStorage();
+    final store = TrustedPeerIdentityStore(storage: storage);
+    final initial = await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 4);
+    expect(initial.changed, isFalse);
+    final changed = await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 5);
+    expect(changed.changed, isTrue);
+    expect(changed.rollbackDetected, isFalse);
+    final restarted = TrustedPeerIdentityStore(storage: storage);
+    final stillPending = await restarted.observeRosterVersion(accountId: account, peerUserId: peer, version: 5);
+    expect(stillPending.changed, isTrue);
+    await restarted.acknowledgeRosterVersion(accountId: account, peerUserId: peer);
+    final acknowledged = await restarted.observeRosterVersion(accountId: account, peerUserId: peer, version: 5);
+    expect(acknowledged.changed, isFalse);
+    final rollback = await restarted.observeRosterVersion(accountId: account, peerUserId: peer, version: 3);
+    expect(rollback.rollbackDetected, isTrue);
+  });
+
   test('rejects malformed base64 and corrupted local records', () async {
     final storage = MemorySecretStorage();
     final store = TrustedPeerIdentityStore(storage: storage);

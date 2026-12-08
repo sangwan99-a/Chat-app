@@ -36,7 +36,7 @@ describe('DevicesService', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       _count: { oneTimePreKeys: 1 },
     };
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       device: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(createdDevice) },
     };
@@ -70,7 +70,7 @@ describe('DevicesService', () => {
   });
 
   it('rejects duplicate registration instead of creating a replacement identity', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       device: {
         findFirst: jest.fn().mockResolvedValue({ id: 'existing-device' }),
@@ -108,7 +108,7 @@ describe('DevicesService', () => {
   });
 
   it('rejects key registration when the authenticated installation is revoked or unavailable', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       device: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn() },
     };
@@ -126,7 +126,7 @@ describe('DevicesService', () => {
   });
 
   it('uploads additional one-time prekeys to an owned active device', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         count: jest.fn().mockResolvedValue(12),
@@ -166,7 +166,7 @@ describe('DevicesService', () => {
   });
 
   it('caps each device at 100 unconsumed one-time prekeys', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         count: jest.fn().mockResolvedValue(100),
@@ -182,7 +182,7 @@ describe('DevicesService', () => {
   });
 
   it('does not replenish a device that is not active and owned by the caller', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       oneTimePreKey: {
         count: jest.fn(),
@@ -199,7 +199,7 @@ describe('DevicesService', () => {
   });
 
   it('revokes only the selected cryptographic device and its prekeys', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
     };
@@ -216,7 +216,7 @@ describe('DevicesService', () => {
   });
 
   it('does not revoke sessions when the requested device is not active and owned', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       oneTimePreKey: { deleteMany: jest.fn() },
     };
@@ -227,7 +227,7 @@ describe('DevicesService', () => {
   });
 
   it('revokes only the selected installation and its refresh sessions', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       device: {
@@ -266,7 +266,7 @@ describe('DevicesService', () => {
   });
 
   it('keeps a committed installation revocation successful if Redis publication is unavailable', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       device: {
@@ -284,7 +284,7 @@ describe('DevicesService', () => {
   });
 
   it('does not revoke sessions when an installation is not owned or active', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       refreshSession: { updateMany: jest.fn() },
     };
@@ -314,7 +314,7 @@ describe('DevicesService', () => {
 
   it('claims one one-time prekey and returns only its public material', async () => {
     const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         findFirst: jest.fn().mockResolvedValue(candidate),
@@ -352,7 +352,7 @@ describe('DevicesService', () => {
       { id: 'prekey-row-1', keyId: 41, publicKey: 'claimed-by-another-request' },
       { id: 'prekey-row-2', keyId: 42, publicKey: 'available-public-key' },
     ];
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         findFirst: jest.fn()
@@ -383,7 +383,7 @@ describe('DevicesService', () => {
   });
 
   it('does not publish key bundles for devices revoked after the initial lookup', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       oneTimePreKey: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -415,7 +415,7 @@ describe('DevicesService', () => {
   });
 
   it('returns null when a device has no unconsumed one-time prekeys', async () => {
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: {
         findFirst: jest.fn().mockResolvedValue(null),
@@ -457,7 +457,7 @@ describe('DevicesService', () => {
         identityKey: 'identity-public',
         revokedAt: new Date('2026-12-01T10:00:00.000Z'),
       }]);
-    const tx = {
+    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
     };
