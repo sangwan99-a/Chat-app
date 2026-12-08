@@ -84,6 +84,7 @@ class TrustedPeerIdentityStore {
   Future<void> acknowledgeRosterVersion({
     required String accountId,
     required String peerUserId,
+    required int expectedVersion,
   }) async {
     _validateScope(accountId, 'accountId');
     _validateScope(peerUserId, 'peerUserId');
@@ -92,6 +93,9 @@ class TrustedPeerIdentityStore {
     if (raw == null) throw StateError('No peer device roster has been observed.');
     final record = _decodeRosterRecord(raw);
     final highest = record['highest'] as int;
+    if (highest != expectedVersion) {
+      throw StateError('Peer device roster changed; refresh and review the latest list.');
+    }
     await _storage.write(key, jsonEncode({'version': 1, 'highest': highest, 'acknowledged': highest}));
   }
 

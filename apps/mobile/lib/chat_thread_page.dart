@@ -64,6 +64,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   List<Map<String, dynamic>> _revokedPeerDevices = [];
   bool _peerRosterChanged = false;
   bool _peerRosterRollbackDetected = false;
+  int? _peerRosterVersion;
   bool _peerIdentityLoading = false;
   String? _peerIdentityError;
   String get _conversationId => widget.conversation['id'] as String;
@@ -509,7 +510,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       final rawBundles = roster['devices'];
       final rawRevoked = roster['revokedDevices'];
       final rawRosterVersion = roster['deviceRosterVersion'];
-      final rosterVersion = rawRosterVersion is int ? rawRosterVersion : 0;
+      if (rawRosterVersion is! int || rawRosterVersion < 0) {
+        throw const FormatException('The server did not provide a valid device-roster revision.');
+      }
+      final rosterVersion = rawRosterVersion;
       final rosterObservation = await _peerIdentityStore.observeRosterVersion(
         accountId: _currentUserId!, peerUserId: peerId, version: rosterVersion);
       final bundles = rawBundles is List
@@ -540,6 +544,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         _revokedPeerDevices = revoked;
         _peerRosterChanged = rosterObservation.changed;
         _peerRosterRollbackDetected = rosterObservation.rollbackDetected;
+        _peerRosterVersion = rosterObservation.highestVersion;
         _peerIdentityError = null;
       });
     } catch (error) {
@@ -552,9 +557,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   Future<void> _acknowledgePeerRoster() async {
     final peerId = _directPeerUserId;
     final accountId = _currentUserId;
-    if (peerId == null || accountId == null) return;
+    final version = _peerRosterVersion;
+    if (peerId == null || accountId == null || version == null) return;
     try {
-      await _peerIdentityStore.acknowledgeRosterVersion(accountId: accountId, peerUserId: peerId);
+      await _peerIdentityStore.acknowledgeRosterVersion(
+        accountId: accountId, peerUserId: peerId, expectedVersion: version);
       if (mounted) setState(() => _peerRosterChanged = false);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(

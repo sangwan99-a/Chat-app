@@ -192,11 +192,24 @@ void main() {
     final restarted = TrustedPeerIdentityStore(storage: storage);
     final stillPending = await restarted.observeRosterVersion(accountId: account, peerUserId: peer, version: 5);
     expect(stillPending.changed, isTrue);
-    await restarted.acknowledgeRosterVersion(accountId: account, peerUserId: peer);
+    await restarted.acknowledgeRosterVersion(accountId: account, peerUserId: peer, expectedVersion: 5);
     final acknowledged = await restarted.observeRosterVersion(accountId: account, peerUserId: peer, version: 5);
     expect(acknowledged.changed, isFalse);
     final rollback = await restarted.observeRosterVersion(accountId: account, peerUserId: peer, version: 3);
     expect(rollback.rollbackDetected, isTrue);
+  });
+
+  test('does not acknowledge a roster revision newer than the one reviewed', () async {
+    final storage = MemorySecretStorage();
+    final store = TrustedPeerIdentityStore(storage: storage);
+    await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 8);
+    await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 9);
+    await expectLater(
+      store.acknowledgeRosterVersion(accountId: account, peerUserId: peer, expectedVersion: 8),
+      throwsStateError,
+    );
+    final pending = await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 9);
+    expect(pending.changed, isTrue);
   });
 
   test('rejects malformed base64 and corrupted local records', () async {
