@@ -197,6 +197,15 @@ describe('DevicesService', () => {
     await expect(service.uploadOneTimePreKeys('user-1', 'other-device', {
       oneTimePreKeys: [{ keyId: 101, publicKey: 'public-key-101' }],
     })).rejects.toThrow('Active device not found');
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'other-device',
+        userId: 'user-1',
+        revokedAt: null,
+        installation: { is: { revokedAt: null } },
+      },
+      data: { lastSeenAt: expect.any(Date) },
+    });
     expect(tx.oneTimePreKey.count).not.toHaveBeenCalled();
     expect(tx.oneTimePreKey.createMany).not.toHaveBeenCalled();
   });

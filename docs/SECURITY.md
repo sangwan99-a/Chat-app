@@ -132,6 +132,7 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ## Key-bundle revocation race protection
 
 - Key-bundle retrieval revalidates each candidate device inside the same database transaction that claims its one-time prekey. The conditional device update requires both the device and its parent installation to remain active.
+- One-time prekey replenishment uses the same active-installation condition in its transactional device-row update, so a revoked parent installation cannot upload additional prekeys.
 - The device-row write serializes key-bundle issuance against device revocation, which updates the same row and removes remaining one-time prekeys. If the device is no longer active, no one-time prekey is selected or consumed and the response contains no prekey for that device.
 - After assembling candidate bundles, the API performs a second active-device/installation lookup and removes candidates revoked during assembly; it then fetches revoked-device tombstones and reads the roster revision. This narrows stale-roster exposure but is not a single database snapshot: a revocation can still commit after the final active-set check, and the monotonic revision is a change signal rather than cryptographic proof.
 - This is server-side lifecycle enforcement only. It does not verify signed-prekey signatures, authenticate identity keys, or provide peer identity verification; those require the selected Signal Protocol client implementation.

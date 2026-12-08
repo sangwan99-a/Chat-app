@@ -119,7 +119,12 @@ export class DevicesService {
       return await this.prisma.$transaction(async (tx) => {
         // Touching the owned device row serializes concurrent replenishment and revocation.
         const active = await tx.device.updateMany({
-          where: { id: deviceId, userId, revokedAt: null },
+          where: {
+            id: deviceId,
+            userId,
+            revokedAt: null,
+            installation: { is: { revokedAt: null } },
+          },
           data: { lastSeenAt: new Date() },
         });
         if (active.count !== 1) throw new NotFoundException('Active device not found');
