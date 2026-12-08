@@ -63,7 +63,7 @@ Until those gates pass, the chat thread is read-only and intentionally does not 
 
 ## Current repository compatibility findings
 
-- The Flutter app currently declares Dart SDK `>=3.10.0 <4.0.0`, matching the assessed `libsignal` Dart wrapper's minimum Dart SDK. This SDK compatibility alone does not resolve the wrapper's AGPL-3.0 licensing, publisher-verification, platform-validation or security-review blockers.
+- The Flutter app currently declares Dart SDK `>=3.10.0 <4.0.0`, matching the assessed `libsignal` Dart wrapper's minimum Dart SDK. The E2EE adapter also now rejects signed-prekey and one-time-prekey IDs outside the API's positive 32-bit integer range, preventing locally constructed bundles that the backend cannot represent. This SDK compatibility alone does not resolve the wrapper's AGPL-3.0 licensing, publisher-verification, platform-validation or security-review blockers.
 - That wrapper is AGPL-3.0 licensed, as is its bundled upstream Signal library. The project has no legal approval to accept those obligations; it is therefore not an acceptable default for this repository.
 - The existing `E2eePrivateMaterialVault` is only a scoped secure-storage adapter for opaque byte records. It has no atomic multi-record transaction, crash-safe ratchet commit, rollback protection, protocol-specific serialization or concurrency control. It must not be treated as a Signal session store.
 - CI now attempts compile builds for Android, iOS, Web, Windows, macOS and Linux on their corresponding hosted runner operating systems. A successful compile is not evidence of cryptographic correctness or platform secure-storage guarantees.

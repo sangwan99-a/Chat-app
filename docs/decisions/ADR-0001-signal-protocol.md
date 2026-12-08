@@ -15,7 +15,7 @@ The Dart package libsignal (pub.dev 9.0.1, released 2026-11-11) wraps Signal's R
 
 1. The package and bundled Signal library are AGPL-3.0 (with a stated app-store exception for the wrapper package). This has material source-distribution and commercial licensing implications. Obtain a legal compatibility review before shipping it or selecting an alternative.
 2. The package's Windows support is x64-only; Windows ARM is not supported. Confirm that this limitation is acceptable or define a supported fallback before promising every architecture.
-3. The repository currently allows Dart SDK 3.5. Do not add this package until the Flutter toolchain is upgraded and all six target builds are verified.
+3. The Flutter package currently declares Dart SDK `>=3.10.0 <4.0.0`, matching the assessed wrapper's stated minimum. SDK compatibility alone does not resolve its licensing, platform, provenance or security-review blockers.
 4. Independently audit package provenance, upstream compatibility, native artifact verification, maintenance and security advisories at the time of adoption.
 
 ## Decision

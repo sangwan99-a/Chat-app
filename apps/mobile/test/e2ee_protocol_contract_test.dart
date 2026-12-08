@@ -31,6 +31,33 @@ void main() {
     );
   });
 
+  test('prekey IDs must match the server positive 32-bit range', () {
+    expect(
+      () => E2eePublicKeyBundle(
+        accountId: 'account',
+        deviceId: 'device',
+        identityKey: Uint8List.fromList([1]),
+        signedPreKey: Uint8List.fromList([2]),
+        signedPreKeyId: 0,
+        signedPreKeySignature: Uint8List.fromList([3]),
+      ),
+      throwsArgumentError,
+    );
+    expect(
+      () => E2eePublicKeyBundle(
+        accountId: 'account',
+        deviceId: 'device',
+        identityKey: Uint8List.fromList([1]),
+        signedPreKey: Uint8List.fromList([2]),
+        signedPreKeyId: 1,
+        signedPreKeySignature: Uint8List.fromList([3]),
+        oneTimePreKey: Uint8List.fromList([4]),
+        oneTimePreKeyId: 2_147_483_648,
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('ciphertext envelope rejects empty ciphertext and invalid protocol version', () {
     expect(
       () => E2eeCiphertextEnvelope(

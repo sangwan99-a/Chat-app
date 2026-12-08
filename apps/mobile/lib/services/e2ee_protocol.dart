@@ -19,8 +19,12 @@ class E2eePublicKeyBundle {
             oneTimePreKey == null ? null : Uint8List.fromList(oneTimePreKey) {
     _requireIdentifier(accountId, 'accountId');
     _requireIdentifier(deviceId, 'deviceId');
-    if (signedPreKeyId < 0) {
-      throw ArgumentError.value(signedPreKeyId, 'signedPreKeyId');
+    if (signedPreKeyId < 1 || signedPreKeyId > 2_147_483_647) {
+      throw ArgumentError.value(
+        signedPreKeyId,
+        'signedPreKeyId',
+        'Must be a positive 32-bit signed integer',
+      );
     }
     if (_identityKey.isEmpty ||
         _signedPreKey.isEmpty ||
@@ -30,8 +34,13 @@ class E2eePublicKeyBundle {
     if ((this.oneTimePreKey == null) != (oneTimePreKeyId == null)) {
       throw ArgumentError('One-time prekey bytes and ID must be supplied together.');
     }
-    if (oneTimePreKeyId != null && oneTimePreKeyId! < 0) {
-      throw ArgumentError.value(oneTimePreKeyId, 'oneTimePreKeyId');
+    if (oneTimePreKeyId != null &&
+        (oneTimePreKeyId! < 1 || oneTimePreKeyId! > 2_147_483_647)) {
+      throw ArgumentError.value(
+        oneTimePreKeyId,
+        'oneTimePreKeyId',
+        'Must be a positive 32-bit signed integer',
+      );
     }
     if (_oneTimePreKey != null && _oneTimePreKey.isEmpty) {
       throw ArgumentError('One-time prekey cannot be empty.');

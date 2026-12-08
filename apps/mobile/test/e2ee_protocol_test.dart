@@ -35,6 +35,28 @@ void main() {
     expect(bundle.oneTimePreKey, orderedEquals([7, 8]));
   });
 
+  test('public key bundle enforces API-compatible positive prekey IDs', () {
+    E2eePublicKeyBundle valid({
+      required int signedId,
+      int? oneTimeId,
+    }) => E2eePublicKeyBundle(
+      accountId: 'account',
+      deviceId: 'device',
+      identityKey: Uint8List.fromList([1]),
+      signedPreKey: Uint8List.fromList([2]),
+      signedPreKeyId: signedId,
+      signedPreKeySignature: Uint8List.fromList([3]),
+      oneTimePreKey: oneTimeId == null ? null : Uint8List.fromList([4]),
+      oneTimePreKeyId: oneTimeId,
+    );
+
+    expect(() => valid(signedId: 0), throwsArgumentError);
+    expect(() => valid(signedId: 2_147_483_648), throwsArgumentError);
+    expect(() => valid(signedId: 1, oneTimeId: 0), throwsArgumentError);
+    expect(() => valid(signedId: 1, oneTimeId: 2_147_483_648), throwsArgumentError);
+    expect(valid(signedId: 1, oneTimeId: 2).signedPreKeyId, 1);
+  });
+
   test('ciphertext envelope protects bytes from caller mutation', () {
     final input = Uint8List.fromList([10, 11]);
     final envelope = E2eeCiphertextEnvelope(
