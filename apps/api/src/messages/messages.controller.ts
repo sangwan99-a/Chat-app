@@ -1,9 +1,8 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards, ParseUUIDPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards, ParseUUIDPipe, ServiceUnavailableException } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
-import { SendMessageDto } from './message.dto';
 import { SetMessageReactionDto } from './reaction.dto';
 import { MessagesService } from './messages.service';
 
@@ -14,12 +13,13 @@ export class MessagesController {
 
   @Post()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  send(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
-    @Body() dto: SendMessageDto,
-  ) {
-    return this.messages.send(user.id, user.installationId, conversationId, dto);
+  send() {
+    // Fail closed until a reviewed client E2EE provider is integrated and the
+    // server can rely on the documented encrypted-envelope contract. Base64
+    // validation alone cannot distinguish ciphertext from encoded plaintext.
+    throw new ServiceUnavailableException(
+      'Encrypted message delivery is not enabled yet. Keep content in a local draft until end-to-end encryption is available.',
+    );
   }
 
   @Delete(':messageId')
