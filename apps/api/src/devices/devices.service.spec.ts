@@ -393,6 +393,16 @@ describe('DevicesService', () => {
   });
 
   it('does not publish key bundles for devices revoked after the initial lookup', async () => {
+    prisma.device.findMany
+      .mockResolvedValueOnce([{
+        id: 'device-1', identityKey: 'identity-public', signedPreKey: 'signed-prekey-public',
+        signedPreKeyId: 7, signedPreKeySignature: 'signature',
+      }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{
+        id: 'device-1', deviceLabel: 'Revoked phone', identityKey: 'identity-public',
+        revokedAt: new Date('2026-12-08T10:00:00.000Z'),
+      }]);
     const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       oneTimePreKey: {
@@ -404,7 +414,17 @@ describe('DevicesService', () => {
 
     const result = await service.getKeyBundle('requester-1', 'Alice');
 
-    expect(result.devices[0].oneTimePreKey).toBeNull();
+    expect(result.devices).toEqual([]);
+    expect(result.revokedDevices).toHaveLength(1);
+    expect(prisma.device.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: expect.objectContaining({
+        id: { in: ['device-1'] },
+        userId: 'user-1',
+        revokedAt: null,
+        installation: { is: { revokedAt: null } },
+      }),
+      select: { id: true },
+    }));
     expect(tx.device.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'device-1',
@@ -475,6 +495,7 @@ describe('DevicesService', () => {
         signedPreKeyId: 7,
         signedPreKeySignature: 'signature',
       }])
+      .mockResolvedValueOnce([{ id: 'active-device' }])
       .mockResolvedValueOnce([{
         id: 'revoked-device',
         deviceLabel: 'Old phone',
@@ -495,7 +516,7 @@ describe('DevicesService', () => {
       identityKeyFingerprint: 'sha256:5639db03756c380a76cc1c27272cc54d6af409e98f95d3275612cb9adb9a0ba6',
       revokedAt: new Date('2026-12-01T10:00:00.000Z'),
     }]);
-    expect(prisma.device.findMany).toHaveBeenNthCalledWith(2, {
+    expect(prisma.device.findMany).toHaveBeenNthCalledWith(3, {
       where: {
         userId: 'user-1',
         revokedAt: { not: null },

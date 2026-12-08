@@ -261,18 +261,6 @@ export class DevicesService {
       select: { id: true, identityKey: true, signedPreKey: true, signedPreKeyId: true, signedPreKeySignature: true },
     });
 
-    const revokedDevices = await this.prisma.device.findMany({
-      where: {
-        userId: user.id,
-        revokedAt: { not: null },
-        installationId: { not: null },
-        identityKey: { not: null },
-      },
-      orderBy: { revokedAt: 'desc' },
-      take: 50,
-      select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
-    });
-
     const bundles = await Promise.all(devices.map(async (device) => {
       const oneTimePreKey = await this.prisma.$transaction(async (tx) => {
         // Re-check and write-touch the device inside the same transaction as
@@ -311,6 +299,39 @@ export class DevicesService {
       };
     }));
 
+    // Re-check the active set after claiming prekeys. A device may have
+    // been revoked after the initial candidate query; do not return its stale
+    // public bundle as active in this response.
+    const stillActive = await this.prisma.device.findMany({
+      where: {
+        id: { in: bundles.map((bundle) => bundle.id) },
+        userId: user.id,
+        revokedAt: null,
+        installationId: { not: null },
+        installation: { is: { revokedAt: null } },
+        identityKey: { not: null },
+        signedPreKey: { not: null },
+        signedPreKeySignature: { not: null },
+      },
+      select: { id: true },
+    });
+    const activeIds = new Set(stillActive.map((device) => device.id));
+    const activeBundles = bundles.filter((bundle) => activeIds.has(bundle.id));
+
+    // Fetch tombstones after the active-set recheck so a revocation observed
+    // during assembly is represented as revoked rather than silently absent.
+    const revokedDevices = await this.prisma.device.findMany({
+      where: {
+        userId: user.id,
+        revokedAt: { not: null },
+        installationId: { not: null },
+        identityKey: { not: null },
+      },
+      orderBy: { revokedAt: 'desc' },
+      take: 50,
+      select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
+    });
+
     // Read the revision after assembling the roster. If a registration or
     // revocation commits while device rows are being fetched, this response
     // carries the newer revision and prompts the peer to review the snapshot.
@@ -324,7 +345,7 @@ export class DevicesService {
       username: username.toLowerCase(),
       // Monotonic account-level roster revision: a change signal, not proof of identity.
       deviceRosterVersion: latestRoster.deviceRosterVersion,
-      devices: bundles,
+      devices: activeBundles,
       // Public-key material is never returned for revoked devices. This
       // tombstone roster lets peers distinguish removal from an empty list.
       revokedDevices: revokedDevices
