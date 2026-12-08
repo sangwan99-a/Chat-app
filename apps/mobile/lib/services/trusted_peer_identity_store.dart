@@ -109,6 +109,9 @@ class TrustedPeerIdentityStore {
     if (raw == null) throw StateError('No peer device roster has been observed.');
     final record = _decodeRosterRecord(raw);
     final highest = record['highest'] as int;
+    if (record['rollbackObserved'] == true) {
+      throw StateError('Cannot acknowledge a peer roster while a rollback warning is active.');
+    }
     if (highest != expectedVersion) {
       throw StateError('Peer device roster changed; refresh and review the latest list.');
     }

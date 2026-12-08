@@ -662,8 +662,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
           Text('Peer device roster changed since your last review. Check active and revoked devices before trusting new identities.',
             style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error, fontWeight: FontWeight.w700)),
           Align(alignment: Alignment.centerLeft, child: TextButton(
-            onPressed: _peerIdentityLoading ? null : _acknowledgePeerRoster,
-            child: const Text('Mark device roster reviewed'),
+            onPressed: _peerIdentityLoading || _peerRosterRollbackDetected
+                ? null : _acknowledgePeerRoster,
+            child: Text(_peerRosterRollbackDetected
+                ? 'Review unavailable until roster recovers'
+                : 'Mark device roster reviewed'),
           )),
         ],
         if (_peerIdentityLoading && _peerIdentityStatuses.isEmpty)

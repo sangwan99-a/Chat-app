@@ -313,6 +313,28 @@ void main() {
     expect(recovered.rollbackDetected, isFalse);
   });
 
+  test('does not acknowledge a roster while a rollback warning is active', () async {
+    final storage = MemorySecretStorage();
+    final store = TrustedPeerIdentityStore(storage: storage);
+    await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 12);
+    await store.observeRosterVersion(accountId: account, peerUserId: peer, version: 10);
+
+    await expectLater(
+      store.acknowledgeRosterVersion(
+        accountId: account, peerUserId: peer, expectedVersion: 12),
+      throwsStateError,
+    );
+
+    final recovered = await store.observeRosterVersion(
+      accountId: account, peerUserId: peer, version: 12);
+    expect(recovered.rollbackDetected, isFalse);
+    await store.acknowledgeRosterVersion(
+      accountId: account, peerUserId: peer, expectedVersion: 12);
+    final acknowledged = await store.observeRosterVersion(
+      accountId: account, peerUserId: peer, version: 12);
+    expect(acknowledged.changed, isFalse);
+  });
+
   test('does not acknowledge a roster revision newer than the one reviewed', () async {
     final storage = MemorySecretStorage();
     final store = TrustedPeerIdentityStore(storage: storage);
