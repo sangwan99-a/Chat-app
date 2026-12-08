@@ -261,9 +261,14 @@ void main() {
         return jsonResponse(200, {'devices': [{'id': 'device-1'}]});
       }
       expect(request.url.path, '/api/v1/keys/alice');
-      return jsonResponse(200, {'username': 'alice', 'devices': [
-        {'id': 'device-2', 'identityKey': 'cHVibGlj'}
-      ]});
+      return jsonResponse(200, {'username': 'alice', 'deviceRosterVersion': 1,
+        'devices': [{
+          'id': 'device-2', 'identityKey': 'cHVibGlj',
+          'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 1,
+          'signedPreKeySignature': 'c2lnbmF0dXJl', 'oneTimePreKey': null,
+        }],
+        'revokedDevices': [],
+      });
     });
     final api = ChatApi(client: client, tokenStore: store,
       baseUrl: 'https://chat.example/api/v1');
@@ -279,7 +284,12 @@ void main() {
       expect(request.url.path, '/api/v1/keys/alice');
       return jsonResponse(200, {
         'username': 'alice',
-        'devices': [{'id': 'new-device', 'identityKey': 'bmV3'}],
+        'deviceRosterVersion': 2,
+        'devices': [{
+          'id': 'new-device', 'identityKey': 'bmV3',
+          'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 2,
+          'signedPreKeySignature': 'c2lnbmF0dXJl', 'oneTimePreKey': null,
+        }],
         'revokedDevices': [{
           'id': 'old-device',
           'deviceLabel': 'Old phone',
@@ -292,6 +302,45 @@ void main() {
     final roster = await api.keyBundleRoster('alice');
     expect((roster['devices'] as List).single['id'], 'new-device');
     expect((roster['revokedDevices'] as List).single['id'], 'old-device');
+    api.dispose();
+  });
+
+  test('key bundle roster rejects a missing revision or incomplete device entry', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var response = <String, dynamic>{
+      'username': 'alice', 'devices': [], 'revokedDevices': [],
+    };
+    final client = MockClient((_) async => jsonResponse(200, response));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+
+    response = {
+      'username': 'alice', 'deviceRosterVersion': 1,
+      'devices': [{'id': 'device-1', 'identityKey': 'a2V5'}],
+      'revokedDevices': [],
+    };
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    api.dispose();
+  });
+
+  test('key bundle roster rejects duplicate IDs and malformed revocation fingerprints', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final response = <String, dynamic>{
+      'username': 'alice', 'deviceRosterVersion': 3,
+      'devices': [], 'revokedDevices': [{
+        'id': 'old-device', 'identityKeyFingerprint': 'not-a-fingerprint',
+        'revokedAt': '2026-12-01T10:00:00.000Z',
+      }],
+    };
+    final client = MockClient((_) async => jsonResponse(200, response));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
     api.dispose();
   });
 
