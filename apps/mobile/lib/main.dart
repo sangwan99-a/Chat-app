@@ -1033,6 +1033,14 @@ class _InstallationsPageState extends State<InstallationsPage> {
     }
   }
 
+  Future<void> _copyIdentityFingerprint(String fingerprint) async {
+    await Clipboard.setData(ClipboardData(text: fingerprint));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Identity fingerprint copied. Compare it with the device through a separate trusted channel.')),
+    );
+  }
+
   Future<void> _revokeKeyDevice(Map<String, dynamic> device) async {
     final id = device['id'] as String?;
     if (id == null) return;
@@ -1140,12 +1148,29 @@ class _InstallationsPageState extends State<InstallationsPage> {
                       child: ListTile(
                         leading: const CircleAvatar(child: Icon(Icons.key_rounded)),
                         title: Text(device['deviceLabel'] as String? ?? 'Encryption device'),
-                        subtitle: Text('Unused one-time keys: ${(device['_count'] as Map?)?['oneTimePreKeys'] ?? 0}'),
-                        trailing: IconButton(
-                          tooltip: 'Withdraw encryption device',
-                          color: theme.colorScheme.error,
-                          onPressed: () => _revokeKeyDevice(device),
-                          icon: const Icon(Icons.remove_circle_outline_rounded)),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Identity fingerprint'),
+                            SelectableText(device['identityKeyFingerprint'] as String),
+                            Text('Signed prekey ID: ${device['signedPreKeyId']} · Unused one-time keys: ${(device['_count'] as Map?)?['oneTimePreKeys'] ?? 0}'),
+                          ],
+                        ),
+                        isThreeLine: true,
+                        trailing: PopupMenuButton<String>(
+                          tooltip: 'Device actions',
+                          onSelected: (action) {
+                            if (action == 'copy') {
+                              _copyIdentityFingerprint(device['identityKeyFingerprint'] as String);
+                            } else if (action == 'withdraw') {
+                              _revokeKeyDevice(device);
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(value: 'copy', child: Text('Copy identity fingerprint')),
+                            PopupMenuItem(value: 'withdraw', child: Text('Withdraw device')),
+                          ],
+                        ),
                       ),
                     ),
                   ],
