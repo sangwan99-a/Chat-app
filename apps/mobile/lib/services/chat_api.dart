@@ -283,7 +283,9 @@ class ChatApi {
           (item['oneTimePreKey'] != null &&
               (item['oneTimePreKey'] is! Map<String, dynamic> ||
                   (item['oneTimePreKey'] as Map<String, dynamic>)['keyId'] is! int ||
-                  (item['oneTimePreKey'] as Map<String, dynamic>)['publicKey'] is! String)) ||
+                  ((item['oneTimePreKey'] as Map<String, dynamic>)['keyId'] as int) < 0 ||
+                  (item['oneTimePreKey'] as Map<String, dynamic>)['publicKey'] is! String ||
+                  ((item['oneTimePreKey'] as Map<String, dynamic>)['publicKey'] as String).isEmpty)) ||
           !activeIds.add(item['id'] as String)) {
         throw const ChatApiException('The server returned an invalid active peer device entry.');
       }
@@ -546,6 +548,11 @@ class ChatApi {
               .hasMatch(item['identityKeyFingerprint'] as String) ||
           item['revokedAt'] is! String ||
           DateTime.tryParse(item['revokedAt'] as String) == null ||
+          item.containsKey('identityKey') ||
+          item.containsKey('signedPreKey') ||
+          item.containsKey('signedPreKeyId') ||
+          item.containsKey('signedPreKeySignature') ||
+          item.containsKey('oneTimePreKey') ||
           (item['deviceLabel'] != null && item['deviceLabel'] is! String) ||
           !revokedIds.add(item['id'] as String) ||
           activeIds.contains(item['id'])) {

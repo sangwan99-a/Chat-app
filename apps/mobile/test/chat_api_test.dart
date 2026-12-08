@@ -344,6 +344,44 @@ void main() {
     api.dispose();
   });
 
+  test('key bundle roster rejects public key material in revoked tombstones', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((_) async => jsonResponse(200, {
+      'username': 'alice', 'deviceRosterVersion': 4,
+      'devices': [],
+      'revokedDevices': [{
+        'id': 'old-device',
+        'identityKeyFingerprint': 'sha256:' + List.filled(64, 'b').join(),
+        'revokedAt': '2026-12-01T10:00:00.000Z',
+        'identityKey': 'c2VjcmV0',
+      }],
+    }));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    api.dispose();
+  });
+
+  test('key bundle roster rejects duplicate active and cross-roster device IDs', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final active = {
+      'id': 'device-1', 'identityKey': 'aWRlbnRpdHk=',
+      'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 1,
+      'signedPreKeySignature': 'c2lnbmF0dXJl',
+    };
+    final client = MockClient((_) async => jsonResponse(200, {
+      'username': 'alice', 'deviceRosterVersion': 5,
+      'devices': [active, Map<String, dynamic>.from(active)],
+      'revokedDevices': [],
+    }));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    api.dispose();
+  });
+
   test('device revocation uses the authenticated device endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
