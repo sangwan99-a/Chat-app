@@ -9,7 +9,7 @@ describe('DevicesService', () => {
 
   beforeEach(() => {
     prisma = {
-      user: { findUnique: jest.fn().mockResolvedValue({ id: 'user-1' }) },
+      user: { findUnique: jest.fn().mockResolvedValue({ id: 'user-1', deviceRosterVersion: 0 }) },
       userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }), findMany: jest.fn().mockResolvedValue([{
         id: 'device-1',
@@ -327,6 +327,7 @@ describe('DevicesService', () => {
 
     expect(result).toEqual({
       username: 'alice',
+      deviceRosterVersion: 0,
       devices: [{
         id: 'device-1',
         installationId: 'installation-1',

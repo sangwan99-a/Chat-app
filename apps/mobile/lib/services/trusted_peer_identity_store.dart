@@ -67,7 +67,7 @@ class TrustedPeerIdentityStore {
     }
     final record = _decodeRosterRecord(raw);
     final highest = record['highest'] as int;
-    var acknowledged = record['acknowledged'] as int;
+    final acknowledged = record['acknowledged'] as int;
     final rollback = version < highest;
     final nextHighest = version > highest ? version : highest;
     if (nextHighest != highest) {
