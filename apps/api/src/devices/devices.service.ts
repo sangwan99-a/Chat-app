@@ -165,6 +165,9 @@ export class DevicesService {
         revokedAt: null,
         installationId: { not: null },
         installation: { is: { revokedAt: null } },
+        identityKey: { not: null },
+        signedPreKey: { not: null },
+        signedPreKeySignature: { not: null },
       },
       orderBy: { createdAt: 'asc' },
       select: {

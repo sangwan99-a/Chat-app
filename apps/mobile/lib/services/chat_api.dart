@@ -264,13 +264,15 @@ class ChatApi {
       final lastSeenAt = item['lastSeenAt'];
       final count = item['_count'];
       if (id is! String || id.isEmpty || !ids.add(id) ||
-          label is! String || label.isEmpty ||
+          (label != null && label is! String) ||
+          (label is String && label.isEmpty) ||
           identityKey is! String || signedPreKey is! String ||
           signedPreKeyId is! int || signedPreKeyId < 0 ||
           signature is! String || signature.isEmpty ||
           fingerprint is! String ||
           createdAt is! String || DateTime.tryParse(createdAt) == null ||
-          lastSeenAt is! String || DateTime.tryParse(lastSeenAt) == null ||
+          (lastSeenAt != null &&
+              (lastSeenAt is! String || DateTime.tryParse(lastSeenAt) == null)) ||
           count is! Map || count['oneTimePreKeys'] is! int ||
           (count['oneTimePreKeys'] as int) < 0) {
         throw const ChatApiException('The server returned an incomplete or malformed device entry.');

@@ -510,6 +510,18 @@ describe('DevicesService', () => {
     }));
   });
 
+  it('lists only complete cryptographic device registrations', async () => {
+    prisma.device.findMany.mockResolvedValue([]);
+    await service.listMine('user-1');
+    expect(prisma.device.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        identityKey: { not: null },
+        signedPreKey: { not: null },
+        signedPreKeySignature: { not: null },
+      }),
+    }));
+  });
+
   it('returns revoked device tombstones without exposing their public key material', async () => {
     prisma.device.findMany
       .mockResolvedValueOnce([{

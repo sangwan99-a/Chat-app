@@ -173,3 +173,6 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ## Refresh and installation-revocation concurrency
 
 - Refresh-token rotation touches the owning client-installation row inside the same database transaction that claims the old refresh token and creates its replacement. This serializes rotation with remote installation revocation: if revocation wins, no replacement is issued; if rotation commits first, the subsequent revocation removes the replacement session as part of its transaction.
+
+
+- The authenticated device inventory omits legacy or incomplete records that lack an identity key, signed prekey or signed-prekey signature. Nullable display labels and last-seen timestamps remain valid; the client validates the key material and independently recomputes the identity fingerprint before displaying a registration.
