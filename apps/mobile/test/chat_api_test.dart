@@ -312,6 +312,15 @@ void main() {
       '_count': {'oneTimePreKeys': 2},
     };
     await expectLater(api.devices(), throwsA(isA<ChatApiException>()));
+    entry = {
+      'id': 'device-1', 'deviceLabel': 'Phone',
+      'identityKey': 'aWRlbnRpdHk=', 'signedPreKey': 'not-base64!',
+      'signedPreKeyId': 7, 'signedPreKeySignature': 'c2lnbmF0dXJl',
+      'identityKeyFingerprint': 'sha256:${sha256.convert(utf8.encode('aWRlbnRpdHk='))}',
+      'createdAt': '2026-12-08T10:00:00.000Z',
+      'lastSeenAt': null, '_count': {'oneTimePreKeys': 0},
+    };
+    await expectLater(api.devices(), throwsA(isA<ChatApiException>()));
     api.dispose();
   });
 

@@ -517,6 +517,7 @@ describe('DevicesService', () => {
       where: expect.objectContaining({
         identityKey: { not: null },
         signedPreKey: { not: null },
+        signedPreKeyId: { not: null },
         signedPreKeySignature: { not: null },
       }),
     }));

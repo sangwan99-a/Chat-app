@@ -277,14 +277,9 @@ class ChatApi {
           (count['oneTimePreKeys'] as int) < 0) {
         throw const ChatApiException('The server returned an incomplete or malformed device entry.');
       }
-      try {
-        final decoded = base64Decode(identityKey);
-        if (decoded.isEmpty || base64Encode(decoded) != identityKey) {
-          throw const FormatException();
-        }
-      } on FormatException {
-        throw const ChatApiException('The server returned an invalid device identity key.');
-      }
+      _requireCanonicalBase64(identityKey, 'device identity key');
+      _requireCanonicalBase64(signedPreKey, 'device signed prekey');
+      _requireCanonicalBase64(signature, 'device signed prekey signature');
       final expectedFingerprint =
           'sha256:${sha256.convert(utf8.encode(identityKey))}';
       if (fingerprint != expectedFingerprint) {
@@ -308,6 +303,17 @@ class ChatApi {
 
   /// Fetches another user's public prekey bundles. The crypto layer must
   /// verify signedPreKeySignature and authenticate the identity key.
+  void _requireCanonicalBase64(String value, String field) {
+    try {
+      final decoded = base64Decode(value);
+      if (decoded.isEmpty || base64Encode(decoded) != value) {
+        throw const FormatException();
+      }
+    } on FormatException {
+      throw ChatApiException('The server returned an invalid $field.');
+    }
+  }
+
   Future<Map<String, dynamic>> keyBundleRoster(String username) async {
     final result = await _request('GET', '/keys/${Uri.encodeComponent(username)}');
     final revision = result['deviceRosterVersion'];
@@ -338,6 +344,9 @@ class ChatApi {
           !activeIds.add(item['id'] as String)) {
         throw const ChatApiException('The server returned an invalid active peer device entry.');
       }
+      _requireCanonicalBase64(item['identityKey'] as String, 'peer identity key');
+      _requireCanonicalBase64(item['signedPreKey'] as String, 'peer signed prekey');
+      _requireCanonicalBase64(item['signedPreKeySignature'] as String, 'peer signed prekey signature');
     }
 
     final revokedIds = <String>{};
