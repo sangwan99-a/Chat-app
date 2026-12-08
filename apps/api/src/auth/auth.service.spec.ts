@@ -6,6 +6,7 @@ describe('AuthService refresh and logout', () => {
   let jwt: any;
   let config: any;
   let service: AuthService;
+  let transactionClient: any;
 
   const installation = { id: 'installation-1', userId: 'user-1', revokedAt: null };
   const activeSession = () => ({
@@ -31,7 +32,7 @@ describe('AuthService refresh and logout', () => {
     };
     jwt = { signAsync: jest.fn().mockResolvedValue('signed-access-token') };
     config = { get: jest.fn().mockReturnValue('s'.repeat(48)) };
-    let transactionClient: any;
+    transactionClient = undefined;
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => {
       transactionClient = {
         clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
