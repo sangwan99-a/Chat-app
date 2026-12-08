@@ -45,6 +45,24 @@ The current upstream Signal README describes Java, Swift and TypeScript as its p
 
 This review does **not** authorize adding `libsignal` 9.0.1 or any other candidate to `pubspec.yaml`. The zero-cost rule is not a license-compatibility waiver, and a dependency being gratis does not make its use legally or cryptographically acceptable. The composer remains disabled.
 
+## Additional review — 2026-12-08
+
+A fresh review of the current package and upstream documentation found additional blockers that reinforce the existing no-selection decision:
+
+- The current pub.dev wrapper is `libsignal 9.0.1`. Its package page marks the publisher as unverified and documents a platform matrix with Android SDK 24+, iOS 13+, macOS 10.15+, Linux arm64/x64, Windows x64 and Web/WASM. That is not equivalent to validating every device architecture in our six-platform target. The page also states that message types are parsed, not authenticated: deserialization checks structure only, so callers must still use the protocol's authenticated decrypt/verification path and must not treat parsing as authenticity.
+- The wrapper downloads precompiled native libraries from GitHub Releases during build hooks and downloads WASM files for web builds. Although the page says downloads are SHA-256 checked, this introduces a release-provenance and build-network dependency that conflicts with fully offline/reproducible builds unless we pin, mirror and verify artifacts ourselves.
+- The wrapper's own code and bundled upstream Signal library are AGPL-3.0. Its app-store exception applies to the wrapper code only; the page explicitly says it does not extend to the bundled upstream binaries. This remains incompatible with assuming the dependency is a simple drop-in free library.
+- The official `signalapp/libsignal` repository confirms its supported product-facing APIs are Java, Swift and TypeScript and explicitly says use outside Signal is unsupported; APIs and bridge layers may change without notice. A Flutter integration would require us to own and maintain native bindings plus a distinct Web/WASM path.
+- The newer pure-Dart `dart_signal_protocol` candidate advertises an AGPL-3.0 license, states that the directly consumed package has no verified production deployment and no external third-party audit, uses a SnowChat-specific wire format that is not compatible with libsignal, and documents caller-responsibility risks such as ratchet rollback on failed decrypt and an in-memory-only sealed-sender replay cache. It is therefore not an acceptable substitute merely because it has no native dependencies.
+
+Sources reviewed:
+- https://pub.dev/packages/libsignal
+- https://pub.dev/packages/libsignal/versions/9.0.1
+- https://github.com/signalapp/libsignal
+- https://github.com/kennss/dart-signal-protocol
+
+This review does not create a new selection or waive the acceptance gates. The package's advertised platform support and internal maintainer testing are not a substitute for independent review, licensing approval, protocol interoperability and our own persistent-store/replay/crash tests. Keep the API send endpoint fail-closed and the composer disabled.
+ 
 ## Decision
 
 Do not add a cryptography package to the production Flutter dependency graph yet. In particular, do not silently accept AGPL/GPL obligations or claim that a package's platform badges constitute a security audit.
