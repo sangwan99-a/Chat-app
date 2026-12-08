@@ -72,6 +72,22 @@ describe('DevicesService', () => {
     }));
   });
 
+  it('rejects duplicate one-time prekey IDs before opening a registration transaction', async () => {
+    await expect(service.register('user-1', 'installation-1', {
+      deviceLabel: 'My phone',
+      identityKey: 'identity-public',
+      signedPreKey: 'signed-prekey-public',
+      signedPreKeyId: 7,
+      signedPreKeySignature: 'signature',
+      oneTimePreKeys: [
+        { keyId: 11, publicKey: 'one-time-public-a' },
+        { keyId: 11, publicKey: 'one-time-public-b' },
+      ],
+    })).rejects.toThrow('One-time prekey IDs must be unique within a registration batch');
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects duplicate registration instead of creating a replacement identity', async () => {
     const tx = { user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },

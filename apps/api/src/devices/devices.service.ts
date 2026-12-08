@@ -15,6 +15,11 @@ export class DevicesService {
   ) {}
 
   async register(userId: string, installationId: string, dto: RegisterDeviceDto) {
+    const prekeyIds = dto.oneTimePreKeys.map((key) => key.keyId);
+    if (new Set(prekeyIds).size !== prekeyIds.length) {
+      throw new BadRequestException('One-time prekey IDs must be unique within a registration batch');
+    }
+
     let device;
     try {
       device = await this.prisma.$transaction(async (tx) => {
