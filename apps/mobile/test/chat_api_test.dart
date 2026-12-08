@@ -382,6 +382,47 @@ void main() {
     api.dispose();
   });
 
+  test('key bundle roster rejects an ID shared by active and revoked devices', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((_) async => jsonResponse(200, {
+      'username': 'alice', 'deviceRosterVersion': 6,
+      'devices': [{
+        'id': 'device-shared', 'identityKey': 'aWRlbnRpdHk=',
+        'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 1,
+        'signedPreKeySignature': 'c2lnbmF0dXJl',
+      }],
+      'revokedDevices': [{
+        'id': 'device-shared',
+        'identityKeyFingerprint': 'sha256:' + List.filled(64, 'c').join(),
+        'revokedAt': '2026-12-01T10:00:00.000Z',
+      }],
+    }));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    api.dispose();
+  });
+
+  test('key bundle roster rejects malformed optional one-time prekeys', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((_) async => jsonResponse(200, {
+      'username': 'alice', 'deviceRosterVersion': 7,
+      'devices': [{
+        'id': 'device-1', 'identityKey': 'aWRlbnRpdHk=',
+        'signedPreKey': 'c2lnbmVk', 'signedPreKeyId': 1,
+        'signedPreKeySignature': 'c2lnbmF0dXJl',
+        'oneTimePreKey': {'keyId': -1, 'publicKey': 'b25lLXRpbWU='},
+      }],
+      'revokedDevices': [],
+    }));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    await expectLater(api.keyBundleRoster('alice'),
+      throwsA(isA<ChatApiException>()));
+    api.dispose();
+  });
+
   test('device revocation uses the authenticated device endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
