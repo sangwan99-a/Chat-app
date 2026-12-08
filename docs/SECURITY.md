@@ -168,3 +168,8 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ## Active device inventory
 
 - The authenticated device inventory endpoint returns only non-revoked cryptographic devices linked to a non-revoked client installation. This is defense in depth for legacy, partially migrated or inconsistent records; installation revocation also revokes its device records transactionally.
+
+
+## Refresh and installation-revocation concurrency
+
+- Refresh-token rotation touches the owning client-installation row inside the same database transaction that claims the old refresh token and creates its replacement. This serializes rotation with remote installation revocation: if revocation wins, no replacement is issued; if rotation commits first, the subsequent revocation removes the replacement session as part of its transaction.

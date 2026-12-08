@@ -128,6 +128,16 @@ export class AuthService {
     const nextExpiry = new Date(now.getTime() + REFRESH_SESSION_MS);
 
     const rotated = await this.prisma.$transaction(async (tx) => {
+      // Lock/touch the installation in the same transaction as token rotation.
+      // This serializes refresh against remote installation revocation: either
+      // rotation commits first and revocation then removes the replacement, or
+      // revocation wins and no replacement token can be created.
+      const activeInstallation = await tx.clientInstallation.updateMany({
+        where: { id: existing.installationId, userId: existing.userId, revokedAt: null },
+        data: { lastSeenAt: now },
+      });
+      if (activeInstallation.count !== 1) return false;
+
       const claimed = await tx.refreshSession.updateMany({
         where: { id: existing.id, revokedAt: null, expiresAt: { gt: now }, installationId: existing.installationId },
         data: { revokedAt: now },

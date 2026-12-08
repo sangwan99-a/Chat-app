@@ -31,12 +31,17 @@ describe('AuthService refresh and logout', () => {
     };
     jwt = { signAsync: jest.fn().mockResolvedValue('signed-access-token') };
     config = { get: jest.fn().mockReturnValue('s'.repeat(48)) };
-    prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
-      refreshSession: {
-        updateMany: prisma.refreshSession.updateMany,
-        create: prisma.refreshSession.create,
-      },
-    }));
+    let transactionClient: any;
+    prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => {
+      transactionClient = {
+        clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        refreshSession: {
+          updateMany: prisma.refreshSession.updateMany,
+          create: prisma.refreshSession.create,
+        },
+      };
+      return callback(transactionClient);
+    });
     service = new AuthService(prisma, jwt, config);
   });
 
@@ -49,6 +54,10 @@ describe('AuthService refresh and logout', () => {
     expect(result.refreshToken).not.toBe('r'.repeat(64));
     expect(result.refreshTokenExpiresAt).toBeTruthy();
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transactionClient.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
+      data: { lastSeenAt: expect.any(Date) },
+    });
     expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'refresh-row-1',
@@ -71,6 +80,32 @@ describe('AuthService refresh and logout', () => {
       { sub: 'user-1', username: 'alice', typ: 'access', sid: 'family-1', did: 'installation-1' },
       expect.objectContaining({ issuer: 'chat-api', audience: 'chat-clients' }),
     );
+  });
+
+  it('does not rotate a refresh token if installation revocation wins the race', async () => {
+    let transactionClient: any;
+    prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => {
+      transactionClient = {
+        clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+        refreshSession: {
+          updateMany: prisma.refreshSession.updateMany,
+          create: prisma.refreshSession.create,
+        },
+      };
+      return callback(transactionClient);
+    });
+
+    await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
+
+    expect(transactionClient.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
+      data: { lastSeenAt: expect.any(Date) },
+    });
+    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { familyId: 'family-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(prisma.refreshSession.create).not.toHaveBeenCalled();
   });
 
   it('revokes the remaining family when a previously rotated token is replayed', async () => {
