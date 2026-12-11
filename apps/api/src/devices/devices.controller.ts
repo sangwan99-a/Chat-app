@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard, AuthenticatedUser } from '../auth/jwt-auth.guard';
@@ -20,7 +20,7 @@ export class DevicesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   rotateSignedPreKey(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('deviceId') deviceId: string,
+    @Param('deviceId', new ParseUUIDPipe()) deviceId: string,
     @Body() dto: RotateSignedPreKeyDto,
   ) {
     return this.devices.rotateSignedPreKey(user.id, deviceId, dto);
@@ -30,7 +30,7 @@ export class DevicesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   uploadOneTimePreKeys(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('deviceId') deviceId: string,
+    @Param('deviceId', new ParseUUIDPipe()) deviceId: string,
     @Body() dto: UploadOneTimePreKeysDto,
   ) {
     return this.devices.uploadOneTimePreKeys(user.id, deviceId, dto);
@@ -44,7 +44,7 @@ export class DevicesController {
 
   @Delete('devices/:deviceId')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  revoke(@CurrentUser() user: AuthenticatedUser, @Param('deviceId') deviceId: string) {
+  revoke(@CurrentUser() user: AuthenticatedUser, @Param('deviceId', new ParseUUIDPipe()) deviceId: string) {
     return this.devices.revoke(user.id, deviceId);
   }
 
@@ -58,7 +58,7 @@ export class DevicesController {
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   revokeInstallation(
     @CurrentUser() user: AuthenticatedUser,
-    @Param('installationId') installationId: string,
+    @Param('installationId', new ParseUUIDPipe()) installationId: string,
   ) {
     return this.devices.revokeInstallation(user.id, installationId);
   }

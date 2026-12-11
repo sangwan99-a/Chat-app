@@ -176,3 +176,8 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 
 
 - The authenticated device inventory omits legacy or incomplete records that lack an identity key, signed prekey, signed-prekey ID or signed-prekey signature. Nullable display labels and last-seen timestamps remain valid; the client validates that all three public-key fields are non-empty canonical base64 and independently recomputes the identity fingerprint before displaying a registration. Peer key-bundle parsing applies the same canonical-base64 checks before exposing an active device to the identity-verification UI. The mobile device-management screen displays each local account device's identity fingerprint and signed-prekey ID, and allows copying the fingerprint for out-of-band comparison; copying or displaying it does not itself verify the key.
+
+
+## Device and installation route identifiers
+
+- Device and client-installation identifiers in mutation routes are parsed as UUIDs at the HTTP boundary. Malformed identifiers are rejected before service/database work, rather than being passed into Prisma and potentially surfaced as an internal server error.
