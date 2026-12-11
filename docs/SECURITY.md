@@ -180,4 +180,4 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 
 ## Device and installation route identifiers
 
-- Device and client-installation identifiers in mutation routes are parsed as UUIDs at the HTTP boundary. Malformed identifiers are rejected before service/database work, rather than being passed into Prisma and potentially surfaced as an internal server error.
+- Device, client-installation and conversation identifiers in mutation routes are parsed as UUIDs at the HTTP boundary. Malformed identifiers are rejected before service/database work, rather than being passed into Prisma and potentially surfaced as an internal server error.
