@@ -399,13 +399,13 @@ class ChatApi {
     await _request('PUT', _messagePath(conversationId, messageId: messageId, action: 'reaction'), body: {'emoji': emoji});
   }
   Future<void> removeReaction({required String conversationId, required String messageId}) async {
-    await _request('DELETE', '${_messagePath(conversationId, messageId: messageId, action: 'reaction')}');
+    await _request('DELETE', _messagePath(conversationId, messageId: messageId, action: 'reaction'));
   }
   Future<void> pinMessage({required String conversationId, required String messageId}) async {
     await _request('PUT', _messagePath(conversationId, messageId: messageId, action: 'pin'));
   }
   Future<void> unpinMessage({required String conversationId, required String messageId}) async {
-    await _request('DELETE', '${_messagePath(conversationId, messageId: messageId, action: 'pin')}');
+    await _request('DELETE', _messagePath(conversationId, messageId: messageId, action: 'pin'));
   }
 
   Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
