@@ -29,6 +29,11 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 
 Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. Opaque refresh tokens expire after 30 days, are stored server-side only as SHA-256 hashes, and rotate on every successful refresh. Clients must store refresh tokens in platform-secure storage.
 
+## Health checks
+
+- `GET /api/v1/health` is a liveness check and deliberately does not probe dependencies.
+- `GET /api/v1/health/ready` is a readiness check; it requires both PostgreSQL and Redis to respond. Redis is mandatory for shared throttling, realtime coordination and installation-revocation propagation. A dependency failure returns HTTP 503 with per-dependency status and no internal error details.
+
 ## Realtime
 
 Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken }` (or an Authorization bearer header). The gateway uses the Redis adapter with dedicated publisher/subscriber connections, allowing room broadcasts across API instances. New Socket.IO handshakes are limited to 60 attempts per minute per hashed remote address. Authenticated sockets register expiring Redis presence leases; the server refreshes them every 30 seconds with a 90-second expiry. `presence:update` (`{ userId, status: 'online' | 'offline' }`) is emitted only to active shared conversation rooms. Multiple devices keep a user online until the final socket disconnects or its lease expires. Join a room by emitting `conversation:join` with `{ conversationId }`; the server checks active membership. Leave with `conversation:leave`. Persisted message sends and receipt updates are written to a PostgreSQL transactional outbox in the same transaction as their data changes. The dispatcher claims pending events, publishes `message:new` or `message:receipt` to joined members, and retries failures with backoff. Clients should still synchronize from REST message history after reconnect; Socket.IO is not a durable per-device delivery guarantee. No external push provider is configured; realtime delivery works while connected and clients synchronize message history after reconnect.

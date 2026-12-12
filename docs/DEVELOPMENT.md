@@ -37,7 +37,7 @@ npm install
 npm run start:dev
 ```
 
-Health check: `GET http://localhost:3000/health`.
+Liveness check: `GET http://localhost:3000/api/v1/health`. Readiness check: `GET http://localhost:3000/api/v1/health/ready`; it returns HTTP 503 unless both PostgreSQL and Redis are reachable.
 
 Before running the API, generate the Prisma client and apply migrations after the schema is finalized:
 

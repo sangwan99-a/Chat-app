@@ -1,0 +1,54 @@
+import { ServiceUnavailableException } from '@nestjs/common';
+import { HealthController } from './health.controller';
+
+describe('HealthController', () => {
+  let prisma: { $queryRaw: jest.Mock };
+  let redis: { client: { ping: jest.Mock } };
+  let controller: HealthController;
+
+  beforeEach(() => {
+    prisma = { $queryRaw: jest.fn().mockResolvedValue([{ '?column?': 1 }]) };
+    redis = { client: { ping: jest.fn().mockResolvedValue('PONG') } };
+    controller = new HealthController(prisma as any, redis as any);
+  });
+
+  it('reports liveness without probing dependencies', () => {
+    expect(controller.check()).toEqual(expect.objectContaining({
+      status: 'ok',
+      service: 'chat-api',
+    }));
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(redis.client.ping).not.toHaveBeenCalled();
+  });
+
+  it('reports readiness only when PostgreSQL and Redis are healthy', async () => {
+    await expect(controller.readiness()).resolves.toEqual({
+      status: 'ready',
+      dependencies: { postgres: 'ok', redis: 'ok' },
+    });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(redis.client.ping).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns service unavailable when PostgreSQL is unavailable', async () => {
+    prisma.$queryRaw.mockRejectedValue(new Error('database unavailable'));
+    await expect(controller.readiness()).rejects.toMatchObject({
+      status: 503,
+      response: {
+        status: 'not_ready',
+        dependencies: { postgres: 'unavailable', redis: 'ok' },
+      },
+    } satisfies Partial<ServiceUnavailableException>);
+  });
+
+  it('returns service unavailable when Redis is unavailable or not ready', async () => {
+    redis.client.ping.mockResolvedValue('LOADING');
+    await expect(controller.readiness()).rejects.toMatchObject({
+      status: 503,
+      response: {
+        status: 'not_ready',
+        dependencies: { postgres: 'ok', redis: 'unavailable' },
+      },
+    });
+  });
+});
