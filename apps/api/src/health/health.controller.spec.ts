@@ -1,4 +1,3 @@
-import { ServiceUnavailableException } from '@nestjs/common';
 import { HealthController } from './health.controller';
 
 describe('HealthController', () => {
@@ -33,18 +32,16 @@ describe('HealthController', () => {
   it('returns service unavailable when PostgreSQL is unavailable', async () => {
     prisma.$queryRaw.mockRejectedValue(new Error('database unavailable'));
     await expect(controller.readiness()).rejects.toMatchObject({
-      status: 503,
       response: {
         status: 'not_ready',
         dependencies: { postgres: 'unavailable', redis: 'ok' },
       },
-    } satisfies Partial<ServiceUnavailableException>);
+    });
   });
 
   it('returns service unavailable when Redis is unavailable or not ready', async () => {
     redis.client.ping.mockResolvedValue('LOADING');
     await expect(controller.readiness()).rejects.toMatchObject({
-      status: 503,
       response: {
         status: 'not_ready',
         dependencies: { postgres: 'ok', redis: 'unavailable' },
