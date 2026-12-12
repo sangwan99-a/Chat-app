@@ -211,7 +211,7 @@ class ChatApi {
       (await messagesPage(conversationId, before: before)).messages;
 
   Future<List<Map<String, dynamic>>> pinnedMessages(String conversationId) async {
-    final result = await _request('GET', '${_messagePath(conversationId, action: 'pinned')}');
+    final result = await _request('GET', _messagePath(conversationId, action: 'pinned'));
     final items = result['messages'];
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
@@ -392,24 +392,24 @@ class ChatApi {
   }
 
   Future<void> deleteMessage({required String conversationId, required String messageId}) async {
-    await _request('DELETE', '${_messagePath(conversationId, messageId: messageId)}');
+    await _request('DELETE', _messagePath(conversationId, messageId: messageId));
   }
 
   Future<void> setReaction({required String conversationId, required String messageId, required String emoji}) async {
-    await _request('PUT', '${_messagePath(conversationId, messageId: messageId, action: 'reaction')}', body: {'emoji': emoji});
+    await _request('PUT', _messagePath(conversationId, messageId: messageId, action: 'reaction'), body: {'emoji': emoji});
   }
   Future<void> removeReaction({required String conversationId, required String messageId}) async {
     await _request('DELETE', '${_messagePath(conversationId, messageId: messageId, action: 'reaction')}');
   }
   Future<void> pinMessage({required String conversationId, required String messageId}) async {
-    await _request('PUT', '${_messagePath(conversationId, messageId: messageId, action: 'pin')}');
+    await _request('PUT', _messagePath(conversationId, messageId: messageId, action: 'pin'));
   }
   Future<void> unpinMessage({required String conversationId, required String messageId}) async {
     await _request('DELETE', '${_messagePath(conversationId, messageId: messageId, action: 'pin')}');
   }
 
   Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
-    await _request('POST', '${_messagePath(conversationId, messageId: messageId, action: 'receipt')}',
+    await _request('POST', _messagePath(conversationId, messageId: messageId, action: 'receipt'),
       body: {'status': status});
   }
 
