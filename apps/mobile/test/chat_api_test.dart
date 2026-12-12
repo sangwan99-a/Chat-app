@@ -548,6 +548,25 @@ void main() {
     await api.setReaction(conversationId: 'conversation-1', messageId: 'message-1', emoji: '👍');
     api.dispose();
   });
+  test('message route identifiers are encoded as individual path segments', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'PUT');
+      expect(request.url.toString(), contains(
+        '/conversations/conversation%2Funsafe/messages/message%2Funsafe/reaction'));
+      return jsonResponse(200, {'reaction': {'emoji': '👍'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.setReaction(
+      conversationId: 'conversation/unsafe',
+      messageId: 'message/unsafe',
+      emoji: '👍',
+    );
+    api.dispose();
+  });
+
   test('removing a message reaction uses the authenticated endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {

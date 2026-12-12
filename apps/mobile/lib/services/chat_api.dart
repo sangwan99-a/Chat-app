@@ -195,7 +195,7 @@ class ChatApi {
 
   Future<MessagePage> messagesPage(String conversationId, {String? before}) async {
     final query = before == null ? '' : '?before=${Uri.encodeQueryComponent(before)}';
-    final result = await _request('GET', '/conversations/$conversationId/messages$query');
+    final result = await _request('GET', '${_messagePath(conversationId)}$query');
     final items = result['messages'];
     final messages = items is List
         ? items.whereType<Map<String, dynamic>>().toList()
@@ -211,7 +211,7 @@ class ChatApi {
       (await messagesPage(conversationId, before: before)).messages;
 
   Future<List<Map<String, dynamic>>> pinnedMessages(String conversationId) async {
-    final result = await _request('GET', '/conversations/$conversationId/messages/pinned');
+    final result = await _request('GET', '${_messagePath(conversationId, action: 'pinned')}');
     final items = result['messages'];
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
@@ -384,25 +384,32 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
+  String _messagePath(String conversationId, {String? messageId, String? action}) {
+    final base = '/conversations/${Uri.encodeComponent(conversationId)}/messages';
+    final message = messageId == null ? '' : '/${Uri.encodeComponent(messageId)}';
+    final suffix = action == null ? '' : '/$action';
+    return '$base$message$suffix';
+  }
+
   Future<void> deleteMessage({required String conversationId, required String messageId}) async {
-    await _request('DELETE', '/conversations/$conversationId/messages/$messageId');
+    await _request('DELETE', '${_messagePath(conversationId, messageId: messageId)}');
   }
 
   Future<void> setReaction({required String conversationId, required String messageId, required String emoji}) async {
-    await _request('PUT', '/conversations/$conversationId/messages/$messageId/reaction', body: {'emoji': emoji});
+    await _request('PUT', '${_messagePath(conversationId, messageId: messageId, action: 'reaction')}', body: {'emoji': emoji});
   }
   Future<void> removeReaction({required String conversationId, required String messageId}) async {
-    await _request('DELETE', '/conversations/$conversationId/messages/$messageId/reaction');
+    await _request('DELETE', '${_messagePath(conversationId, messageId: messageId, action: 'reaction')}');
   }
   Future<void> pinMessage({required String conversationId, required String messageId}) async {
-    await _request('PUT', '/conversations/$conversationId/messages/$messageId/pin');
+    await _request('PUT', '${_messagePath(conversationId, messageId: messageId, action: 'pin')}');
   }
   Future<void> unpinMessage({required String conversationId, required String messageId}) async {
-    await _request('DELETE', '/conversations/$conversationId/messages/$messageId/pin');
+    await _request('DELETE', '${_messagePath(conversationId, messageId: messageId, action: 'pin')}');
   }
 
   Future<void> recordReceipt({required String conversationId, required String messageId, required String status}) async {
-    await _request('POST', '/conversations/$conversationId/messages/$messageId/receipt',
+    await _request('POST', '${_messagePath(conversationId, messageId: messageId, action: 'receipt')}',
       body: {'status': status});
   }
 
