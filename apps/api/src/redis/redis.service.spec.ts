@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { RedisService } from './redis.service';
 
 const mockConnections: any[] = [];
@@ -28,6 +29,13 @@ describe('RedisService revocation pub/sub', () => {
         ping: jest.fn().mockResolvedValue('PONG'),
         subscribe: jest.fn().mockResolvedValue(1),
         publish: jest.fn().mockResolvedValue(1),
+        eval: jest.fn().mockResolvedValue(1),
+        multi: jest.fn(() => ({
+          set: jest.fn().mockReturnThis(),
+          sadd: jest.fn().mockReturnThis(),
+          expire: jest.fn().mockReturnThis(),
+          exec: jest.fn().mockResolvedValue([]),
+        })),
         quit: jest.fn().mockResolvedValue('OK'),
       };
       mockConnections.push(connection);
@@ -72,6 +80,40 @@ describe('RedisService revocation pub/sub', () => {
     unsubscribe();
     onMessage('chat:installation-revoked', JSON.stringify({ userId: 'user-2', installationId: 'installation-2' }));
     expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it('hashes remote addresses before applying the shared socket handshake limit', async () => {
+    const address = '203.0.113.7';
+    const digest = createHash('sha256').update(address).digest('hex');
+    mockConnections[0].eval.mockResolvedValueOnce(60).mockResolvedValueOnce(61);
+
+    await expect(service.allowSocketHandshake(address)).resolves.toBe(true);
+    await expect(service.allowSocketHandshake(address)).resolves.toBe(false);
+
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      1, expect.any(String), 1, `chat:throttle:socket-handshake:${digest}`, '60',
+    );
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      2, expect.any(String), 1, `chat:throttle:socket-handshake:${digest}`, '60',
+    );
+    expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(address);
+  });
+
+  it('hashes account IDs and enforces the shared conversation-join limit', async () => {
+    const userId = 'private-user-id';
+    const digest = createHash('sha256').update(userId).digest('hex');
+    mockConnections[0].eval.mockResolvedValueOnce(30).mockResolvedValueOnce(31);
+
+    await expect(service.allowSocketConversationJoin(userId)).resolves.toBe(true);
+    await expect(service.allowSocketConversationJoin(userId)).resolves.toBe(false);
+
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      1, expect.any(String), 1, `chat:throttle:socket-conversation-join:${digest}`, '60',
+    );
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      2, expect.any(String), 1, `chat:throttle:socket-conversation-join:${digest}`, '60',
+    );
+    expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(userId);
   });
 
   it('closes every Redis connection during module shutdown', async () => {
