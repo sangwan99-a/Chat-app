@@ -309,6 +309,50 @@ describe('RealtimeGateway', () => {
       expect(client.join).not.toHaveBeenCalled();
     });
 
+    it('reserves room capacity before asynchronous checks to prevent concurrent joins exceeding the cap', async () => {
+      const client = socket('socket-concurrent');
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      for (let index = 0; index < 49; index += 1) client.rooms.add(`conversation:room-${index}`);
+
+      let releaseMembership: ((value: any) => void) | undefined;
+      prisma.membership.findFirst.mockImplementationOnce(() => new Promise((resolve) => {
+        releaseMembership = resolve;
+      }));
+      const firstJoin = gateway.joinConversation(client, { conversationId });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      await expect(gateway.joinConversation(client, { conversationId: '650e8400-e29b-41d4-a716-446655440000' }))
+        .resolves.toEqual({ ok: false, error: 'Conversation room limit reached' });
+      expect(client.join).not.toHaveBeenCalled();
+
+      releaseMembership!({ id: 'membership-1', conversation: { type: 'GROUP' } });
+      await expect(firstJoin).resolves.toEqual({ ok: true, conversationId });
+      expect(client.join).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a duplicate concurrent join for the same room', async () => {
+      const client = socket('socket-duplicate');
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      let releaseMembership: ((value: any) => void) | undefined;
+      prisma.membership.findFirst.mockImplementationOnce(() => new Promise((resolve) => {
+        releaseMembership = resolve;
+      }));
+      const firstJoin = gateway.joinConversation(client, { conversationId });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Conversation join already in progress' });
+      releaseMembership!({ id: 'membership-1', conversation: { type: 'GROUP' } });
+      await expect(firstJoin).resolves.toEqual({ ok: true, conversationId });
+      expect(prisma.membership.findFirst).toHaveBeenCalledTimes(1);
+    });
+
     it('caps the number of distinct conversation rooms held by one socket', async () => {
       const client = socket();
       client.data.userId = userId;

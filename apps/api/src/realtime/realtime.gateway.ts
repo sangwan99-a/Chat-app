@@ -37,6 +37,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   private readonly logger = new Logger(RealtimeGateway.name);
   private readonly presenceTimers = new Map<string, NodeJS.Timeout>();
   private readonly sessionChecksInFlight = new Set<string>();
+  private readonly pendingRoomJoins = new Map<string, Set<string>>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -209,54 +210,66 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const userId = client.data.userId as string | undefined;
     const conversationId = body?.conversationId;
     if (!userId || !conversationId || !isUUID(conversationId)) return { ok: false, error: 'Invalid conversation' };
+
     const room = this.room(conversationId);
+    const pending = this.pendingRoomJoins.get(client.id) ?? new Set<string>();
+    if (pending.has(room)) return { ok: false, error: 'Conversation join already in progress' };
+
     const alreadyJoined = client.rooms?.has(room) ?? false;
     const joinedConversationCount = [...(client.rooms ?? [])].filter((name) => name.startsWith('conversation:')).length;
-    if (!alreadyJoined && joinedConversationCount >= MAX_JOINED_CONVERSATION_ROOMS_PER_SOCKET) {
+    if (!alreadyJoined && joinedConversationCount + pending.size >= MAX_JOINED_CONVERSATION_ROOMS_PER_SOCKET) {
       return { ok: false, error: 'Conversation room limit reached' };
     }
+
+    pending.add(room);
+    this.pendingRoomJoins.set(client.id, pending);
     try {
-      if (!(await this.redis.allowSocketConversationJoin(userId))) {
-        return { ok: false, error: 'Rate limit exceeded' };
+      try {
+        if (!(await this.redis.allowSocketConversationJoin(userId))) {
+          return { ok: false, error: 'Rate limit exceeded' };
+        }
+      } catch (error) {
+        this.logger.warn(`Realtime room-join rate limit failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+        client.disconnect(true);
+        return { ok: false, error: 'Realtime temporarily unavailable' };
       }
-    } catch (error) {
-      this.logger.warn(`Realtime room-join rate limit failed: ${error instanceof Error ? error.message : 'unknown error'}`);
-      client.disconnect(true);
-      return { ok: false, error: 'Realtime temporarily unavailable' };
+      if (!(await this.validateActiveSocketSession(client))) return { ok: false, error: 'Session expired' };
+      const membership = await this.prisma.membership.findFirst({
+        where: { userId, conversationId, leftAt: null },
+        select: { id: true, conversation: { select: { type: true } } },
+      });
+      if (!membership) return { ok: false, error: 'Not a conversation member' };
+      const participants = await this.prisma.membership.findMany({
+        where: { conversationId, leftAt: null, userId: { not: userId } },
+        select: { userId: true, user: { select: { showOnlineStatus: true } } },
+      });
+      const visibleParticipants = membership.conversation.type === 'DIRECT'
+        ? await Promise.all(participants.map(async (participant) => {
+            const blocked = await this.prisma.userBlock.findFirst({
+              where: {
+                OR: [
+                  { blockerId: userId, blockedId: participant.userId },
+                  { blockerId: participant.userId, blockedId: userId },
+                ],
+              },
+              select: { id: true },
+            });
+            return blocked ? null : participant;
+          }))
+        : participants;
+      const onlineUserIds = (await Promise.all(
+        visibleParticipants.filter((participant): participant is NonNullable<typeof participant> => participant !== null).map(async (participant) =>
+          participant.user?.showOnlineStatus !== false && (await this.redis.isUserOnline(participant.userId))
+            ? participant.userId : null,
+        ),
+      )).filter((id): id is string => id !== null);
+      await client.join(room);
+      client.emit('presence:snapshot', { conversationId, onlineUserIds });
+      return { ok: true, conversationId };
+    } finally {
+      pending.delete(room);
+      if (pending.size === 0) this.pendingRoomJoins.delete(client.id);
     }
-    if (!(await this.validateActiveSocketSession(client))) return { ok: false, error: 'Session expired' };
-    const membership = await this.prisma.membership.findFirst({
-      where: { userId, conversationId, leftAt: null },
-      select: { id: true, conversation: { select: { type: true } } },
-    });
-    if (!membership) return { ok: false, error: 'Not a conversation member' };
-    const participants = await this.prisma.membership.findMany({
-      where: { conversationId, leftAt: null, userId: { not: userId } },
-      select: { userId: true, user: { select: { showOnlineStatus: true } } },
-    });
-    const visibleParticipants = membership.conversation.type === 'DIRECT'
-      ? await Promise.all(participants.map(async (participant) => {
-          const blocked = await this.prisma.userBlock.findFirst({
-            where: {
-              OR: [
-                { blockerId: userId, blockedId: participant.userId },
-                { blockerId: participant.userId, blockedId: userId },
-              ],
-            },
-            select: { id: true },
-          });
-          return blocked ? null : participant;
-        }))
-      : participants;
-    const onlineUserIds = (await Promise.all(
-      visibleParticipants.filter((participant): participant is NonNullable<typeof participant> => participant !== null).map(async (participant) =>
-        participant.user?.showOnlineStatus !== false && (await this.redis.isUserOnline(participant.userId))
-          ? participant.userId : null,
-      ),
-    )).filter((id): id is string => id !== null);
-    await client.join(room);
-    client.emit('presence:snapshot', { conversationId, onlineUserIds });
-    return { ok: true, conversationId };
   }
 
   @SubscribeMessage('conversation:leave')
