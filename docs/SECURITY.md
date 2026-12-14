@@ -181,3 +181,8 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ## Device and installation route identifiers
 
 - Device, client-installation and conversation identifiers in mutation routes are parsed as UUIDs at the HTTP boundary. Malformed identifiers are rejected before service/database work, rather than being passed into Prisma and potentially surfaced as an internal server error.
+
+
+## Realtime room resource limits
+
+- Each authenticated socket may hold at most 50 distinct conversation rooms at once. A socket already in a room may revalidate/rejoin that room at the cap, but cannot subscribe to another room until it leaves one. This bounds per-socket fan-out and memory exposure; the per-account join rate limit remains an independent control.

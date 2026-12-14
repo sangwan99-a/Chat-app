@@ -17,6 +17,8 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { RedisService } from '../redis/redis.service';
 import { PrismaService } from '../database/prisma.service';
 
+const MAX_JOINED_CONVERSATION_ROOMS_PER_SOCKET = 50;
+
 type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: string; did?: string };
 
 @WebSocketGateway({
@@ -207,6 +209,12 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const userId = client.data.userId as string | undefined;
     const conversationId = body?.conversationId;
     if (!userId || !conversationId || !isUUID(conversationId)) return { ok: false, error: 'Invalid conversation' };
+    const room = this.room(conversationId);
+    const alreadyJoined = client.rooms?.has(room) ?? false;
+    const joinedConversationCount = [...(client.rooms ?? [])].filter((name) => name.startsWith('conversation:')).length;
+    if (!alreadyJoined && joinedConversationCount >= MAX_JOINED_CONVERSATION_ROOMS_PER_SOCKET) {
+      return { ok: false, error: 'Conversation room limit reached' };
+    }
     try {
       if (!(await this.redis.allowSocketConversationJoin(userId))) {
         return { ok: false, error: 'Rate limit exceeded' };
@@ -246,7 +254,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
           ? participant.userId : null,
       ),
     )).filter((id): id is string => id !== null);
-    await client.join(this.room(conversationId));
+    await client.join(room);
     client.emit('presence:snapshot', { conversationId, onlineUserIds });
     return { ok: true, conversationId };
   }

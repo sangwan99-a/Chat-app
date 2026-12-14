@@ -28,6 +28,7 @@ describe('RealtimeGateway', () => {
     id,
     handshake: { headers: {}, auth: {}, address: '127.0.0.1' },
     data: {} as Record<string, unknown>,
+    rooms: new Set([id]),
     disconnect: jest.fn(),
     join: jest.fn().mockResolvedValue(undefined),
     leave: jest.fn().mockResolvedValue(undefined),
@@ -306,6 +307,34 @@ describe('RealtimeGateway', () => {
         .resolves.toEqual({ ok: false, error: 'Invalid conversation' });
       expect(prisma.membership.findFirst).not.toHaveBeenCalled();
       expect(client.join).not.toHaveBeenCalled();
+    });
+
+    it('caps the number of distinct conversation rooms held by one socket', async () => {
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      for (let index = 0; index < 50; index += 1) client.rooms.add(`conversation:room-${index}`);
+
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: false, error: 'Conversation room limit reached' });
+      expect(redis.allowSocketConversationJoin).not.toHaveBeenCalled();
+      expect(prisma.refreshSession.findFirst).not.toHaveBeenCalled();
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+      expect(client.join).not.toHaveBeenCalled();
+    });
+
+    it('allows an already joined room to be revalidated at the room cap', async () => {
+      const client = socket();
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      for (let index = 0; index < 50; index += 1) client.rooms.add(`conversation:room-${index}`);
+      client.rooms.add(`conversation:${conversationId}`);
+
+      await expect(gateway.joinConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: true, conversationId });
+      expect(client.join).toHaveBeenCalledWith(`conversation:${conversationId}`);
     });
 
     it('rate limits conversation room joins per account before database membership work', async () => {
