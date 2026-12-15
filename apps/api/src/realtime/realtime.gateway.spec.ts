@@ -333,6 +333,31 @@ describe('RealtimeGateway', () => {
       expect(client.join).toHaveBeenCalledTimes(1);
     });
 
+    it('does not join or emit a snapshot when the socket disconnects during membership lookup', async () => {
+      const client = socket('socket-disconnect-during-join');
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      let releaseMembership: ((value: any) => void) | undefined;
+      prisma.membership.findFirst.mockImplementationOnce(() => new Promise((resolve) => {
+        releaseMembership = resolve;
+      }));
+
+      const joining = gateway.joinConversation(client, { conversationId });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect((gateway as any).pendingRoomJoins.get(client.id)?.size).toBe(1);
+
+      await gateway.handleDisconnect(client);
+      expect((gateway as any).pendingRoomJoins.has(client.id)).toBe(false);
+      releaseMembership!({ id: 'membership-1', conversation: { type: 'GROUP' } });
+
+      await expect(joining).resolves.toEqual({ ok: false, error: 'Session expired' });
+      expect(client.join).not.toHaveBeenCalled();
+      expect(client.emit).not.toHaveBeenCalledWith('presence:snapshot', expect.anything());
+      expect((gateway as any).pendingRoomJoins.has(client.id)).toBe(false);
+    });
+
     it('rejects a duplicate concurrent join for the same room', async () => {
       const client = socket('socket-duplicate');
       client.data.userId = userId;

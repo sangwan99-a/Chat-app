@@ -146,6 +146,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     if (timer) clearInterval(timer);
     this.presenceTimers.delete(client.id);
     this.sessionChecksInFlight.delete(client.id);
+    // A disconnected socket must not retain room reservations while an
+    // outstanding database/Redis operation is still resolving.
+    this.pendingRoomJoins.delete(client.id);
 
     const userId = client.data.userId as string | undefined;
     if (!userId) return;
@@ -263,6 +266,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
             ? participant.userId : null,
         ),
       )).filter((id): id is string => id !== null);
+      // Disconnect may happen during any awaited membership/presence lookup.
+      // Do not rejoin a room or emit a snapshot for a dead socket.
+      if (client.data.disconnected === true) return { ok: false, error: 'Session expired' };
       await client.join(room);
       client.emit('presence:snapshot', { conversationId, onlineUserIds });
       return { ok: true, conversationId };
