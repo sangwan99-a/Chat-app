@@ -358,6 +358,28 @@ describe('RealtimeGateway', () => {
       expect((gateway as any).pendingRoomJoins.has(client.id)).toBe(false);
     });
 
+    it('does not emit a presence snapshot when disconnect races the room join', async () => {
+      const client = socket('socket-disconnect-during-room-join');
+      client.data.userId = userId;
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
+      let finishJoin: (() => void) | undefined;
+      client.join.mockImplementationOnce(() => new Promise<void>((resolve) => {
+        finishJoin = resolve;
+      }));
+
+      const joining = gateway.joinConversation(client, { conversationId });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(finishJoin).toBeDefined();
+
+      await gateway.handleDisconnect(client);
+      finishJoin!();
+      await expect(joining).resolves.toEqual({ ok: false, error: 'Session expired' });
+      expect(client.emit).not.toHaveBeenCalledWith('presence:snapshot', expect.anything());
+    });
+
     it('rejects a duplicate concurrent join for the same room', async () => {
       const client = socket('socket-duplicate');
       client.data.userId = userId;

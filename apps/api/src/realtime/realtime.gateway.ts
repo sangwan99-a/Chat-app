@@ -270,6 +270,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       // Do not rejoin a room or emit a snapshot for a dead socket.
       if (client.data.disconnected === true) return { ok: false, error: 'Session expired' };
       await client.join(room);
+      if (client.data.disconnected === true) return { ok: false, error: 'Session expired' };
       client.emit('presence:snapshot', { conversationId, onlineUserIds });
       return { ok: true, conversationId };
     } finally {
