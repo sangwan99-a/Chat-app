@@ -485,10 +485,18 @@ describe('MessagesService', () => {
       }));
     });
 
-    it('rejects receipts for missing messages and messages sent by the current user', async () => {
+    it('rejects receipts for missing or deleted messages and messages sent by the current user', async () => {
       prisma.message.findFirst.mockResolvedValue(null);
       await expect(service.recordReceipt(userId, conversationId, 'missing', 'delivered'))
         .rejects.toThrow('Message not found');
+
+      prisma.message.findFirst.mockResolvedValue(null);
+      await expect(service.recordReceipt(userId, conversationId, 'deleted-message', 'read'))
+        .rejects.toThrow('Message not found');
+      expect(prisma.message.findFirst).toHaveBeenLastCalledWith({
+        where: { id: 'deleted-message', conversationId, deletedAt: null },
+        select: { id: true, senderId: true },
+      });
 
       prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: userId });
       await expect(service.recordReceipt(userId, conversationId, 'message-1', 'read'))
