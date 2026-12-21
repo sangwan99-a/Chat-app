@@ -48,6 +48,9 @@ export class UsersService {
       create: { blockerId: currentUserId, blockedId: target.id },
       update: {},
     });
+    // Refresh the target's presence after the block is committed so an
+    // already-connected direct conversation immediately clears stale status.
+    await this.realtime.refreshUserPresence(target.id);
     return { blocked: true, user: target };
   }
 
@@ -56,6 +59,7 @@ export class UsersService {
     const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
     if (!target) throw new BadRequestException('User not found.');
     const result = await this.prisma.userBlock.deleteMany({ where: { blockerId: currentUserId, blockedId: target.id } });
+    if (result.count > 0) await this.realtime.refreshUserPresence(target.id);
     return { unblocked: result.count > 0, username };
   }
 

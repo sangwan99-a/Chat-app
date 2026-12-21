@@ -201,7 +201,15 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
             },
             select: { id: true },
           });
-          if (blocked) continue;
+          if (blocked) {
+            // Clear any previously visible online indicator without revealing
+            // whether the blocked peer is currently connected.
+            this.server.to(this.room(membership.conversationId)).emit('presence:update', {
+              userId,
+              status: 'offline',
+            });
+            continue;
+          }
         }
       }
       this.server.to(this.room(membership.conversationId)).emit('presence:update', { userId, status: visibleStatus });

@@ -116,6 +116,7 @@ describe('UsersService', () => {
       where: { blockerId_blockedId: { blockerId: 'me', blockedId: 'alice-id' } },
       create: { blockerId: 'me', blockedId: 'alice-id' }, update: {},
     });
+    expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledWith('alice-id');
     prisma.userBlock.findMany.mockResolvedValue([{ createdAt: new Date(0), blocked: { id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null } }]);
     await expect(service.listBlocked('me')).resolves.toEqual({ users: [{ id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null, blockedAt: new Date(0) }] });
   });
@@ -132,6 +133,7 @@ describe('UsersService', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
     prisma.userBlock.deleteMany.mockResolvedValue({ count: 1 });
     await expect(service.unblock('me', 'ALICE')).resolves.toEqual({ unblocked: true, username: 'alice' });
+    expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledWith('alice-id');
     prisma.userBlock.deleteMany.mockResolvedValue({ count: 0 });
     await expect(service.unblock('me', 'alice')).resolves.toEqual({ unblocked: false, username: 'alice' });
   });

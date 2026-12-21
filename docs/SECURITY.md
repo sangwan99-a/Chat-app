@@ -193,3 +193,8 @@ Pin, archive and mute state are stored on the authenticated user's membership ro
 ### Receipt lifecycle
 
 Receipt creation must target only non-deleted messages. Message deletion purges existing receipts and reactions; receipt writes must also filter out deletion tombstones so clients cannot recreate delivery/read metadata for a deleted message.
+
+
+### Block and presence synchronization
+
+When a block is created or removed, the target user's presence is refreshed after the database change. In a direct conversation with a blocked relationship, the gateway emits an offline-shaped status to clear stale online indicators; it must not reveal the target's actual connection state. Unblocking refreshes presence again so eligible peers can receive the current state.
