@@ -421,6 +421,18 @@ describe('MessagesService', () => {
       expect(prisma.message.updateMany).not.toHaveBeenCalled();
       expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
     });
+    it('does not pin a message if deletion wins the transactional row lock', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt: null, pinnedById: null });
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'membership-1', role: 'MEMBER' }])
+        .mockResolvedValueOnce([]);
+
+      await expect(service.setPinned(userId, conversationId, 'message-1', true))
+        .rejects.toBeInstanceOf(NotFoundException);
+
+      expect(prisma.message.updateMany).not.toHaveBeenCalled();
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+    });
     it('keeps repeated pin operations idempotent', async () => {
       const pinnedAt = new Date();
       prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt, pinnedById: userId });
