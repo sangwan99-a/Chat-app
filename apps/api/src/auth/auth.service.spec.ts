@@ -57,10 +57,18 @@ describe('AuthService refresh and logout', () => {
     expect(result.refreshTokenExpiresAt).toBeTruthy();
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(transactionClient.$queryRaw).toHaveBeenCalled();
+    // The account lock must be acquired before touching the installation or
+    // claiming the old token; otherwise password changes/logout can interleave.
+    expect(transactionClient.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(transactionClient.clientInstallation.updateMany.mock.invocationCallOrder[0]);
     expect(transactionClient.clientInstallation.updateMany).toHaveBeenCalledWith({
       where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
       data: { lastSeenAt: expect.any(Date) },
     });
+    expect(transactionClient.clientInstallation.updateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(prisma.refreshSession.updateMany.mock.invocationCallOrder[0]);
+    expect(prisma.refreshSession.updateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(prisma.refreshSession.create.mock.invocationCallOrder[0]);
     expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'refresh-row-1',
@@ -225,6 +233,8 @@ describe('AuthService refresh and logout', () => {
     await expect(service.logout('r'.repeat(64))).resolves.toEqual({ revoked: true });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(transactionClient.$queryRaw).toHaveBeenCalled();
+    expect(transactionClient.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(prisma.refreshSession.updateMany.mock.invocationCallOrder[0]);
     expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
       where: { userId: 'user-1', familyId: 'family-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
