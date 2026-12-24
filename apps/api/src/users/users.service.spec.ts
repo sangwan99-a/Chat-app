@@ -140,11 +140,25 @@ describe('UsersService', () => {
   it('serializes unblock with direct sends and remains idempotent', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
     prisma.userBlock.deleteMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    const transactions = [0, 1].map(() => ({
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'me' }, { id: 'alice-id' }]),
+      userBlock: { deleteMany: prisma.userBlock.deleteMany },
+    }));
+    prisma.$transaction
+      .mockImplementationOnce(async (callback: (tx: any) => unknown) => callback(transactions[0]))
+      .mockImplementationOnce(async (callback: (tx: any) => unknown) => callback(transactions[1]));
+
     await expect(service.unblock('me', 'ALICE')).resolves.toEqual({ unblocked: true, username: 'alice' });
     await expect(service.unblock('me', 'alice')).resolves.toEqual({ unblocked: false, username: 'alice' });
+
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
     expect(prisma.userBlock.deleteMany).toHaveBeenNthCalledWith(1, { where: { blockerId: 'me', blockedId: 'alice-id' } });
     expect(prisma.userBlock.deleteMany).toHaveBeenNthCalledWith(2, { where: { blockerId: 'me', blockedId: 'alice-id' } });
+    for (const tx of transactions) {
+      expect(tx.$queryRaw).toHaveBeenCalled();
+      expect(tx.$queryRaw.mock.invocationCallOrder[0])
+        .toBeLessThan(prisma.userBlock.deleteMany.mock.invocationCallOrder[transactions.indexOf(tx) + 1]);
+    }
     expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledTimes(1);
     expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledWith('alice-id');
   });
