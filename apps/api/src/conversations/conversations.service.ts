@@ -125,10 +125,21 @@ export class ConversationsService {
       if (parsed && parsed.getTime() <= Date.now()) throw new BadRequestException('Mute expiry must be in the future');
       data.mutedUntil = parsed;
     }
-    const updated = await this.prisma.membership.update({
-      where: { id: membership.id }, data,
-      select: { archivedAt: true, mutedUntil: true, pinnedAt: true },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // The active-membership predicate must be part of the write itself.
+      // Otherwise a concurrent leave between the preflight read and update
+      // could still mutate a departed member's conversation preferences.
+      const result = await tx.membership.updateMany({
+        where: { id: membership.id, conversationId, userId, leftAt: null },
+        data,
+      });
+      if (result.count !== 1) throw new NotFoundException('Active conversation membership not found');
+      return tx.membership.findFirst({
+        where: { id: membership.id, conversationId, userId, leftAt: null },
+        select: { archivedAt: true, mutedUntil: true, pinnedAt: true },
+      });
     });
+    if (!updated) throw new NotFoundException('Active conversation membership not found');
     return { preferences: { archived: updated.archivedAt !== null, archivedAt: updated.archivedAt, mutedUntil: updated.mutedUntil, pinned: updated.pinnedAt !== null, pinnedAt: updated.pinnedAt } };
   }
 
