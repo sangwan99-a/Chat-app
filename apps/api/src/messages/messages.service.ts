@@ -296,7 +296,16 @@ export class MessagesService {
     const hasMore = messages.length > 50;
     const page = hasMore ? messages.slice(0, 50) : messages;
     return {
-      messages: page.map((message) => ({ ...message, ciphertext: Buffer.from(message.ciphertext).toString('base64') })),
+      messages: page.map((message) => ({
+        ...message,
+        // Tombstones are metadata-only, even if legacy or inconsistent rows still
+        // contain auxiliary data. Never serialize deleted content or activity.
+        ciphertext: message.deletedAt ? '' : Buffer.from(message.ciphertext).toString('base64'),
+        receipts: message.deletedAt ? [] : message.receipts,
+        reactions: message.deletedAt ? [] : message.reactions,
+        pinnedAt: message.deletedAt ? null : message.pinnedAt,
+        pinnedById: message.deletedAt ? null : message.pinnedById,
+      })),
       nextCursor: hasMore ? page[page.length - 1].id : null,
     };
   }

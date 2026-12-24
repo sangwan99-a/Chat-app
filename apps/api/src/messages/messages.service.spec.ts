@@ -375,12 +375,16 @@ describe('MessagesService', () => {
       }));
     });
 
-    it('keeps deletion tombstones in history without restoring ciphertext', async () => {
+    it('keeps deletion tombstones metadata-only even if legacy rows retain content or activity', async () => {
       const deletedAt = new Date('2026-12-01T11:00:00.000Z');
       prisma.message.findMany.mockResolvedValue([{
         ...makeMessage('message-deleted', new Date('2026-12-01T10:00:00.000Z')),
-        ciphertext: Buffer.alloc(0),
+        ciphertext: Buffer.from('legacy-plaintext-or-ciphertext'),
         deletedAt,
+        pinnedAt: new Date('2026-12-01T10:30:00.000Z'),
+        pinnedById: 'user-pin',
+        receipts: [{ userId: 'reader-1', deliveredAt: new Date(), readAt: new Date() }],
+        reactions: [{ id: 'reaction-1', userId: 'reader-1', emoji: '👍', createdAt: new Date() }],
       }]);
 
       const result = await service.list(userId, conversationId);
@@ -390,6 +394,10 @@ describe('MessagesService', () => {
         id: 'message-deleted',
         ciphertext: '',
         deletedAt,
+        pinnedAt: null,
+        pinnedById: null,
+        receipts: [],
+        reactions: [],
       });
     });
 
