@@ -23,6 +23,11 @@ export class DevicesService {
     let device;
     try {
       device = await this.prisma.$transaction(async (tx) => {
+        // Keep a consistent account -> installation -> device lock order with
+        // installation revocation and device revocation. Without this lock,
+        // concurrent registration can hold the installation while waiting
+        // for the account row that a revoker holds while waiting for it.
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
         const active = await tx.clientInstallation.updateMany({
           where: { id: installationId, userId, revokedAt: null },
           data: { lastSeenAt: new Date() },
@@ -201,6 +206,9 @@ export class DevicesService {
   async revoke(userId: string, deviceId: string) {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Match installation revocation's account-first lock order so concurrent
+      // device and installation revocations cannot deadlock on User/Device.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       const result = await tx.device.updateMany({
         where: { id: deviceId, userId, revokedAt: null },
         data: { revokedAt: now },

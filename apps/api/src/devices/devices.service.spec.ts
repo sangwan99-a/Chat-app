@@ -36,7 +36,8 @@ describe('DevicesService', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       _count: { oneTimePreKeys: 1 },
     };
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       device: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue(createdDevice) },
     };
@@ -52,6 +53,9 @@ describe('DevicesService', () => {
     });
 
     expect(result.device).toEqual(createdDevice);
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.clientInstallation.updateMany.mock.invocationCallOrder[0]);
     expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
       where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
       data: { lastSeenAt: expect.any(Date) },
@@ -227,7 +231,8 @@ describe('DevicesService', () => {
   });
 
   it('revokes only the selected cryptographic device and its prekeys', async () => {
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 4 }) },
     };
@@ -236,6 +241,9 @@ describe('DevicesService', () => {
     const result = await service.revoke('user-1', 'device-1');
 
     expect(result).toEqual({ revoked: true, accountSessionsRevoked: false });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.device.updateMany.mock.invocationCallOrder[0]);
     expect(tx.device.updateMany).toHaveBeenCalledWith({
       where: { id: 'device-1', userId: 'user-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -247,7 +255,8 @@ describe('DevicesService', () => {
   });
 
   it('does not revoke sessions when the requested device is not active and owned', async () => {
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       oneTimePreKey: { deleteMany: jest.fn() },
     };
