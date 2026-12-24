@@ -65,7 +65,17 @@ export class UsersService {
     const username = rawUsername.trim().toLowerCase();
     const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
     if (!target) throw new BadRequestException('User not found.');
-    const result = await this.prisma.userBlock.deleteMany({ where: { blockerId: currentUserId, blockedId: target.id } });
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Use the same deterministic account locks as block creation and direct
+      // message authorization. This makes unblock linearizable with sends:
+      // a send sees either the committed block or the committed removal.
+      await tx.$queryRaw`SELECT "id" FROM "User"
+        WHERE "id" IN (${currentUserId}::uuid, ${target.id}::uuid)
+        ORDER BY "id" FOR UPDATE`;
+      return tx.userBlock.deleteMany({
+        where: { blockerId: currentUserId, blockedId: target.id },
+      });
+    });
     if (result.count > 0) await this.realtime.refreshUserPresence(target.id);
     return { unblocked: result.count > 0, username };
   }

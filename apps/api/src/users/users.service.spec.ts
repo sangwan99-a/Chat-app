@@ -13,7 +13,10 @@ describe('UsersService', () => {
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn(async (callback: (tx: any) => unknown) => callback({
         $queryRaw: jest.fn().mockResolvedValue([{ id: 'me' }, { id: 'alice-id' }]),
-        userBlock: { upsert: prisma.userBlock.upsert },
+        userBlock: {
+          upsert: prisma.userBlock.upsert,
+          deleteMany: prisma.userBlock.deleteMany,
+        },
       })) };
     service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
   });
@@ -134,13 +137,16 @@ describe('UsersService', () => {
     expect(prisma.userBlock.upsert).not.toHaveBeenCalled();
   });
 
-  it('makes unblock idempotent', async () => {
+  it('serializes unblock with direct sends and remains idempotent', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
-    prisma.userBlock.deleteMany.mockResolvedValue({ count: 1 });
+    prisma.userBlock.deleteMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
     await expect(service.unblock('me', 'ALICE')).resolves.toEqual({ unblocked: true, username: 'alice' });
-    expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledWith('alice-id');
-    prisma.userBlock.deleteMany.mockResolvedValue({ count: 0 });
     await expect(service.unblock('me', 'alice')).resolves.toEqual({ unblocked: false, username: 'alice' });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(prisma.userBlock.deleteMany).toHaveBeenNthCalledWith(1, { where: { blockerId: 'me', blockedId: 'alice-id' } });
+    expect(prisma.userBlock.deleteMany).toHaveBeenNthCalledWith(2, { where: { blockerId: 'me', blockedId: 'alice-id' } });
+    expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledTimes(1);
+    expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledWith('alice-id');
   });
 
   it('limits results to twenty users', async () => {
