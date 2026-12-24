@@ -35,6 +35,7 @@ describe('AuthService refresh and logout', () => {
     transactionClient = undefined;
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => {
       transactionClient = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
         clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         refreshSession: {
           updateMany: prisma.refreshSession.updateMany,
@@ -55,6 +56,7 @@ describe('AuthService refresh and logout', () => {
     expect(result.refreshToken).not.toBe('r'.repeat(64));
     expect(result.refreshTokenExpiresAt).toBeTruthy();
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transactionClient.$queryRaw).toHaveBeenCalled();
     expect(transactionClient.clientInstallation.updateMany).toHaveBeenCalledWith({
       where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
       data: { lastSeenAt: expect.any(Date) },
@@ -87,6 +89,7 @@ describe('AuthService refresh and logout', () => {
     let transactionClient: any;
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => {
       transactionClient = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
         clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         refreshSession: {
           updateMany: prisma.refreshSession.updateMany,
@@ -116,11 +119,9 @@ describe('AuthService refresh and logout', () => {
     });
 
     await expect(service.refresh('r'.repeat(64))).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
-      where: { familyId: 'family-1', revokedAt: null },
-      data: { revokedAt: expect.any(Date) },
-    });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transactionClient.$queryRaw).toHaveBeenCalled();
   });
 
   it('rejects refresh tokens associated with a revoked installation', async () => {
@@ -185,7 +186,7 @@ describe('AuthService refresh and logout', () => {
       data: { revokedAt: expect.any(Date) },
     });
     expect(prisma.refreshSession.updateMany).toHaveBeenNthCalledWith(2, {
-      where: { familyId: 'family-1', revokedAt: null },
+      where: { userId: 'user-1', familyId: 'family-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
   });
@@ -219,11 +220,13 @@ describe('AuthService refresh and logout', () => {
   });
 
   it('revokes all active refresh tokens in the presented token family on logout', async () => {
-    prisma.refreshSession.findUnique.mockResolvedValue({ familyId: 'family-1' });
+    prisma.refreshSession.findUnique.mockResolvedValue({ userId: 'user-1', familyId: 'family-1' });
 
     await expect(service.logout('r'.repeat(64))).resolves.toEqual({ revoked: true });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transactionClient.$queryRaw).toHaveBeenCalled();
     expect(prisma.refreshSession.updateMany).toHaveBeenCalledWith({
-      where: { familyId: 'family-1', revokedAt: null },
+      where: { userId: 'user-1', familyId: 'family-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     });
   });

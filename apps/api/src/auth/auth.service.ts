@@ -118,10 +118,7 @@ export class AuthService {
     }
     if (existing.revokedAt) {
       // A previously rotated token is being replayed: revoke the whole token family.
-      await this.prisma.refreshSession.updateMany({
-        where: { familyId: existing.familyId, revokedAt: null },
-        data: { revokedAt: now },
-      });
+      await this.revokeSessionFamily(existing.userId, existing.familyId, now);
       throw new UnauthorizedException('Refresh token reuse detected; sign in again');
     }
     if (existing.expiresAt <= now) {
@@ -137,6 +134,10 @@ export class AuthService {
     const nextExpiry = new Date(now.getTime() + REFRESH_SESSION_MS);
 
     const rotated = await this.prisma.$transaction(async (tx) => {
+      // Serialize refresh issuance with password changes, logout, and replay
+      // revocation. No replacement session may be inserted after revocation.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${existing.userId}::uuid FOR UPDATE`;
+
       // Lock/touch the installation in the same transaction as token rotation.
       // This serializes refresh against remote installation revocation: either
       // rotation commits first and revocation then removes the replacement, or
@@ -166,10 +167,7 @@ export class AuthService {
     if (!rotated) {
       // A concurrent request consumed this token after our initial read. Treat it
       // as reuse and revoke the family, including any replacement it just created.
-      await this.prisma.refreshSession.updateMany({
-        where: { familyId: existing.familyId, revokedAt: null },
-        data: { revokedAt: now },
-      });
+      await this.revokeSessionFamily(existing.userId, existing.familyId, now);
       throw new UnauthorizedException('Refresh token reuse detected; sign in again');
     }
 
@@ -184,15 +182,25 @@ export class AuthService {
   async logout(rawToken: string) {
     const session = await this.prisma.refreshSession.findUnique({
       where: { tokenHash: this.hashToken(rawToken) },
-      select: { familyId: true },
+      select: { userId: true, familyId: true },
     });
     if (session) {
-      await this.prisma.refreshSession.updateMany({
-        where: { familyId: session.familyId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
+      await this.revokeSessionFamily(session.userId, session.familyId, new Date());
     }
     return { revoked: true };
+  }
+
+  private async revokeSessionFamily(userId: string, familyId: string, revokedAt: Date) {
+    await this.prisma.$transaction(async (tx) => {
+      // Share the account lock used by login, refresh, and password changes.
+      // This prevents a concurrent refresh from issuing a token after logout
+      // or refresh-token replay has revoked the family.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      await tx.refreshSession.updateMany({
+        where: { userId, familyId, revokedAt: null },
+        data: { revokedAt },
+      });
+    });
   }
 
   private async createSession(
