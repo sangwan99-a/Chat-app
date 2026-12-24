@@ -63,12 +63,21 @@ export class AuthService {
     const passwordHash = await argon2.hash(newPassword, {
       type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1,
     });
-    await this.prisma.$transaction([
-      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
-      this.prisma.refreshSession.updateMany({
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize credential changes with login session creation. A login that
+      // verified an old hash must not create a fresh session after revocation.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const current = await tx.user.findUnique({
+        where: { id: userId }, select: { passwordHash: true },
+      });
+      if (!current?.passwordHash || current.passwordHash !== user.passwordHash) {
+        throw new UnauthorizedException('Password changed; sign in again before retrying');
+      }
+      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await tx.refreshSession.updateMany({
         where: { userId, revokedAt: null }, data: { revokedAt: new Date() },
-      }),
-    ]);
+      });
+    });
     return { changed: true, sessionsRevoked: true };
   }
 
@@ -93,7 +102,7 @@ export class AuthService {
 
     return {
       user: { id: user.id, username: user.username, displayName: user.displayName },
-      ...(await this.createSession(user.id, user.username, dto.installationId, dto.installationLabel)),
+      ...(await this.createSession(user.id, user.username, dto.installationId, dto.installationLabel, user.passwordHash)),
     };
   }
 
@@ -186,11 +195,28 @@ export class AuthService {
     return { revoked: true };
   }
 
-  private async createSession(userId: string, username: string, installationId: string, installationLabel?: string) {
+  private async createSession(
+    userId: string,
+    username: string,
+    installationId: string,
+    installationLabel?: string,
+    expectedPasswordHash?: string,
+  ) {
     const refreshToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_SESSION_MS);
     const familyId = randomUUID();
     await this.prisma.$transaction(async (tx) => {
+      // The same account-row lock is used by changePassword. If login's
+      // password verification predates a password change, fail closed.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      if (expectedPasswordHash !== undefined) {
+        const currentUser = await tx.user.findUnique({
+          where: { id: userId }, select: { passwordHash: true },
+        });
+        if (!currentUser?.passwordHash || currentUser.passwordHash !== expectedPasswordHash) {
+          throw new UnauthorizedException('Credentials changed; sign in again');
+        }
+      }
       const existing = await tx.clientInstallation.findUnique({ where: { id: installationId } });
       if (existing && existing.userId !== userId) {
         throw new UnauthorizedException('Installation is already registered to another account');
