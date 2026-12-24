@@ -79,7 +79,7 @@ describe('ConversationsService group management', () => {
 
   it('rejects a mute expiry that is not in the future', async () => {
     await expect(service.updatePreferences(ownerId, conversationId, undefined, '2000-01-01T00:00:00.000Z')).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.membership.update).not.toHaveBeenCalled();
+    expect(prisma.membership.updateMany).not.toHaveBeenCalled();
   });
 
   it('rejects a direct conversation when either participant has blocked the other', async () => {
