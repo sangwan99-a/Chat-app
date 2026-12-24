@@ -50,6 +50,45 @@ export class MessagesService {
     return { pinned, messageId, pinnedAt, pinnedById: pinned ? userId : null };
   }
 
+  private async lockMessageWriteAuthorization(
+    tx: any,
+    userId: string,
+    conversationId: string,
+    isDirect: boolean,
+  ) {
+    // Revalidate membership under a shared row lock so leave/removal cannot
+    // race a reaction or receipt write after its preflight authorization.
+    const active = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+      WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+        AND "leftAt" IS NULL FOR SHARE`;
+    if (active.length === 0) {
+      throw new ForbiddenException('You are not an active member of this conversation');
+    }
+    if (!isDirect) return;
+
+    const peer = await tx.membership.findFirst({
+      where: { conversationId, userId: { not: userId }, leftAt: null },
+      select: { userId: true },
+    });
+    if (!peer) return;
+
+    // Match block/send lock ordering: deterministic account locks, then check
+    // the block row while the locks are held until this write commits.
+    await tx.$queryRaw`SELECT "id" FROM "User"
+      WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
+      ORDER BY "id" FOR UPDATE`;
+    const block = await tx.userBlock.findFirst({
+      where: { OR: [
+        { blockerId: userId, blockedId: peer.userId },
+        { blockerId: peer.userId, blockedId: userId },
+      ] },
+      select: { id: true },
+    });
+    if (block) {
+      throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
+    }
+  }
+
   private async assertNotBlockedInDirectConversation(userId: string, conversationId: string) {
     const peer = await this.prisma.membership.findFirst({
       where: { conversationId, userId: { not: userId }, leftAt: null },
@@ -222,6 +261,7 @@ export class MessagesService {
     const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
     if (!message) throw new NotFoundException('Message not found');
     return this.prisma.$transaction(async (tx) => {
+      await this.lockMessageWriteAuthorization(tx, userId, conversationId, membership.conversation.type === 'DIRECT');
       // Serialize reaction writes with deletion. If deletion won the row lock,
       // this predicate returns no row and no reaction can be recreated.
       const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
@@ -239,10 +279,12 @@ export class MessagesService {
     });
   }
   async removeReaction(userId: string, conversationId: string, messageId: string) {
-    await this.assertMember(userId, conversationId);
+    const membership = await this.assertMember(userId, conversationId);
+    await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
     if (!message) throw new NotFoundException('Message not found');
     return this.prisma.$transaction(async (tx) => {
+      await this.lockMessageWriteAuthorization(tx, userId, conversationId, membership.conversation.type === 'DIRECT');
       const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
         WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
           AND "deletedAt" IS NULL FOR UPDATE`;
@@ -253,7 +295,7 @@ export class MessagesService {
     });
   }
   async recordReceipt(userId: string, conversationId: string, messageId: string, status: 'delivered' | 'read') {
-    await this.assertMember(userId, conversationId);
+    const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const message = await this.prisma.message.findFirst({
       where: { id: messageId, conversationId, deletedAt: null },
@@ -270,6 +312,7 @@ export class MessagesService {
 
     const now = new Date();
     const receipt = await this.prisma.$transaction(async (tx) => {
+      await this.lockMessageWriteAuthorization(tx, userId, conversationId, membership.conversation.type === 'DIRECT');
       // Lock the live message row before receipt upsert. This prevents a
       // receipt racing after deletion has purged all existing receipt rows.
       const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"

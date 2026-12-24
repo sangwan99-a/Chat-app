@@ -83,6 +83,39 @@ describe('MessagesService', () => {
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
+  it('rechecks a direct-chat block inside the reaction transaction', async () => {
+    prisma.userBlock.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'block-created-during-reaction' });
+
+    await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' } as any))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.reaction.upsert).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rechecks membership inside the reaction transaction', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+
+    await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' } as any))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.reaction.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rechecks a direct-chat block inside the receipt transaction', async () => {
+    prisma.userBlock.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'block-created-during-receipt' });
+
+    await expect(service.recordReceipt(userId, conversationId, 'message-1', 'read'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
   it('does not apply personal blocks to group conversations', async () => {
     prisma.membership.findFirst.mockResolvedValue({
       id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'GROUP' },
@@ -307,7 +340,7 @@ describe('MessagesService', () => {
       prisma.$queryRaw.mockResolvedValue([]);
       await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' }))
         .rejects.toBeInstanceOf(NotFoundException);
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
       expect(prisma.reaction.upsert).not.toHaveBeenCalled();
       expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
     });
