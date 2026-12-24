@@ -71,6 +71,7 @@ describe('ConversationsService group management', () => {
       type: ConversationType.DIRECT,
       participantUsernames: ['alice'],
     })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
       where: { OR: [
         { blockerId: ownerId, blockedId: 'user-2' },
@@ -78,17 +79,39 @@ describe('ConversationsService group management', () => {
       ] },
       select: { id: true },
     });
+    expect(prisma.conversation.findFirst).not.toHaveBeenCalled();
     expect(prisma.conversation.create).not.toHaveBeenCalled();
   });
 
-  it('allows direct conversation creation when neither participant has blocked the other', async () => {
+  it('creates a direct conversation after locking both users and rechecking blocks', async () => {
     prisma.conversation.findFirst.mockResolvedValue(null);
     await expect(service.create(ownerId, {
       type: ConversationType.DIRECT,
       participantUsernames: ['alice'],
     })).resolves.toMatchObject({ created: true, conversation: { id: 'direct-1' } });
-    expect(prisma.userBlock.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
+      where: { OR: [
+        { blockerId: ownerId, blockedId: 'user-2' },
+        { blockerId: 'user-2', blockedId: ownerId },
+      ] },
+      select: { id: true },
+    });
+    expect(prisma.conversation.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.conversation.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns the existing direct conversation instead of creating a duplicate', async () => {
+    prisma.conversation.findFirst.mockResolvedValue({
+      id: 'existing-direct', type: ConversationType.DIRECT, createdAt: new Date(),
+    });
+    await expect(service.create(ownerId, {
+      type: ConversationType.DIRECT,
+      participantUsernames: ['alice'],
+    })).resolves.toMatchObject({ created: false, conversation: { id: 'existing-direct' } });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.conversation.create).not.toHaveBeenCalled();
   });
 
   it('rejects group management when the conversation does not exist', async () => {

@@ -25,28 +25,7 @@ export class ConversationsService {
       throw new BadRequestException('A group must have at least one other participant');
     }
 
-    if (dto.type === ConversationType.DIRECT) {
-      const blocked = await this.prisma.userBlock.findFirst({
-        where: { OR: [
-          { blockerId: userId, blockedId: users[0].id },
-          { blockerId: users[0].id, blockedId: userId },
-        ] }, select: { id: true },
-      });
-      if (blocked) throw new ForbiddenException('A direct conversation cannot be started because one user has blocked the other.');
-      const existing = await this.prisma.conversation.findFirst({
-        where: {
-          type: ConversationType.DIRECT,
-          AND: [
-            { memberships: { some: { userId, leftAt: null } } },
-            { memberships: { some: { userId: users[0].id, leftAt: null } } },
-          ],
-        },
-        select: { id: true, type: true, createdAt: true },
-      });
-      if (existing) return { conversation: existing, created: false };
-    }
-
-    const conversation = await this.prisma.conversation.create({
+    const createConversation = (tx: any) => tx.conversation.create({
       data: {
         type: dto.type,
         title: dto.type === ConversationType.GROUP ? dto.title?.trim() || null : null,
@@ -59,6 +38,44 @@ export class ConversationsService {
       },
       select: { id: true, type: true, title: true, createdAt: true },
     });
+
+    if (dto.type === ConversationType.DIRECT) {
+      const peerId = users[0].id;
+      return this.prisma.$transaction(async (tx) => {
+        // Lock both user rows in a stable order. Concurrent direct-chat creates
+        // for the same pair serialize, and a concurrent block insert must wait
+        // for these locks before its foreign-key check can complete.
+        await tx.$queryRaw`SELECT "id" FROM "User"
+          WHERE "id" IN (${userId}::uuid, ${peerId}::uuid)
+          ORDER BY "id" FOR UPDATE`;
+
+        const blocked = await tx.userBlock.findFirst({
+          where: { OR: [
+            { blockerId: userId, blockedId: peerId },
+            { blockerId: peerId, blockedId: userId },
+          ] }, select: { id: true },
+        });
+        if (blocked) {
+          throw new ForbiddenException('A direct conversation cannot be started because one user has blocked the other.');
+        }
+
+        const existing = await tx.conversation.findFirst({
+          where: {
+            type: ConversationType.DIRECT,
+            AND: [
+              { memberships: { some: { userId, leftAt: null } } },
+              { memberships: { some: { userId: peerId, leftAt: null } } },
+            ],
+          },
+          select: { id: true, type: true, createdAt: true },
+        });
+        if (existing) return { conversation: existing, created: false };
+        const conversation = await createConversation(tx);
+        return { conversation, created: true };
+      });
+    }
+
+    const conversation = await createConversation(this.prisma);
     return { conversation, created: true };
   }
 
