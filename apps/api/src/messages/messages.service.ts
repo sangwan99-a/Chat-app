@@ -31,6 +31,26 @@ export class MessagesService {
     if (!pinned && !existing.pinnedAt) return { pinned: false, messageId, pinnedAt: null, pinnedById: null };
     const pinnedAt = pinned ? new Date() : null;
     const result = await this.prisma.$transaction(async (tx) => {
+      // Revalidate membership and (for groups) manager privileges while
+      // holding the membership row against concurrent leave/role changes.
+      const activeMembership = await tx.$queryRaw<Array<{ id: string; role: string }>>`SELECT "id", "role" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (activeMembership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      if (membership.conversation.type === 'GROUP'
+        && activeMembership[0].role !== 'OWNER' && activeMembership[0].role !== 'ADMIN') {
+        throw new ForbiddenException('Only group owners and admins can pin messages');
+      }
+
+      // Serialize pin changes with deletion so a pin cannot be applied to a
+      // message after its tombstone transaction has already purged pin state.
+      const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
+        WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
+          AND "deletedAt" IS NULL FOR UPDATE`;
+      if (activeMessage.length === 0) throw new NotFoundException('Message not found');
+
       const changed = await tx.message.updateMany({
         where: { id: messageId, conversationId, deletedAt: null, ...(pinned ? { pinnedAt: null } : { pinnedAt: { not: null } }) },
         data: { pinnedAt, pinnedById: pinned ? userId : null },

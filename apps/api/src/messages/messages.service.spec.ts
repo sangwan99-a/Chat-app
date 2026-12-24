@@ -391,6 +391,7 @@ describe('MessagesService', () => {
     });
     it('allows group admins to unpin and rejects missing or deleted messages', async () => {
       prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1', role: 'ADMIN', conversation: { type: 'GROUP' } });
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: 'membership-1', role: 'ADMIN' }]).mockResolvedValueOnce([{ id: 'message-1' }]);
       prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt: new Date(), pinnedById: userId });
       prisma.message.updateMany.mockResolvedValue({ count: 1 });
       await expect(service.setPinned(userId, conversationId, 'message-1', false)).resolves.toEqual({
@@ -398,6 +399,27 @@ describe('MessagesService', () => {
       });
       prisma.message.findFirst.mockResolvedValue(null);
       await expect(service.setPinned(userId, conversationId, 'missing', true)).rejects.toBeInstanceOf(NotFoundException);
+    });
+    it('revalidates active membership under lock before pinning', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt: null, pinnedById: null });
+      prisma.$queryRaw.mockResolvedValueOnce([]);
+
+      await expect(service.setPinned(userId, conversationId, 'message-1', true))
+        .rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(prisma.message.updateMany).not.toHaveBeenCalled();
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+    });
+    it('revalidates group manager role under lock before pinning', async () => {
+      prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1', role: 'ADMIN', conversation: { type: 'GROUP' } });
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', pinnedAt: null, pinnedById: null });
+      prisma.$queryRaw.mockResolvedValueOnce([{ id: 'membership-1', role: 'MEMBER' }]);
+
+      await expect(service.setPinned(userId, conversationId, 'message-1', true))
+        .rejects.toBeInstanceOf(ForbiddenException);
+
+      expect(prisma.message.updateMany).not.toHaveBeenCalled();
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
     });
     it('keeps repeated pin operations idempotent', async () => {
       const pinnedAt = new Date();
