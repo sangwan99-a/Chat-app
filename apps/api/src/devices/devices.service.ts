@@ -289,6 +289,15 @@ export class DevicesService {
     });
     if (block) throw new NotFoundException('Key bundle unavailable');
 
+    // Capture the roster revision before reading any device rows. Every
+    // registration, signed-prekey rotation, and revocation increments this
+    // value in the same transaction as its mutation.
+    const startingRoster = await this.prisma.user.findUnique({
+      where: { id: user.id },
+      select: { deviceRosterVersion: true },
+    });
+    if (!startingRoster) throw new NotFoundException('User not found');
+
     const devices = await this.prisma.device.findMany({
       where: {
         userId: user.id,
@@ -395,10 +404,16 @@ export class DevicesService {
       select: { deviceRosterVersion: true },
     });
     if (!latestRoster) throw new NotFoundException('User not found');
+    if (latestRoster.deviceRosterVersion !== startingRoster.deviceRosterVersion) {
+      // Do not label a mixed roster snapshot with a revision it never had.
+      // The caller can safely retry; any claimed one-time prekeys remain
+      // consumed rather than being re-issued to a potentially stale peer.
+      throw new ConflictException('Device roster changed while assembling key bundle; retry the request');
+    }
 
     return {
       username: username.toLowerCase(),
-      // Monotonic account-level roster revision: a change signal, not proof of identity.
+      // Stable for the complete assembly window; still not proof of identity.
       deviceRosterVersion: latestRoster.deviceRosterVersion,
       devices: activeBundles,
       // Public-key material is never returned for revoked devices. This

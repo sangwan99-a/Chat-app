@@ -529,9 +529,10 @@ describe('DevicesService', () => {
     expect(prisma.device.findMany).not.toHaveBeenCalled();
   });
 
-  it('reads the roster revision after assembling the device snapshot', async () => {
+  it('returns a key bundle only when the roster revision stays stable during assembly', async () => {
     prisma.user.findUnique
       .mockResolvedValueOnce({ id: 'user-1' })
+      .mockResolvedValueOnce({ deviceRosterVersion: 3 })
       .mockResolvedValueOnce({ deviceRosterVersion: 3 });
 
     const result = await service.getKeyBundle('requester-1', 'Alice');
@@ -541,6 +542,20 @@ describe('DevicesService', () => {
       where: { id: 'user-1' },
       select: { deviceRosterVersion: true },
     });
+    expect(prisma.user.findUnique).toHaveBeenNthCalledWith(3, {
+      where: { id: 'user-1' },
+      select: { deviceRosterVersion: true },
+    });
+  });
+
+  it('rejects a mixed key-bundle snapshot when the device roster changes during assembly', async () => {
+    prisma.user.findUnique
+      .mockResolvedValueOnce({ id: 'user-1' })
+      .mockResolvedValueOnce({ deviceRosterVersion: 3 })
+      .mockResolvedValueOnce({ deviceRosterVersion: 4 });
+
+    await expect(service.getKeyBundle('requester-1', 'Alice'))
+      .rejects.toThrow('Device roster changed while assembling key bundle; retry the request');
   });
 
   it('returns a stable SHA-256 fingerprint for a public identity key', async () => {
