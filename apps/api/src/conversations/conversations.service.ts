@@ -237,27 +237,42 @@ export class ConversationsService {
   async removeGroupMember(actorId: string, conversationId: string, username: string) {
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
-      select: { id: true, type: true, memberships: {
-        where: { userId: actorId, leftAt: null }, select: { role: true },
-      } },
+      select: { id: true, type: true },
     });
     if (!conversation) throw new NotFoundException('Conversation not found');
     if (conversation.type !== ConversationType.GROUP) throw new BadRequestException('This action is only available in groups');
-    const actorRole = conversation.memberships[0]?.role;
-    if (!actorRole) throw new ForbiddenException('You are not an active member of this group');
-    const target = await this.prisma.membership.findFirst({
-      where: { conversationId, leftAt: null, user: { username: username.toLowerCase() } },
-      select: { id: true, userId: true, role: true },
+
+    const normalizedUsername = username.toLowerCase();
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize removals/leaves with additions and role changes so the
+      // actor's authority and the target's role are checked against one roster.
+      await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
+
+      const actor = await tx.membership.findFirst({
+        where: { conversationId, userId: actorId, leftAt: null },
+        select: { id: true, role: true },
+      });
+      if (!actor) throw new ForbiddenException('You are not an active member of this group');
+
+      const target = await tx.membership.findFirst({
+        where: { conversationId, leftAt: null, user: { username: normalizedUsername } },
+        select: { id: true, userId: true, role: true },
+      });
+      if (!target) throw new NotFoundException('Active group member not found');
+
+      const isSelf = target.userId === actorId;
+      const isManager = actor.role === MemberRole.OWNER || actor.role === MemberRole.ADMIN;
+      if (!isSelf && !isManager) {
+        throw new ForbiddenException('Only group owners and admins can remove members');
+      }
+      if (target.role === MemberRole.OWNER) {
+        throw new ForbiddenException('The group owner cannot be removed');
+      }
+      if (!isSelf && actor.role === MemberRole.ADMIN && target.role === MemberRole.ADMIN) {
+        throw new ForbiddenException('Admins cannot remove another admin');
+      }
+
+      await tx.membership.update({ where: { id: target.id }, data: { leftAt: new Date() } });
     });
-    if (!target) throw new NotFoundException('Active group member not found');
-    const isSelf = target.userId === actorId;
-    const isManager = actorRole === MemberRole.OWNER || actorRole === MemberRole.ADMIN;
-    if (!isSelf && !isManager) throw new ForbiddenException('Only group owners and admins can remove members');
-    if (target.role === MemberRole.OWNER) throw new ForbiddenException('The group owner cannot be removed');
-    if (!isSelf && actorRole === MemberRole.ADMIN && target.role === MemberRole.ADMIN) {
-      throw new ForbiddenException('Admins cannot remove another admin');
-    }
-    await this.prisma.membership.update({ where: { id: target.id }, data: { leftAt: new Date() } });
-    return { removed: true, username: username.toLowerCase() };
-  }
-}
+    return { removed: true, username: normalizedUsername };
+  }}

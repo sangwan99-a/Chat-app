@@ -200,16 +200,16 @@ describe('ConversationsService group management', () => {
   });
 
   it('allows a regular member to leave but not remove someone else', async () => {
-    prisma.conversation.findUnique.mockResolvedValue({
-      id: conversationId, type: ConversationType.GROUP, memberships: [{ role: MemberRole.MEMBER }],
-    });
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'actor-membership', role: MemberRole.MEMBER })
+      .mockResolvedValueOnce({ id: 'other-membership', userId: 'user-2', role: MemberRole.MEMBER });
     await expect(service.removeGroupMember(ownerId, conversationId, 'alice'))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.membership.update).not.toHaveBeenCalled();
 
-    prisma.membership.findFirst.mockResolvedValue({
-      id: 'self-membership', userId: ownerId, role: MemberRole.MEMBER,
-    });
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'actor-membership', role: MemberRole.MEMBER })
+      .mockResolvedValueOnce({ id: 'self-membership', userId: ownerId, role: MemberRole.MEMBER });
     await expect(service.removeGroupMember(ownerId, conversationId, 'owner'))
       .resolves.toEqual({ removed: true, username: 'owner' });
     expect(prisma.membership.update).toHaveBeenCalledWith({
@@ -221,15 +221,15 @@ describe('ConversationsService group management', () => {
     prisma.conversation.findUnique.mockResolvedValue({
       id: conversationId, type: ConversationType.GROUP, memberships: [{ role: MemberRole.ADMIN }],
     });
-    prisma.membership.findFirst.mockResolvedValue({
-      id: 'admin-membership', userId: 'admin-2', role: MemberRole.ADMIN,
-    });
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'actor-membership', role: MemberRole.ADMIN })
+      .mockResolvedValueOnce({ id: 'admin-membership', userId: 'admin-2', role: MemberRole.ADMIN });
     await expect(service.removeGroupMember(ownerId, conversationId, 'admin'))
       .rejects.toBeInstanceOf(ForbiddenException);
 
-    prisma.membership.findFirst.mockResolvedValue({
-      id: 'owner-membership', userId: 'owner-2', role: MemberRole.OWNER,
-    });
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'actor-membership', role: MemberRole.ADMIN })
+      .mockResolvedValueOnce({ id: 'owner-membership', userId: 'owner-2', role: MemberRole.OWNER });
     await expect(service.removeGroupMember(ownerId, conversationId, 'owner'))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.membership.update).not.toHaveBeenCalled();
@@ -277,9 +277,12 @@ describe('ConversationsService group management', () => {
   });
 
   it('returns not found when the target is not an active member', async () => {
-    prisma.membership.findFirst.mockResolvedValue(null);
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'actor-membership', role: MemberRole.OWNER })
+      .mockResolvedValueOnce(null);
     await expect(service.removeGroupMember(ownerId, conversationId, 'unknown'))
       .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.membership.update).not.toHaveBeenCalled();
   });
 });
