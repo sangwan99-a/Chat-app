@@ -98,13 +98,7 @@ export class MessagesService {
           throw new ForbiddenException('You are not an active member of this conversation');
         }
 
-        const conversation = await tx.conversation.findUnique({
-          where: { id: conversationId },
-          select: { type: true },
-        });
-        if (!conversation) throw new ForbiddenException('You are not an active member of this conversation');
-
-        if (conversation.type === 'DIRECT') {
+        if (membership.conversation.type === 'DIRECT') {
           const peer = await tx.membership.findFirst({
             where: { conversationId, userId: { not: userId }, leftAt: null },
             select: { userId: true },

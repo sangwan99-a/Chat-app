@@ -121,7 +121,12 @@ describe('MessagesService', () => {
       message: { create: jest.fn().mockResolvedValue(saved) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
-      membership: { findMany: jest.fn().mockResolvedValue([]) },
+      membership: {
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue({ userId: 'peer-1' }),
+      },
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked-row' }]),
     };
     prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
