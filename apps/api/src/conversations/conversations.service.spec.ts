@@ -236,8 +236,12 @@ describe('ConversationsService group management', () => {
   });
 
   it('allows only the owner to promote or demote active group members', async () => {
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ role: MemberRole.OWNER })
+      .mockResolvedValueOnce({ id: 'membership-2', userId: 'user-2', role: MemberRole.MEMBER });
     await expect(service.updateGroupMemberRole(ownerId, conversationId, 'alice', MemberRole.ADMIN))
       .resolves.toEqual({ updated: true, username: 'alice', role: MemberRole.ADMIN });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.membership.update).toHaveBeenCalledWith({
       where: { id: 'membership-2' }, data: { role: MemberRole.ADMIN },
     });
@@ -246,6 +250,14 @@ describe('ConversationsService group management', () => {
     });
     await expect(service.updateGroupMemberRole('admin-1', conversationId, 'alice', MemberRole.MEMBER))
       .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rechecks owner authority under the group lock before changing a role', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({ role: MemberRole.ADMIN });
+    await expect(service.updateGroupMemberRole(ownerId, conversationId, 'alice', MemberRole.ADMIN))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
   });
 
   it('does not allow changing the owner role or modifying a missing member', async () => {
