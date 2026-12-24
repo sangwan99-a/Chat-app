@@ -21,6 +21,13 @@ describe('DevicesService', () => {
       }]) },
       $transaction: jest.fn(),
     };
+    prisma.$transaction.mockImplementation((callback: (transaction: any) => unknown) => callback({
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'requester-1' }, { id: 'user-1' }]),
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockImplementation((args: unknown) => prisma.user.findUnique(args)) },
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
+    }));
     redis = { publishInstallationRevoked: jest.fn().mockResolvedValue(undefined) };
     service = new DevicesService(prisma, redis as unknown as RedisService);
   });
