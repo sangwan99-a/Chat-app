@@ -177,6 +177,25 @@ describe('OutboxDispatcher', () => {
     await firstRun;
   });
 
+  it('fences acknowledgements to the exact lease generation', async () => {
+    const event = {
+      id: 'event-stale', eventType: 'message:new', aggregateId: 'conversation-1', payload: {}, attempts: 3,
+    };
+    prisma.outboxEvent.findMany.mockResolvedValue([event]);
+    prisma.outboxEvent.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+
+    await dispatcher.dispatchPending();
+
+    expect(realtime.publishMessage).toHaveBeenCalledTimes(1);
+    expect(prisma.outboxEvent.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: { id: 'event-stale', processedAt: null, attempts: 4 },
+      data: { processedAt: expect.any(Date) },
+    }));
+    expect(prisma.outboxEvent.updateMany).toHaveBeenCalledTimes(2);
+  });
+
   it('does not acknowledge an event if the processed marker write fails', async () => {
     const event = {
       id: 'event-ack', eventType: 'message:new', aggregateId: 'conversation-1', payload: {}, attempts: 0,
