@@ -337,10 +337,13 @@ describe('MessagesService', () => {
     });
     it('does not recreate a reaction if message deletion wins the row lock', async () => {
       prisma.message.findFirst.mockResolvedValue({ id: 'message-1' });
-      prisma.$queryRaw.mockResolvedValue([]);
+      prisma.$queryRaw
+        .mockResolvedValueOnce([{ id: 'membership-1' }])
+        .mockResolvedValueOnce([{ id: 'peer-1' }])
+        .mockResolvedValueOnce([]);
       await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' }))
         .rejects.toBeInstanceOf(NotFoundException);
-      expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
       expect(prisma.reaction.upsert).not.toHaveBeenCalled();
       expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
     });

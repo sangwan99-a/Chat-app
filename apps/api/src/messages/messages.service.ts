@@ -256,7 +256,7 @@ export class MessagesService {
   }
 
   async setReaction(userId: string, conversationId: string, messageId: string, dto: SetMessageReactionDto) {
-    await this.assertMember(userId, conversationId);
+    const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
     if (!message) throw new NotFoundException('Message not found');
