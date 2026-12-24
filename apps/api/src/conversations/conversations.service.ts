@@ -158,6 +158,24 @@ export class ConversationsService {
       // Serialize concurrent add-member requests for this group so they cannot
       // both pass the capacity check against the same stale roster.
       await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
+
+      // Authorization and duplicate checks must use the roster protected by
+      // the same lock as the capacity check, not the earlier preflight reads.
+      const actorMembership = await tx.membership.findFirst({
+        where: { conversationId, userId, leftAt: null },
+        select: { role: true },
+      });
+      if (actorMembership?.role !== MemberRole.OWNER && actorMembership?.role !== MemberRole.ADMIN) {
+        throw new ForbiddenException('Only group owners and admins can manage members');
+      }
+      const activeTargets = await tx.membership.findMany({
+        where: { conversationId, userId: { in: users.map((user) => user.id) }, leftAt: null },
+        select: { userId: true },
+      });
+      if (activeTargets.length) {
+        throw new BadRequestException('One or more users are already group members');
+      }
+
       const activeCount = await tx.membership.count({
         where: { conversationId, leftAt: null },
       });

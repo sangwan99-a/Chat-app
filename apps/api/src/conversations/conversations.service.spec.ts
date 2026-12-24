@@ -153,6 +153,7 @@ describe('ConversationsService group management', () => {
   });
 
   it('rejects additions that would exceed the 100-member group limit', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({ role: MemberRole.OWNER });
     prisma.membership.count.mockResolvedValue(100);
     await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
       .rejects.toBeInstanceOf(BadRequestException);
@@ -163,7 +164,29 @@ describe('ConversationsService group management', () => {
     expect(prisma.membership.upsert).not.toHaveBeenCalled();
   });
 
+  it('rechecks manager authority after acquiring the group roster lock', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce(null);
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.count).not.toHaveBeenCalled();
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
+  it('rechecks active target memberships under the roster lock', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({ role: MemberRole.OWNER });
+    prisma.membership.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ userId: 'user-2' }]);
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.count).not.toHaveBeenCalled();
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
   it('adds validated users in a transaction and restores previously left memberships', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({ role: MemberRole.OWNER });
     await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
       .resolves.toEqual({ added: [{ id: 'user-2', username: 'alice' }] });
     expect(prisma.membership.upsert).toHaveBeenCalledWith({
