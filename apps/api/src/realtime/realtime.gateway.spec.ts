@@ -572,20 +572,25 @@ describe('RealtimeGateway', () => {
       expect(redis.isUserOnline).toHaveBeenCalledWith('visible-user');
     });
 
-    it('does not broadcast presence into a direct conversation when either participant blocked the other', async () => {
+    it('clears stale direct-chat presence with an offline-shaped update when either participant blocked the other', async () => {
       const emit = jest.fn();
-      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+      const to = jest.fn().mockReturnValue({ emit });
+      gateway['server'] = { to } as any;
       prisma.membership.findMany.mockResolvedValue([{
         conversationId,
         conversation: { type: 'DIRECT', memberships: [{ userId: 'blocked-peer' }] },
       }]);
       prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+
       await (gateway as any).publishPresence(userId, 'online');
+
       expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
         where: { OR: [{ blockerId: userId, blockedId: 'blocked-peer' }, { blockerId: 'blocked-peer', blockedId: userId }] },
         select: { id: true },
       });
-      expect(gateway['server'].to).not.toHaveBeenCalled();
+      expect(to).toHaveBeenCalledWith(`conversation:${conversationId}`);
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith('presence:update', { userId, status: 'offline' });
     });
 
     it('broadcasts an offline-shaped update when a user hides their online state', async () => {
