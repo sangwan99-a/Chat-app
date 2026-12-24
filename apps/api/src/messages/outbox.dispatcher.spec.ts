@@ -10,7 +10,7 @@ describe('OutboxDispatcher', () => {
       outboxEvent: {
         findMany: jest.fn(),
         updateMany: jest.fn(),
-        update: jest.fn(),
+        updateMany: jest.fn(),
       },
     };
     realtime = {
@@ -52,8 +52,8 @@ describe('OutboxDispatcher', () => {
       data: { attempts: { increment: 1 }, nextAttemptAt: expect.any(Date) },
     }));
     expect(realtime.publishMessage).toHaveBeenCalledWith('conversation-1', event.payload);
-    expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'event-1' },
+    expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: 'event-1', processedAt: null, attempts: 1 },
       data: { processedAt: expect.any(Date) },
     }));
   });
@@ -67,7 +67,7 @@ describe('OutboxDispatcher', () => {
     await dispatcher.dispatchPending();
 
     expect(realtime.publishReceipt).not.toHaveBeenCalled();
-    expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -88,8 +88,8 @@ describe('OutboxDispatcher', () => {
     await dispatcher.dispatchPending();
 
     expect(realtime[publisher]).toHaveBeenCalledWith('conversation-1', event.payload);
-    expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'event-special' },
+    expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: 'event-special', processedAt: null, attempts: 1 },
       data: { processedAt: expect.any(Date) },
     }));
   });
@@ -108,7 +108,7 @@ describe('OutboxDispatcher', () => {
     expect(retry.where).toEqual({ id: 'event-false', processedAt: null });
     expect(retry.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + 29_900);
     expect(retry.data.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now() + 30_100);
-    expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it('does not permanently acknowledge an event type this server does not understand', async () => {
@@ -119,7 +119,7 @@ describe('OutboxDispatcher', () => {
 
     await dispatcher.dispatchPending();
 
-    expect(prisma.outboxEvent.update).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.updateMany).toHaveBeenCalledTimes(2);
     expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       where: { id: 'event-future', processedAt: null },
       data: { nextAttemptAt: expect.any(Date) },
@@ -160,8 +160,8 @@ describe('OutboxDispatcher', () => {
     await dispatcher.dispatchPending();
 
     expect(realtime.publishMessage).toHaveBeenCalledWith('conversation-1', second.payload);
-    expect(prisma.outboxEvent.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'event-next' },
+    expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: 'event-next', processedAt: null, attempts: 1 },
     }));
   });
 
@@ -183,7 +183,10 @@ describe('OutboxDispatcher', () => {
       id: 'event-ack', eventType: 'message:new', aggregateId: 'conversation-1', payload: {}, attempts: 0,
     };
     prisma.outboxEvent.findMany.mockResolvedValue([event]);
-    prisma.outboxEvent.update.mockRejectedValue(new Error('database unavailable'));
+    prisma.outboxEvent.updateMany.mockImplementation(async (args: any) => {
+      if (args.data.processedAt) throw new Error('database unavailable');
+      return { count: 1 };
+    });
 
     await dispatcher.dispatchPending();
 

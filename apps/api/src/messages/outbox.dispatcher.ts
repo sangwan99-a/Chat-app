@@ -56,14 +56,18 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
             throw new Error(`Unsupported outbox event type: ${event.eventType}`);
           }
           if (!published) throw new Error('Socket.IO server is unavailable');
-          await this.prisma.outboxEvent.update({
-            where: { id: event.id },
+          // Fence the acknowledgement to this exact lease generation. If the
+          // lease expired and another worker reclaimed the event, this worker
+          // must not acknowledge the newer worker's in-flight delivery.
+          await this.prisma.outboxEvent.updateMany({
+            where: { id: event.id, processedAt: null, attempts: event.attempts + 1 },
             data: { processedAt: new Date() },
           });
         } catch (error) {
           const delayMs = Math.min(30_000 * (2 ** Math.min(event.attempts, 6)), 30 * 60_000);
           await this.prisma.outboxEvent.updateMany({
-            where: { id: event.id, processedAt: null },
+            // A stale worker must not move the retry time for a newer claim.
+            where: { id: event.id, processedAt: null, attempts: event.attempts + 1 },
             data: { nextAttemptAt: new Date(Date.now() + delayMs) },
           });
           this.logger.error(`Outbox event ${event.id} dispatch failed`, error instanceof Error ? error.stack : String(error));
