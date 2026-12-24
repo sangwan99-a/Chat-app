@@ -130,18 +130,29 @@ describe('MessagesService', () => {
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
-  it('rejects a send when the device is revoked before the transactional recheck', async () => {
+  it('rejects a send when the installation is revoked before the transactional recheck', async () => {
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'installation-1' }])
-      .mockResolvedValueOnce([{ id: 'device-1' }])
-      .mockResolvedValueOnce([{ id: userId }])
       .mockResolvedValueOnce([]);
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ForbiddenException);
 
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.message.create).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a send when the device is revoked before the transactional recheck', async () => {
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([]);
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
     expect(prisma.message.create).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
