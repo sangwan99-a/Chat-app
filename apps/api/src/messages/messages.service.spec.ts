@@ -107,6 +107,29 @@ describe('MessagesService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('rejects a send when membership is removed after the preflight check', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.message.create).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rechecks direct-chat blocks inside the send transaction', async () => {
+    prisma.userBlock.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'block-created-during-send' });
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledTimes(2);
+    expect(prisma.message.create).not.toHaveBeenCalled();
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
   it('stores the message and updates conversation activity in one transaction', async () => {
     const saved = {
       id: 'message-1',
