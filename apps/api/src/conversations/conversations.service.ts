@@ -133,9 +133,21 @@ export class ConversationsService {
 
   async updateGroup(userId: string, conversationId: string, title: string) {
     await this.requireGroupManager(userId, conversationId);
-    const conversation = await this.prisma.conversation.update({
-      where: { id: conversationId }, data: { title: title.trim() || null },
-      select: { id: true, type: true, title: true, updatedAt: true },
+    const conversation = await this.prisma.$transaction(async (tx) => {
+      // Serialize group metadata changes with roster changes, then recheck
+      // manager privileges so a concurrent demotion cannot authorize a rename.
+      await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
+      const actor = await tx.membership.findFirst({
+        where: { conversationId, userId, leftAt: null },
+        select: { role: true },
+      });
+      if (actor?.role !== MemberRole.OWNER && actor?.role !== MemberRole.ADMIN) {
+        throw new ForbiddenException('Only group owners and admins can manage members');
+      }
+      return tx.conversation.update({
+        where: { id: conversationId }, data: { title: title.trim() || null },
+        select: { id: true, type: true, title: true, updatedAt: true },
+      });
     });
     return { conversation };
   }

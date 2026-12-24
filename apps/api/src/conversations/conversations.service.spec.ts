@@ -115,13 +115,27 @@ describe('ConversationsService group management', () => {
     expect(prisma.conversation.update).not.toHaveBeenCalled();
   });
 
-  it('trims and persists the group title for an authorized manager', async () => {
+  it('trims and persists the group title after rechecking manager authority under lock', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({ role: MemberRole.ADMIN });
     await service.updateGroup(ownerId, conversationId, '  Updated  ');
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.findFirst).toHaveBeenCalledWith({
+      where: { conversationId, userId: ownerId, leftAt: null },
+      select: { role: true },
+    });
     expect(prisma.conversation.update).toHaveBeenCalledWith({
       where: { id: conversationId },
       data: { title: 'Updated' },
       select: { id: true, type: true, title: true, updatedAt: true },
     });
+  });
+
+  it('rejects a group rename if manager privileges were lost before the roster lock', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({ role: MemberRole.MEMBER });
+    await expect(service.updateGroup(ownerId, conversationId, 'Updated'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.conversation.update).not.toHaveBeenCalled();
   });
 
   it('rejects duplicate usernames before querying or writing memberships', async () => {
