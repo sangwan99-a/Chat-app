@@ -95,21 +95,31 @@ export class DevicesService {
     // The identity key is deliberately immutable through this endpoint. The
     // caller supplies the identity it expects, and compare-and-swap prevents a
     // stale client from rotating a key after another update or re-enrolment.
-    const updated = await this.prisma.device.updateMany({
-      where: {
-        id: deviceId,
-        userId,
-        revokedAt: null,
-        identityKey: dto.expectedIdentityKey,
-        signedPreKeyId: dto.expectedSignedPreKeyId,
-        installation: { is: { revokedAt: null } },
-      },
-      data: {
-        signedPreKeyId: dto.signedPreKeyId,
-        signedPreKey: dto.signedPreKey,
-        signedPreKeySignature: dto.signedPreKeySignature,
-        lastSeenAt: new Date(),
-      },
+    const updated = await this.prisma.$transaction(async (tx) => {
+      // Signed-prekey changes alter the published device roster. Lock the
+      // account before the device row, matching registration and revocation,
+      // then advance the roster revision in the same transaction.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const result = await tx.device.updateMany({
+        where: {
+          id: deviceId,
+          userId,
+          revokedAt: null,
+          identityKey: dto.expectedIdentityKey,
+          signedPreKeyId: dto.expectedSignedPreKeyId,
+          installation: { is: { revokedAt: null } },
+        },
+        data: {
+          signedPreKeyId: dto.signedPreKeyId,
+          signedPreKey: dto.signedPreKey,
+          signedPreKeySignature: dto.signedPreKeySignature,
+          lastSeenAt: new Date(),
+        },
+      });
+      if (result.count === 1) {
+        await tx.user.update({ where: { id: userId }, data: { deviceRosterVersion: { increment: 1 } } });
+      }
+      return result;
     });
 
     if (updated.count !== 1) {

@@ -620,7 +620,12 @@ describe('DevicesService', () => {
   });
 
   it('rotates a signed prekey only for the expected active device identity and prior key ID', async () => {
-    prisma.device.updateMany.mockResolvedValue({ count: 1 });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      user: { update: jest.fn().mockResolvedValue({}) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
     const result = await service.rotateSignedPreKey('user-1', 'device-1', {
       expectedIdentityKey: 'identity-public',
@@ -631,7 +636,9 @@ describe('DevicesService', () => {
     });
 
     expect(result).toEqual({ rotated: true, signedPreKeyId: 8 });
-    expect(prisma.device.updateMany).toHaveBeenCalledWith({
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.device.updateMany.mock.invocationCallOrder[0]);
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'device-1',
         userId: 'user-1',
@@ -647,10 +654,18 @@ describe('DevicesService', () => {
         lastSeenAt: expect.any(Date),
       },
     });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' }, data: { deviceRosterVersion: { increment: 1 } },
+    });
   });
 
   it('rejects a signed prekey rotation when the prior key ID is stale or device is inactive', async () => {
-    prisma.device.updateMany.mockResolvedValue({ count: 0 });
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      user: { update: jest.fn().mockResolvedValue({}) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
 
     await expect(service.rotateSignedPreKey('user-1', 'device-1', {
       expectedIdentityKey: 'identity-public',
@@ -659,6 +674,7 @@ describe('DevicesService', () => {
       signedPreKey: 'next-signed-prekey',
       signedPreKeySignature: 'next-signature',
     })).rejects.toThrow('Device key state changed or device is inactive');
+    expect(tx.user.update).not.toHaveBeenCalled();
   });
 
   it('does not allow a signed prekey rotation to reuse its current key ID', async () => {
@@ -670,6 +686,7 @@ describe('DevicesService', () => {
       signedPreKeySignature: 'next-signature',
     })).rejects.toThrow('must use a new key ID');
     expect(prisma.device.updateMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
 });
