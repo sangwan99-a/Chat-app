@@ -98,14 +98,31 @@ export class MessagesService {
           throw new ForbiddenException('You are not an active member of this conversation');
         }
 
+        // Follow the same lock order as installation/device revocation:
+        // installation -> device -> user rows. This avoids lock cycles while
+        // ensuring a revoked installation cannot race a message insert.
+        const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
+          WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
+            AND "revokedAt" IS NULL FOR SHARE`;
+        if (activeInstallation.length === 0) {
+          throw new ForbiddenException('An active client installation is required');
+        }
+
+        const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
+          WHERE "id" = ${device.id}::uuid AND "userId" = ${userId}::uuid
+            AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
+          FOR SHARE`;
+        if (activeDevice.length === 0) {
+          throw new ForbiddenException('An active device linked to this installation is required');
+        }
+
         if (membership.conversation.type === 'DIRECT') {
           const peer = await tx.membership.findFirst({
             where: { conversationId, userId: { not: userId }, leftAt: null },
             select: { userId: true },
           });
           if (peer) {
-            // Match direct-chat creation's lock order. A concurrent block's
-            // foreign-key check must wait for these user-row locks.
+            // Blocking uses the same deterministic user-row lock order.
             await tx.$queryRaw`SELECT "id" FROM "User"
               WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
               ORDER BY "id" FOR UPDATE`;
@@ -120,15 +137,6 @@ export class MessagesService {
               throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
             }
           }
-        }
-
-        // Recheck and hold the device row so revocation cannot race the send.
-        const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
-          WHERE "id" = ${device.id}::uuid AND "userId" = ${userId}::uuid
-            AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
-          FOR SHARE`;
-        if (activeDevice.length === 0) {
-          throw new ForbiddenException('An active device linked to this installation is required');
         }
 
         const created = await tx.message.create({

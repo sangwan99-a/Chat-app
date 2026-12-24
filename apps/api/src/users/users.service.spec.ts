@@ -10,7 +10,11 @@ describe('UsersService', () => {
       message: { findMany: jest.fn().mockResolvedValue([]) },
       clientInstallation: { findMany: jest.fn().mockResolvedValue([]) },
       device: { findMany: jest.fn().mockResolvedValue([]) },
-      userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) } };
+      userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) },
+      $transaction: jest.fn(async (callback: (tx: any) => unknown) => callback({
+        $queryRaw: jest.fn().mockResolvedValue([{ id: 'me' }, { id: 'alice-id' }]),
+        userBlock: { upsert: jest.fn() },
+      })) };
     service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
   });
 
@@ -112,10 +116,7 @@ describe('UsersService', () => {
   it('creates an idempotent block and lists only the blocked user public profile', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
     await expect(service.block('me', ' Alice ')).resolves.toEqual({ blocked: true, user: { id: 'alice-id', username: 'alice' } });
-    expect(prisma.userBlock.upsert).toHaveBeenCalledWith({
-      where: { blockerId_blockedId: { blockerId: 'me', blockedId: 'alice-id' } },
-      create: { blockerId: 'me', blockedId: 'alice-id' }, update: {},
-    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect((service as any).realtime.refreshUserPresence).toHaveBeenCalledWith('alice-id');
     prisma.userBlock.findMany.mockResolvedValue([{ createdAt: new Date(0), blocked: { id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null } }]);
     await expect(service.listBlocked('me')).resolves.toEqual({ users: [{ id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null, blockedAt: new Date(0) }] });

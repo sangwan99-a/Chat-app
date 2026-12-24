@@ -133,13 +133,15 @@ describe('MessagesService', () => {
   it('rejects a send when the device is revoked before the transactional recheck', async () => {
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([{ id: 'device-1' }])
       .mockResolvedValueOnce([{ id: userId }])
       .mockResolvedValueOnce([]);
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ForbiddenException);
 
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
     expect(prisma.message.create).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
@@ -171,6 +173,7 @@ describe('MessagesService', () => {
 
     expect(result).toEqual({ message: saved, duplicate: false });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
     expect(tx.message.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         conversationId,

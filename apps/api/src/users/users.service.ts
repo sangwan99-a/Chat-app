@@ -43,10 +43,17 @@ export class UsersService {
     const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
     if (!target) throw new BadRequestException('User not found.');
     if (target.id === currentUserId) throw new BadRequestException('You cannot block yourself.');
-    await this.prisma.userBlock.upsert({
-      where: { blockerId_blockedId: { blockerId: currentUserId, blockedId: target.id } },
-      create: { blockerId: currentUserId, blockedId: target.id },
-      update: {},
+    await this.prisma.$transaction(async (tx) => {
+      // Share the deterministic account-row lock order used by direct sends.
+      // This makes block creation and send authorization linearizable.
+      await tx.$queryRaw`SELECT "id" FROM "User"
+        WHERE "id" IN (${currentUserId}::uuid, ${target.id}::uuid)
+        ORDER BY "id" FOR UPDATE`;
+      await tx.userBlock.upsert({
+        where: { blockerId_blockedId: { blockerId: currentUserId, blockedId: target.id } },
+        create: { blockerId: currentUserId, blockedId: target.id },
+        update: {},
+      });
     });
     // Refresh the target's presence after the block is committed so an
     // already-connected direct conversation immediately clears stale status.
