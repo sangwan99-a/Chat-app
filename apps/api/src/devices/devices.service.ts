@@ -339,6 +339,18 @@ export class DevicesService {
     const activeIds = new Set(stillActive.map((device) => device.id));
     const activeBundles = bundles.filter((bundle) => activeIds.has(bundle.id));
 
+    // A block may be created while the device roster and one-time prekeys are
+    // being assembled. Re-check immediately before returning any key material
+    // so a request that overlaps a block cannot disclose a bundle afterward.
+    const finalBlock = await this.prisma.userBlock.findFirst({
+      where: { OR: [
+        { blockerId: requesterId, blockedId: user.id },
+        { blockerId: user.id, blockedId: requesterId },
+      ] },
+      select: { id: true },
+    });
+    if (finalBlock) throw new NotFoundException('Key bundle unavailable');
+
     // Fetch tombstones after the active-set recheck so a revocation observed
     // during assembly is represented as revoked rather than silently absent.
     const revokedDevices = await this.prisma.device.findMany({

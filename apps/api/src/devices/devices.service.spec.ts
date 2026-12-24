@@ -346,6 +346,28 @@ describe('DevicesService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('withholds an assembled key bundle if a block is created during assembly', async () => {
+    prisma.userBlock.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'new-block' });
+
+    const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
+    const tx = {
+      device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      oneTimePreKey: {
+        findFirst: jest.fn().mockResolvedValue(candidate),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.getKeyBundle('requester-1', 'Alice'))
+      .rejects.toThrow('Key bundle unavailable');
+
+    expect(prisma.userBlock.findFirst).toHaveBeenCalledTimes(2);
+    expect(tx.oneTimePreKey.updateMany).toHaveBeenCalled();
+  });
+
   it('claims one one-time prekey and returns only its public material', async () => {
     const candidate = { id: 'prekey-row-1', keyId: 42, publicKey: 'one-time-public' };
     const tx = { user: { update: jest.fn().mockResolvedValue({}) },

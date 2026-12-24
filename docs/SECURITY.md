@@ -17,6 +17,7 @@
 - Clients must authenticate signed prekeys and verify peer identity changes. Server-side storage does not make a key trustworthy by itself.
 - Encrypt attachments before upload. No push provider or push-token storage is currently implemented. If background notifications are added later, payloads must never contain message text, sender plaintext, ciphertext, attachment names or key material.
 - Do not claim E2EE is active until client protocol integration, multi-device behavior, key verification, recovery/revocation, and independent security review are complete.
+- Key-bundle lookup checks for blocks before device discovery and again immediately before returning the assembled public bundle. A block racing with assembly suppresses the response; a one-time prekey already claimed during that race may be consumed without being disclosed.
 
 ## Mobile peer identity status
 
