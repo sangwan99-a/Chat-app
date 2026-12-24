@@ -73,8 +73,8 @@ describe('AuthService changePassword', () => {
     (argon2.verify as jest.Mock).mockResolvedValue(true);
     await expect(service.changePassword('user-1', 'same-password-123', 'same-password-123'))
       .rejects.toBeInstanceOf(UnauthorizedException);
-    expect(prisma.user.update).not.toHaveBeenCalled();
-    expect(prisma.refreshSession.updateMany).not.toHaveBeenCalled();
+    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
   });
 
   it('rejects accounts without a password credential', async () => {
