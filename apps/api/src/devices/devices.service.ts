@@ -224,6 +224,10 @@ export class DevicesService {
   async revokeInstallation(userId: string, installationId: string) {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      // Use the same account-first lock order as refresh and logout. This
+      // prevents a refresh rotation from issuing a replacement after this
+      // installation's sessions have been revoked.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       const revoked = await tx.clientInstallation.updateMany({
         where: { id: installationId, userId, revokedAt: null },
         data: { revokedAt: now },

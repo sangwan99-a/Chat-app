@@ -258,7 +258,8 @@ describe('DevicesService', () => {
   });
 
   it('revokes only the selected installation and its refresh sessions', async () => {
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       device: {
@@ -272,6 +273,9 @@ describe('DevicesService', () => {
     const result = await service.revokeInstallation('user-1', 'installation-1');
 
     expect(result).toEqual({ revoked: true, installationSessionsRevoked: true });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.clientInstallation.updateMany.mock.invocationCallOrder[0]);
     expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
       where: { id: 'installation-1', userId: 'user-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
@@ -300,7 +304,8 @@ describe('DevicesService', () => {
   });
 
   it('keeps a committed installation revocation successful if Redis publication is unavailable', async () => {
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       device: {
@@ -318,7 +323,8 @@ describe('DevicesService', () => {
   });
 
   it('does not revoke sessions when an installation is not owned or active', async () => {
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      user: { update: jest.fn().mockResolvedValue({}) },
       clientInstallation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       refreshSession: { updateMany: jest.fn() },
     };
