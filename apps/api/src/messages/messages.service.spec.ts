@@ -246,6 +246,15 @@ describe('MessagesService', () => {
         data: expect.objectContaining({ eventType: 'message:reaction', aggregateId: conversationId, payload: expect.objectContaining({ action: 'added', emoji: '👍' }) }),
       }));
     });
+    it('does not recreate a reaction if message deletion wins the row lock', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1' });
+      prisma.$queryRaw.mockResolvedValue([]);
+      await expect(service.setReaction(userId, conversationId, 'message-1', { emoji: '👍' }))
+        .rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.reaction.upsert).not.toHaveBeenCalled();
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+    });
     it('rejects reactions to missing or deleted messages', async () => {
       prisma.message.findFirst.mockResolvedValue(null);
       await expect(service.setReaction(userId, conversationId, 'missing', { emoji: '❤️' })).rejects.toBeInstanceOf(NotFoundException);
@@ -431,6 +440,15 @@ describe('MessagesService', () => {
       expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     });
 
+    it('does not recreate a receipt if message deletion wins the row lock', async () => {
+      prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'other-user' });
+      prisma.$queryRaw.mockResolvedValue([]);
+      await expect(service.recordReceipt(userId, conversationId, 'message-1', 'delivered'))
+        .rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
+      expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+    });
     it('records a read receipt and never exposes message content', async () => {
       prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'other-user' });
       const receipt = {
