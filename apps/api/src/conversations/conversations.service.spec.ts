@@ -199,6 +199,15 @@ describe('ConversationsService group management', () => {
     expect(prisma.membership.count).toHaveBeenCalledWith({ where: { conversationId, leftAt: null } });
   });
 
+  it('rechecks active actor membership under the roster lock before removal', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce(null);
+    await expect(service.removeGroupMember(ownerId, conversationId, 'alice'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
   it('allows a regular member to leave but not remove someone else', async () => {
     prisma.membership.findFirst
       .mockResolvedValueOnce({ id: 'actor-membership', role: MemberRole.MEMBER })

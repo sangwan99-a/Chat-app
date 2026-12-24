@@ -275,4 +275,5 @@ export class ConversationsService {
       await tx.membership.update({ where: { id: target.id }, data: { leftAt: new Date() } });
     });
     return { removed: true, username: normalizedUsername };
-  }}
+  }
+}
