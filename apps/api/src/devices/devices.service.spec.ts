@@ -607,7 +607,10 @@ describe('DevicesService', () => {
         identityKey: 'identity-public',
         revokedAt: new Date('2026-12-01T10:00:00.000Z'),
       }]);
-    const tx = { user: { update: jest.fn().mockResolvedValue({}) },
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'requester-1' }, { id: 'user-1' }]),
+      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
+      user: { findUnique: jest.fn().mockResolvedValue({ deviceRosterVersion: 0 }) }, user: { update: jest.fn().mockResolvedValue({}) },
       device: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       oneTimePreKey: { findFirst: jest.fn().mockResolvedValue(null), updateMany: jest.fn() },
     };

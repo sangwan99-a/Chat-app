@@ -370,18 +370,6 @@ export class DevicesService {
     const activeIds = new Set(stillActive.map((device) => device.id));
     const activeBundles = bundles.filter((bundle) => activeIds.has(bundle.id));
 
-    // A block may be created while the device roster and one-time prekeys are
-    // being assembled. Re-check immediately before returning any key material
-    // so a request that overlaps a block cannot disclose a bundle afterward.
-    const finalBlock = await this.prisma.userBlock.findFirst({
-      where: { OR: [
-        { blockerId: requesterId, blockedId: user.id },
-        { blockerId: user.id, blockedId: requesterId },
-      ] },
-      select: { id: true },
-    });
-    if (finalBlock) throw new NotFoundException('Key bundle unavailable');
-
     // Fetch tombstones after the active-set recheck so a revocation observed
     // during assembly is represented as revoked rather than silently absent.
     const revokedDevices = await this.prisma.device.findMany({
@@ -396,14 +384,30 @@ export class DevicesService {
       select: { id: true, deviceLabel: true, identityKey: true, revokedAt: true },
     });
 
-    // Read the revision after assembling the roster. If a registration or
-    // revocation commits while device rows are being fetched, this response
-    // carries the newer revision and prompts the peer to review the snapshot.
-    const latestRoster = await this.prisma.user.findUnique({
-      where: { id: user.id },
-      select: { deviceRosterVersion: true },
+    // Hold shared account locks through the final block and roster checks.
+    // Block/unblock and roster mutations take FOR UPDATE locks on these same
+    // rows, so neither can commit between validation and returning key data.
+    // Deterministic ordering matches the write paths and avoids lock inversion.
+    const latestRoster = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "User"
+        WHERE "id" IN (${requesterId}::uuid, ${user.id}::uuid)
+        ORDER BY "id" FOR SHARE`;
+      const finalBlock = await tx.userBlock.findFirst({
+        where: { OR: [
+          { blockerId: requesterId, blockedId: user.id },
+          { blockerId: user.id, blockedId: requesterId },
+        ] },
+        select: { id: true },
+      });
+      if (finalBlock) throw new NotFoundException('Key bundle unavailable');
+
+      const roster = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { deviceRosterVersion: true },
+      });
+      if (!roster) throw new NotFoundException('User not found');
+      return roster;
     });
-    if (!latestRoster) throw new NotFoundException('User not found');
     if (latestRoster.deviceRosterVersion !== startingRoster.deviceRosterVersion) {
       // Do not label a mixed roster snapshot with a revision it never had.
       // The caller can safely retry; any claimed one-time prekeys remain
