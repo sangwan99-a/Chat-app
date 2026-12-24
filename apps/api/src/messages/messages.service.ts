@@ -88,6 +88,55 @@ export class MessagesService {
 
     try {
       const message = await this.prisma.$transaction(async (tx) => {
+        // Hold a shared lock on this sender's active membership until the
+        // insert commits. A concurrent leave/removal updates this same row and
+        // must wait; unrelated members can still send concurrently.
+        const activeMembership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+          WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+            AND "leftAt" IS NULL FOR SHARE`;
+        if (activeMembership.length === 0) {
+          throw new ForbiddenException('You are not an active member of this conversation');
+        }
+
+        const conversation = await tx.conversation.findUnique({
+          where: { id: conversationId },
+          select: { type: true },
+        });
+        if (!conversation) throw new ForbiddenException('You are not an active member of this conversation');
+
+        if (conversation.type === 'DIRECT') {
+          const peer = await tx.membership.findFirst({
+            where: { conversationId, userId: { not: userId }, leftAt: null },
+            select: { userId: true },
+          });
+          if (peer) {
+            // Match direct-chat creation's lock order. A concurrent block's
+            // foreign-key check must wait for these user-row locks.
+            await tx.$queryRaw`SELECT "id" FROM "User"
+              WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
+              ORDER BY "id" FOR UPDATE`;
+            const block = await tx.userBlock.findFirst({
+              where: { OR: [
+                { blockerId: userId, blockedId: peer.userId },
+                { blockerId: peer.userId, blockedId: userId },
+              ] },
+              select: { id: true },
+            });
+            if (block) {
+              throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
+            }
+          }
+        }
+
+        // Recheck and hold the device row so revocation cannot race the send.
+        const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
+          WHERE "id" = ${device.id}::uuid AND "userId" = ${userId}::uuid
+            AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
+          FOR SHARE`;
+        if (activeDevice.length === 0) {
+          throw new ForbiddenException('An active device linked to this installation is required');
+        }
+
         const created = await tx.message.create({
           data: {
             conversationId,
