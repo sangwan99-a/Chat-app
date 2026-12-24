@@ -29,6 +29,7 @@ describe('MessagesService', () => {
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'message-1' }]),
       $transaction: jest.fn(),
     };
     prisma.$transaction.mockImplementation((callback: (transaction: any) => unknown) => callback(prisma));

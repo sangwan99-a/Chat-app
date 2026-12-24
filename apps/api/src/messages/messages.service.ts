@@ -171,6 +171,12 @@ export class MessagesService {
     const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
     if (!message) throw new NotFoundException('Message not found');
     return this.prisma.$transaction(async (tx) => {
+      // Serialize reaction writes with deletion. If deletion won the row lock,
+      // this predicate returns no row and no reaction can be recreated.
+      const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
+        WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
+          AND "deletedAt" IS NULL FOR UPDATE`;
+      if (activeMessage.length === 0) throw new NotFoundException('Message not found');
       const reaction = await tx.reaction.upsert({
         where: { messageId_userId: { messageId, userId } },
         create: { messageId, userId, emoji: dto.emoji },
@@ -186,6 +192,10 @@ export class MessagesService {
     const message = await this.prisma.message.findFirst({ where: { id: messageId, conversationId, deletedAt: null }, select: { id: true } });
     if (!message) throw new NotFoundException('Message not found');
     return this.prisma.$transaction(async (tx) => {
+      const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
+        WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
+          AND "deletedAt" IS NULL FOR UPDATE`;
+      if (activeMessage.length === 0) throw new NotFoundException('Message not found');
       const result = await tx.reaction.deleteMany({ where: { messageId, userId } });
       if (result.count === 1) await tx.outboxEvent.create({ data: { eventType: 'message:reaction', aggregateId: conversationId, payload: { messageId, conversationId, userId, action: 'removed' } } });
       return { removed: result.count === 1 };
@@ -209,6 +219,12 @@ export class MessagesService {
 
     const now = new Date();
     const receipt = await this.prisma.$transaction(async (tx) => {
+      // Lock the live message row before receipt upsert. This prevents a
+      // receipt racing after deletion has purged all existing receipt rows.
+      const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
+        WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
+          AND "deletedAt" IS NULL FOR UPDATE`;
+      if (activeMessage.length === 0) throw new NotFoundException('Message not found');
       const previous = await tx.messageReceipt.findUnique({
         where: { messageId_userId: { messageId, userId } },
         select: { deliveredAt: true, readAt: true },
