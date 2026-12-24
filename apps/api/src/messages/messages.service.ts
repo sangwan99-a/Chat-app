@@ -69,7 +69,7 @@ export class MessagesService {
   }
 
   async send(userId: string, installationId: string, conversationId: string, dto: SendMessageDto) {
-    await this.assertMember(userId, conversationId);
+    const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const existing = await this.prisma.message.findUnique({
       where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
