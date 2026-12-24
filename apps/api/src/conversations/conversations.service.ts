@@ -154,11 +154,24 @@ export class ConversationsService {
       select: { userId: true },
     });
     if (existing.length) throw new BadRequestException('One or more users are already group members');
-    await this.prisma.$transaction(users.map((user) => this.prisma.membership.upsert({
-      where: { conversationId_userId: { conversationId, userId: user.id } },
-      create: { conversationId, userId: user.id, role: MemberRole.MEMBER },
-      update: { role: MemberRole.MEMBER, leftAt: null, joinedAt: new Date() },
-    })));
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent add-member requests for this group so they cannot
+      // both pass the capacity check against the same stale roster.
+      await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
+      const activeCount = await tx.membership.count({
+        where: { conversationId, leftAt: null },
+      });
+      if (activeCount + users.length > 100) {
+        throw new BadRequestException('A group can have at most 100 active members');
+      }
+      for (const user of users) {
+        await tx.membership.upsert({
+          where: { conversationId_userId: { conversationId, userId: user.id } },
+          create: { conversationId, userId: user.id, role: MemberRole.MEMBER },
+          update: { role: MemberRole.MEMBER, leftAt: null, joinedAt: new Date() },
+        });
+      }
+    });
     return { added: users.map(({ id, username }) => ({ id, username })) };
   }
 

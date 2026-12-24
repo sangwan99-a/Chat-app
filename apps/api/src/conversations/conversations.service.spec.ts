@@ -24,6 +24,7 @@ describe('ConversationsService group management', () => {
         update: jest.fn().mockResolvedValue({ id: conversationId, title: 'Updated', type: ConversationType.GROUP }),
       },
       membership: {
+        count: jest.fn().mockResolvedValue(2),
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue({
           id: 'membership-2', userId: 'user-2', role: MemberRole.MEMBER,
@@ -31,7 +32,8 @@ describe('ConversationsService group management', () => {
         update: jest.fn().mockResolvedValue({}),
         upsert: jest.fn().mockResolvedValue({}),
       },
-      $transaction: jest.fn().mockImplementation((operations: unknown[]) => Promise.all(operations as Promise<unknown>[])),
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $transaction: jest.fn().mockImplementation((callback: (transaction: any) => unknown) => callback(prisma)),
     };
     service = new ConversationsService(prisma);
   });
@@ -150,6 +152,17 @@ describe('ConversationsService group management', () => {
     expect(prisma.membership.upsert).not.toHaveBeenCalled();
   });
 
+  it('rejects additions that would exceed the 100-member group limit', async () => {
+    prisma.membership.count.mockResolvedValue(100);
+    await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.count).toHaveBeenCalledWith({
+      where: { conversationId, leftAt: null },
+    });
+    expect(prisma.membership.upsert).not.toHaveBeenCalled();
+  });
+
   it('adds validated users in a transaction and restores previously left memberships', async () => {
     await expect(service.addGroupMembers(ownerId, conversationId, { usernames: ['alice'] }))
       .resolves.toEqual({ added: [{ id: 'user-2', username: 'alice' }] });
@@ -159,6 +172,8 @@ describe('ConversationsService group management', () => {
       update: { role: MemberRole.MEMBER, leftAt: null, joinedAt: expect.any(Date) },
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.count).toHaveBeenCalledWith({ where: { conversationId, leftAt: null } });
   });
 
   it('allows a regular member to leave but not remove someone else', async () => {
