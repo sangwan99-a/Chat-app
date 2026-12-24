@@ -10,7 +10,6 @@ describe('OutboxDispatcher', () => {
       outboxEvent: {
         findMany: jest.fn(),
         updateMany: jest.fn(),
-        updateMany: jest.fn(),
       },
     };
     realtime = {
@@ -105,7 +104,7 @@ describe('OutboxDispatcher', () => {
     await dispatcher.dispatchPending();
 
     const retry = prisma.outboxEvent.updateMany.mock.calls[1][0];
-    expect(retry.where).toEqual({ id: 'event-false', processedAt: null });
+    expect(retry.where).toEqual({ id: 'event-false', processedAt: null, attempts: 1 });
     expect(retry.data.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(before + 29_900);
     expect(retry.data.nextAttemptAt.getTime()).toBeLessThanOrEqual(Date.now() + 30_100);
     expect(prisma.outboxEvent.updateMany).toHaveBeenCalledTimes(2);
@@ -121,7 +120,7 @@ describe('OutboxDispatcher', () => {
 
     expect(prisma.outboxEvent.updateMany).toHaveBeenCalledTimes(2);
     expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { id: 'event-future', processedAt: null },
+      where: { id: 'event-future', processedAt: null, attempts: 1 },
       data: { nextAttemptAt: expect.any(Date) },
     }));
   });
@@ -192,7 +191,7 @@ describe('OutboxDispatcher', () => {
 
     expect(realtime.publishMessage).toHaveBeenCalledTimes(1);
     expect(prisma.outboxEvent.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { id: 'event-ack', processedAt: null },
+      where: { id: 'event-ack', processedAt: null, attempts: 1 },
       data: { nextAttemptAt: expect.any(Date) },
     }));
   });
