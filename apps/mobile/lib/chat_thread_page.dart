@@ -676,11 +676,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         final attachmentId = _pendingAttachmentId ?? reservation?['attachmentId'] as String?;
         if (attachmentId == null) throw const ChatApiException('Choose the file again to resume its upload.');
         if (!_pendingAttachmentUploaded) {
-          final headers = (reservation!['headers'] as Map).map(
+          final uploadReservation = reservation;
+          if (uploadReservation == null) {
+            throw const ChatApiException('The upload reservation is no longer available. Select the file again.');
+          }
+          final headers = (uploadReservation['headers'] as Map).map(
             (key, value) => MapEntry(key.toString(), value.toString()),
           );
           await widget.api.putAttachmentBytes(
-            uploadUrl: reservation['uploadUrl'] as String,
+            uploadUrl: uploadReservation['uploadUrl'] as String,
             headers: headers,
             bytes: file.bytes!,
           );

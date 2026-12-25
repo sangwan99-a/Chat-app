@@ -46,7 +46,7 @@ void main() {
     const record = PendingAttachmentRecord(
       clientMessageId: 'client-message-123', fileName: 'report.pdf',
       sizeBytes: 2048, sha256: 'a' * 64, caption: 'Quarterly report',
-      submissionStarted: true, attachmentId: 'attachment-123', uploaded: true,
+      submissionStarted: true, attachmentId: '00000000-0000-4000-8000-000000000123', uploaded: true,
     );
     await pending.save('conversation-a', record);
     final restored = await pending.read('conversation-a');
