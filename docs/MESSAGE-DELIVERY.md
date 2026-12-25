@@ -37,3 +37,8 @@ Message deletion is a single database transaction: the message ciphertext is cle
 - A sender can edit their own text message for up to 15 minutes after it was created.
 - File/attachment messages and messages authored by other participants cannot be edited.
 - Edits are serialized with membership and message deletion, re-check direct-chat blocks, and publish a `message:edited` outbox event for connected peers.
+
+
+## Message search
+
+Authenticated active members can search the current conversation's server-readable text. Searches are case-insensitive, limited to 2–80 characters and 50 newest matches, and exclude deleted messages, attachment metadata, and legacy encrypted payloads. Direct-conversation block rules apply to search.

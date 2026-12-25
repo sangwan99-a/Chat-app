@@ -218,6 +218,19 @@ class ChatApi {
   Future<List<Map<String, dynamic>>> messages(String conversationId, {String? before}) async =>
       (await messagesPage(conversationId, before: before)).messages;
 
+  Future<List<Map<String, dynamic>>> searchMessages({
+    required String conversationId, required String query,
+  }) async {
+    final normalized = query.trim();
+    if (normalized.length < 2 || normalized.length > 80) {
+      throw const ChatApiException('Search must contain 2 to 80 characters.');
+    }
+    final result = await _request('GET',
+      '${_messagePath(conversationId, action: 'search')}?query=${Uri.encodeQueryComponent(normalized)}');
+    final items = result['messages'];
+    return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
+  }
+
   Future<Map<String, dynamic>> sendMessage({
     required String conversationId,
     required String content,

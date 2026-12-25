@@ -5,7 +5,7 @@ import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
 import { SetMessageReactionDto } from './reaction.dto';
 import { MessagesService } from './messages.service';
-import { SendMessageDto, UpdateMessageDto } from './message.dto';
+import { SearchMessagesDto, SendMessageDto, UpdateMessageDto } from './message.dto';
 
 @Controller('conversations/:conversationId/messages')
 @UseGuards(JwtAuthGuard)
@@ -82,6 +82,14 @@ export class MessagesController {
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
   listPinned(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) conversationId: string) {
     return this.messages.listPinned(user.id, conversationId);
+  }
+
+  @Get('search')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  search(@CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Query() dto: SearchMessagesDto) {
+    return this.messages.searchMessages(user.id, conversationId, dto.query);
   }
 
   @Get()

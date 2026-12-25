@@ -12,7 +12,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Socket.IO delivery, reconnect history reconciliation, and presence.
 - [x] Delivery/read receipts and private unread counters.
 - [x] Typing indicators with server-side membership/session checks and expiry.
-- [x] Reactions, message pins, deletion tombstones, 15-minute sender-only text editing, and per-user conversation preferences.
+- [x] Reactions, message pins, deletion tombstones, 15-minute sender-only text editing, per-user conversation preferences, and scoped conversation text search.
 - [x] Blocking and privacy controls.
 - [x] Private MinIO/S3-compatible attachment upload/download path with limits and signed URLs.
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.

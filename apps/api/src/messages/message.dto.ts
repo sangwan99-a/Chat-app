@@ -19,3 +19,10 @@ export class UpdateMessageDto {
   @Length(1, 4000)
   content!: string;
 }
+
+
+export class SearchMessagesDto {
+  @IsString()
+  @Length(2, 80)
+  query!: string;
+}

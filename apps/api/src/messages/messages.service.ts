@@ -451,6 +451,28 @@ export class MessagesService {
     return { messages };
   }
 
+
+  async searchMessages(userId: string, conversationId: string, rawQuery: string) {
+    await this.assertMember(userId, conversationId);
+    await this.assertNotBlockedInDirectConversation(userId, conversationId);
+    const query = rawQuery.trim();
+    if (query.length < 2 || query.length > 80) {
+      throw new BadRequestException('Search must contain 2 to 80 characters.');
+    }
+    // Search current server-readable text only; never inspect legacy ciphertext,
+    // deleted messages, or attachment metadata.
+    const messages = await this.prisma.message.findMany({
+      where: { conversationId, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
+        content: { contains: query, mode: 'insensitive' } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: { id: true, conversationId: true, senderId: true, kind: true,
+        content: true, createdAt: true, editedAt: true,
+        sender: { select: { username: true, displayName: true } } },
+    });
+    return { messages, query, hasMore: messages.length === 50 };
+  }
+
   async list(userId: string, conversationId: string, before?: string) {
     await this.assertMember(userId, conversationId);
     let cursor: { id: string; createdAt: Date } | undefined;
