@@ -106,13 +106,36 @@ export class MlsRelayService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         // Another request may have won the unique-key race after our precheck.
         // Recover only if it is byte-for-byte the same logical event.
-        const prior = await this.prisma.mlsRelayEvent.findFirst({
-          where: { conversationId, clientEventId: dto.clientEventId },
-          select: {
-            id: true, conversationId: true, senderId: true, senderDeviceId: true,
-            clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
-            payload: true, createdAt: true,
-          },
+        const prior = await this.prisma.$transaction(async (tx) => {
+          // The unique-key race happens after the first transaction rolls back.
+          // Re-authorize under locks before returning any previously stored bytes.
+          const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+            WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+              AND "leftAt" IS NULL FOR SHARE`;
+          if (membership.length === 0) {
+            throw new ForbiddenException('You are not an active member of this conversation.');
+          }
+          const installation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
+            WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
+              AND "revokedAt" IS NULL FOR SHARE`;
+          if (installation.length === 0) {
+            throw new ForbiddenException('An active client installation is required.');
+          }
+          const device = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
+            WHERE "id" = ${dto.senderDeviceId}::uuid AND "userId" = ${userId}::uuid
+              AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
+            FOR SHARE`;
+          if (device.length === 0) {
+            throw new ForbiddenException('An active device linked to this installation is required.');
+          }
+          return tx.mlsRelayEvent.findFirst({
+            where: { conversationId, clientEventId: dto.clientEventId },
+            select: {
+              id: true, conversationId: true, senderId: true, senderDeviceId: true,
+              clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
+              payload: true, createdAt: true,
+            },
+          });
         });
         if (prior && this.matchesPublish(prior, userId, dto.senderDeviceId, dto, digest, payload)) {
           return this.toWireEvent(prior);
