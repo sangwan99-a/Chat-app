@@ -49,7 +49,7 @@ Do not describe the MVP as E2EE, zero-knowledge, or inaccessible to the server. 
 
 - Blocking prevents new direct messages and suppresses selected direct-chat discovery/presence paths; it does not erase previously delivered content or automatically remove shared group membership.
 - Online-status visibility and read-receipt preferences are user-controlled. Private unread cursors are maintained independently of whether peer-visible read receipts are enabled.
-- Account exports are authenticated, rate-limited, and marked non-cacheable. Exports contain server-readable message content and sensitive conversation metadata, but exclude password hashes, refresh-token digests, server secrets, and private key material.
+- Account exports are authenticated, rate-limited, and marked non-cacheable. Exports include up to 10,000 server-readable messages and 10,000 attachment metadata records, plus sensitive conversation metadata. They exclude password hashes, refresh-token digests, server secrets, private object keys, and private key material. Truncation is reported in the export response.
 - Local unsent drafts use the platform secure-storage integration where supported. Drafts are not synchronized to the server; platform/browser guarantees vary.
 
 ## Deferred security work

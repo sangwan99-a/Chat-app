@@ -16,6 +16,9 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `POST /auth/refresh` — rotate a refresh token; the previous token is invalidated.
 - `POST /auth/logout` — revoke the supplied refresh token.
 - `GET /auth/me` — authenticated account profile.
+- `PATCH /users/me` — update the authenticated account display name.
+- `PATCH /users/me/privacy` — update read-receipt and online-status preferences.
+- `GET /users/me/export` — export profile, conversation history, up to 10,000 messages and 10,000 attachment metadata records, blocks, installations, and public device-key metadata. Password hashes, refresh-token digests, private object keys, and server secrets are excluded.
 - `POST /devices` — register a device with public identity key, signed prekey, signature and one-time prekeys.
 - `GET /devices/me` — list the caller's active devices.
 - `POST /devices/:deviceId/one-time-prekeys` — replenish up to 100 unconsumed public one-time prekeys for an active device owned by the caller; batches are limited to 100 and duplicate IDs are rejected.
