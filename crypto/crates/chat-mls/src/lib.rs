@@ -26,6 +26,7 @@ pub const CHAT_ENVELOPE_VERSION: u16 = 1;
 
 /// Matches the API's 256 KiB opaque MLS application-envelope limit.
 pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 256 * 1024;
+pub const MAX_MLS_STATE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_ENVELOPE_ID_BYTES: usize = 128;
 
 /// Bounded, opaque application-message envelope shared by all six clients.

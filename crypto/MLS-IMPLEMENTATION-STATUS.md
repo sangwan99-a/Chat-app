@@ -102,3 +102,10 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Added a Web loader that initializes the wasm-bindgen package and exposes the same KeyPackage, group, Welcome/Commit, ratchet-tree and application-message operations.
 - Added a Flutter Web entrypoint and PWA manifest so the Web adapter has a defined loading surface.
 - The generated wasm-pack package and native runner libraries are build artifacts and are not committed. This is an adapter source integration, not an enabled production message path; secure persistent state and authenticated device credentials remain release blockers.
+
+
+## Adapter boundary correction (2026-12-25)
+
+- Corrected the Web Dart JS-interop constructor declaration to bind the actual JavaScript factory function.
+- Increased the explicit ratchet-tree transport bound to 16 MiB, matching the existing encrypted session snapshot ceiling; application messages remain capped at 256 KiB.
+- Added a reproducible wasm-pack build helper. Generated WebAssembly artifacts remain build outputs, not checked-in binaries.

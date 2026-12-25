@@ -5,7 +5,7 @@ import 'dart:typed_data';
 external JSPromise<JSAny?> _initializeBridge();
 
 @JS('ChatMlsBridge.createSession')
-external _WasmSession Function(JSUint8Array identity) _createSession();
+external _WasmSession _createSession(JSUint8Array identity);
 
 @JS()
 @staticInterop

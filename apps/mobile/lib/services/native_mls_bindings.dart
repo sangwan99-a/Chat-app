@@ -118,8 +118,8 @@ class MlsSession {
     if (status != 0) throw StateError('OpenMLS operation failed (status $status).');
   }
 
-  Pointer<Uint8> _input(Uint8List bytes) {
-    if (bytes.isEmpty || bytes.length > 256 * 1024) {
+  Pointer<Uint8> _input(Uint8List bytes, {int maxBytes = 256 * 1024}) {
+    if (bytes.isEmpty || bytes.length > maxBytes) {
       throw ArgumentError('MLS input must contain 1 byte to 256 KiB.');
     }
     final ptr = calloc<Uint8>(bytes.length);
@@ -127,19 +127,19 @@ class MlsSession {
     return ptr;
   }
 
-  Uint8List _copy(_NativeBuffer value) {
-    if (value.ptr == nullptr || value.len <= 0 || value.len > 256 * 1024) {
+  Uint8List _copy(_NativeBuffer value, {int maxBytes = 256 * 1024}) {
+    if (value.ptr == nullptr || value.len <= 0 || value.len > maxBytes) {
       throw StateError('OpenMLS returned an invalid output buffer.');
     }
     return Uint8List.fromList(value.ptr.asTypedList(value.len));
   }
 
-  Uint8List _output(_OutputD operation) {
+  Uint8List _output(_OutputD operation, {int maxBytes = 256 * 1024}) {
     _ensureOpen();
     final out = calloc<_NativeBuffer>();
     try {
       _check(operation(_handle, out));
-      return _copy(out.ref);
+      return _copy(out.ref, maxBytes: maxBytes);
     } finally {
       if (out.ref.ptr != nullptr) _api._freeBuffer(out);
       calloc.free(out);
@@ -147,7 +147,7 @@ class MlsSession {
   }
 
   Uint8List keyPackage() => _output(_api._keyPackage);
-  Uint8List exportRatchetTree() => _output(_api._tree);
+  Uint8List exportRatchetTree() => _output(_api._tree, maxBytes: 16 * 1024 * 1024);
 
   void createGroup() {
     _ensureOpen();
@@ -176,7 +176,7 @@ class MlsSession {
   void joinWelcome(Uint8List welcome, Uint8List ratchetTree) {
     _ensureOpen();
     final w = _input(welcome);
-    final t = _input(ratchetTree);
+    final t = _input(ratchetTree, maxBytes: 16 * 1024 * 1024);
     try {
       _check(_api._join(_handle, w, welcome.length, t, ratchetTree.length));
     } finally {

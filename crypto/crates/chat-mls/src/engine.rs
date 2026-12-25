@@ -112,8 +112,12 @@ impl MlsEngine {
 
     /// Exports the current public ratchet tree in MLS TLS wire format.
     pub fn export_ratchet_tree(&self, group: &MlsGroup) -> Result<Vec<u8>, EngineError> {
-        group.export_ratchet_tree().tls_serialize_detached()
-            .map_err(|_| EngineError::RatchetTreeSerialization)
+        let bytes = group.export_ratchet_tree().tls_serialize_detached()
+            .map_err(|_| EngineError::RatchetTreeSerialization)?;
+        if bytes.is_empty() || bytes.len() > crate::MAX_MLS_STATE_BYTES {
+            return Err(EngineError::RatchetTreeSerialization);
+        }
+        Ok(bytes)
     }
 
     /// Merges the locally staged membership Commit after its bytes have been
