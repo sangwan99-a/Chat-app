@@ -47,9 +47,10 @@ class SecureTokenStore implements RefreshTokenStore {
 }
 
 class ChatApiException implements Exception {
-  const ChatApiException(this.message, {this.retryable = false});
+  const ChatApiException(this.message, {this.retryable = false, this.statusCode});
   final String message;
   final bool retryable;
+  final int? statusCode;
   @override
   String toString() => message;
 }
@@ -309,12 +310,21 @@ class ChatApi {
       claimId = _newClaimId();
       await storage.writeMlsClaimId(normalizedUsername, claimId);
     }
-    final claim = await claimMlsKeyPackage(
-      username: normalizedUsername,
-      claimId: claimId,
-    );
-    await storage.deleteMlsClaimId(normalizedUsername);
-    return claim;
+    try {
+      final claim = await claimMlsKeyPackage(
+        username: normalizedUsername,
+        claimId: claimId,
+      );
+      await storage.deleteMlsClaimId(normalizedUsername);
+      return claim;
+    } on ChatApiException catch (error) {
+      // HTTP 410 means the server's retained claim points to an expired
+      // KeyPackage. That claim ID can never produce a fresh package.
+      if (error.statusCode == 410) {
+        await storage.deleteMlsClaimId(normalizedUsername);
+      }
+      rethrow;
+    }
   }
 
   String _newClaimId() {
@@ -888,7 +898,8 @@ class ChatApi {
       final readable = message is List ? message.join(', ') :
         message is String ? message : 'Request failed (${response.statusCode}).';
       throw ChatApiException(readable,
-        retryable: response.statusCode == 429 || response.statusCode >= 500);
+        retryable: response.statusCode == 429 || response.statusCode >= 500,
+        statusCode: response.statusCode);
     }
     if (decoded is! Map<String, dynamic>) {
       throw const ChatApiException('The server returned an unexpected response.');
