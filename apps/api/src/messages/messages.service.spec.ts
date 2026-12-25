@@ -242,7 +242,7 @@ describe('MessagesService', () => {
     expect(result).toEqual({ message: saved, duplicate: false });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
-    const lockStatements = tx.$queryRaw.mock.calls.map(([parts]: [TemplateStringsArray]) => parts.join(' '));
+    const lockStatements = tx.$queryRaw.mock.calls.map(([parts]) => parts.join(' '));
     expect(lockStatements[0]).toContain('"Membership"');
     expect(lockStatements[1]).toContain('"User"');
     expect(lockStatements[1]).toContain('FOR SHARE');
