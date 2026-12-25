@@ -403,6 +403,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       );
       if (!mounted || result == null || result.files.isEmpty) return;
       final file = result.files.single;
+      if (_draftController.text.trim().length > 3500) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Shorten the caption to 3,500 characters before attaching a file.')),
+        );
+        return;
+      }
       if (file.bytes == null || file.size < 1 || file.size > 25 * 1024 * 1024 ||
           file.bytes!.length != file.size) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -468,16 +474,19 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   Future<void> _sendMessage() async {
     final content = _draftController.text.trim();
-    if (_sending || (content.isEmpty && _selectedAttachment == null) || content.length > 4000) return;
+    final file = _selectedAttachment;
+    if (_sending || (content.isEmpty && file == null) || content.length > 4000 ||
+        (file != null && content.length > 3500)) return;
     setState(() => _sending = true);
+    String? reservedAttachmentId;
     try {
       Map<String, dynamic> message;
-      final file = _selectedAttachment;
       if (file != null) {
         final bytes = file.bytes!;
         final reservation = await widget.api.createAttachmentUpload(
           conversationId: _conversationId, sizeBytes: bytes.length,
         );
+        reservedAttachmentId = reservation['attachmentId'] as String;
         final headers = (reservation['headers'] as Map).map(
           (key, value) => MapEntry(key.toString(), value.toString()),
         );
@@ -486,12 +495,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           headers: headers,
           bytes: bytes,
         );
-        final attachmentId = reservation['attachmentId'] as String;
         await widget.api.completeAttachmentUpload(
-          conversationId: _conversationId, attachmentId: attachmentId,
+          conversationId: _conversationId, attachmentId: reservedAttachmentId,
         );
         final metadata = jsonEncode({
-          'attachmentId': attachmentId,
+          'attachmentId': reservedAttachmentId,
           'name': file.name.length > 255 ? file.name.substring(0, 255) : file.name,
           'sizeBytes': file.size,
           'caption': content,
@@ -499,6 +507,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         message = await widget.api.sendMessage(
           conversationId: _conversationId, content: metadata, kind: 'FILE',
         );
+        // The file is now referenced by a durable message; do not clean it up.
+        reservedAttachmentId = null;
       } else {
         message = await widget.api.sendMessage(
           conversationId: _conversationId, content: content,
@@ -513,6 +523,18 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       await _enqueueDraftWrite('');
       if (mounted) setState(() => _draftError = null);
     } catch (error) {
+      // A failed send must not leave an unreferenced READY object consuming
+      // the user's quota. This also removes an incomplete pending reservation.
+      final orphanId = reservedAttachmentId;
+      if (orphanId != null) {
+        try {
+          await widget.api.deleteAttachment(
+            conversationId: _conversationId, attachmentId: orphanId,
+          );
+        } catch (_) {
+          // The server's expired-upload cleanup remains the fallback.
+        }
+      }
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Message could not be sent: $error')),
       );
@@ -851,7 +873,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
               enabled: _draftLoaded && !_draftBusy,
               minLines: 1,
               maxLines: 3,
-              maxLength: 4000,
+              maxLength: _selectedAttachment == null ? 4000 : 3500,
               decoration: InputDecoration(
                 hintText: _draftLoaded ? 'Message…' : 'Loading…',
                 counterText: '',
