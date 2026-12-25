@@ -5,6 +5,7 @@ import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
 import { SetMessageReactionDto } from './reaction.dto';
 import { MessagesService } from './messages.service';
+import { SendMessageDto } from './message.dto';
 
 @Controller('conversations/:conversationId/messages')
 @UseGuards(JwtAuthGuard)
@@ -13,7 +14,7 @@ export class MessagesController {
 
   @Post()
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  send() {
+  send(@Body() _dto: SendMessageDto): never {
     // Fail closed until a reviewed client E2EE provider is integrated and the
     // server can rely on the documented encrypted-envelope contract. Base64
     // validation alone cannot distinguish ciphertext from encoded plaintext.
