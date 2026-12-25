@@ -916,6 +916,26 @@ void main() {
     api.dispose();
   });
 
+  test('MLS KeyPackage claim preserves HTTP 410 so expired claims can be reset', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async =>
+      jsonResponse(410, {'message': 'The claimed MLS KeyPackage has expired.'}));
+    final api = ChatApi(
+      client: client,
+      tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1',
+    );
+
+    try {
+      await api.claimMlsKeyPackage(username: 'alice', claimId: 'claim_token_01');
+      fail('Expected the expired claim to be rejected.');
+    } on ChatApiException catch (error) {
+      expect(error.statusCode, 410);
+      expect(error.retryable, isFalse);
+    }
+    api.dispose();
+  });
+
   test('recoverable MLS claims refuse transient storage instead of losing retry IDs', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     var requests = 0;
