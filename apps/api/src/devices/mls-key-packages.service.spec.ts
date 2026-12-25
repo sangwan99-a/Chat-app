@@ -4,7 +4,6 @@ import { MlsKeyPackagesService } from './mls-key-packages.service';
 describe('MlsKeyPackagesService', () => {
   const tx = {
     $queryRaw: jest.fn(),
-    device: { findFirst: jest.fn() },
     mlsKeyPackage: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
@@ -22,7 +21,6 @@ describe('MlsKeyPackagesService', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     service = new MlsKeyPackagesService(prisma as never);
-    tx.device.findFirst.mockResolvedValue({ id: 'device-1' });
     tx.$queryRaw.mockResolvedValue([{ id: 'device-1' }]);
     tx.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
     tx.mlsKeyPackage.createMany.mockResolvedValue({ count: 1 });
@@ -35,12 +33,9 @@ describe('MlsKeyPackagesService', () => {
     const result = await service.publish('user-1', 'installation-1', 'device-1', {
       keyPackages: [Buffer.from('opaque-public-package').toString('base64')],
     });
-    expect(tx.device.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        id: 'device-1', userId: 'user-1', installationId: 'installation-1',
-        revokedAt: null,
-      }),
-    }));
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.mlsKeyPackage.createMany.mock.invocationCallOrder[0]);
     expect(tx.mlsKeyPackage.createMany).toHaveBeenCalledWith(expect.objectContaining({
       data: [expect.objectContaining({
         deviceId: 'device-1',
@@ -88,12 +83,24 @@ describe('MlsKeyPackagesService', () => {
     expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
   });
 
-  it('does not publish from a revoked or foreign device', async () => {
-    tx.device.findFirst.mockResolvedValue(null);
+  it('does not publish from a revoked or foreign device or installation', async () => {
+    tx.$queryRaw.mockResolvedValueOnce([]);
     await expect(service.publish('user-1', 'installation-1', 'device-1', {
       keyPackages: [Buffer.from('package').toString('base64')],
     })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.mlsKeyPackage.deleteMany).not.toHaveBeenCalled();
     expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
+  });
+
+  it('locks the exact device and installation before deleting expired packages', async () => {
+    await service.publish('user-1', 'installation-1', 'device-1', {
+      keyPackages: [Buffer.from('package').toString('base64')],
+    });
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.mlsKeyPackage.deleteMany.mock.invocationCallOrder[0]);
+    expect(tx.mlsKeyPackage.deleteMany.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.mlsKeyPackage.createMany.mock.invocationCallOrder[0]);
   });
 
   it('rejects malformed claim IDs before looking up the recipient', async () => {
