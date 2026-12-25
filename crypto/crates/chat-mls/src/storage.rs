@@ -425,4 +425,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![42]).unwrap(); ass
 let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); assert!(!store.has_processed_envelope(&id,b"unseen").unwrap());
     }
 
+    #[test]
+    fn successful_commits_increment_revision_monotonically() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![40]).unwrap(); store.commit_group_state(&id,0,b"one",b"m1").unwrap(); assert_eq!(store.commit_group_state(&id,1,b"two",b"m2").unwrap(),StoreCommitResult::Committed); assert_eq!(store.load_group(&id).unwrap().unwrap().revision(),2);
+    }
+
 }
