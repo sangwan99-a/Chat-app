@@ -41,4 +41,42 @@ describe('AttachmentsService MVP transfer', () => {
     )).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('claims expired upload slots before object deletion and keeps failed cleanup retryable', async () => {
+    const row = { id: 'expired-id', objectKey: 'objects/expired-id' };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([row]),
+      attachment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+    storage.send.mockRejectedValue(new Error('temporary object storage failure'));
+
+    await service.purgeExpiredUploadSlots();
+
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.attachment.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['expired-id'] }, state: 'PENDING', expiresAt: { lte: expect.any(Date) } },
+      data: { state: 'DELETING' },
+    });
+    expect(storage.send).toHaveBeenCalledWith(expect.any(DeleteObjectCommand));
+    expect(prisma.attachment.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('removes a claimed upload slot after its object is deleted', async () => {
+    const row = { id: 'expired-id', objectKey: 'objects/expired-id' };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([row]),
+      attachment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+    storage.send.mockResolvedValue({});
+    prisma.attachment.deleteMany.mockResolvedValue({ count: 1 });
+
+    await service.purgeExpiredUploadSlots();
+
+    expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'expired-id', state: 'DELETING' },
+    });
+  });
+
 });
