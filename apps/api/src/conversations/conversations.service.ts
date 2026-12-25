@@ -127,7 +127,8 @@ export class ConversationsService {
             (message.protocolVersion === 0 ? Buffer.from(ciphertext).toString('utf8') : ''),
         };
       }),
-      myMembership: byConversation.has(item.id) ? { role: byConversation.get(item.id).role } : null,\n      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
+      myMembership: byConversation.has(item.id) ? { role: byConversation.get(item.id).role } : null,
+      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
       unreadCount: unreadByConversation.get(item.id) ?? 0,
     }));
     result.sort((a: any, b: any) => {
