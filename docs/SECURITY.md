@@ -62,3 +62,7 @@ The following are not MVP guarantees and must not be represented as completed:
 - Independent security audit, production penetration testing, operational monitoring, and platform-specific release validation.
 
 The repository may retain experimental OpenMLS, device-key, fingerprint, and roster code for later work. Its presence does not make the active messaging path encrypted.
+
+## Conversation search and attachment route validation
+
+Message search checks active membership both before the query and in the database relation filter, so a stale preflight membership result cannot expose matches after a concurrent leave. Attachment endpoints validate conversation and attachment identifiers as UUIDs before service work. Upload sizes must be positive safe integers and are capped at 25 MiB before quota reservation.

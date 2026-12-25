@@ -462,7 +462,7 @@ export class MessagesService {
     // Search current server-readable text only; never inspect legacy ciphertext,
     // deleted messages, or attachment metadata.
     const messages = await this.prisma.message.findMany({
-      where: { conversationId, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
+      where: { conversationId, conversation: { memberships: { some: { userId, leftAt: null } } }, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
         content: { contains: query, mode: 'insensitive' } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 50,

@@ -742,7 +742,7 @@ describe('MessagesService', () => {
       .resolves.toEqual({ messages: matches, query: 'HELLO', hasMore: false });
     expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        conversationId, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
+        conversationId, conversation: { memberships: { some: { userId, leftAt: null } } }, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
         content: { contains: 'HELLO', mode: 'insensitive' },
       }),
       take: 50,
