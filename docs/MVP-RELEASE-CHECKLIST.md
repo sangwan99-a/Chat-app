@@ -1,0 +1,46 @@
+# MVP release checklist
+
+This checklist separates repository implementation from release evidence. A checked item means the feature has been implemented in code or documented; it does not imply a successful build, test run, deployment, or independent security review.
+
+## Core product path
+
+- [x] Account registration and sign-in with Argon2id password hashing.
+- [x] Short-lived access tokens and rotating refresh sessions.
+- [x] Direct and group conversations with membership/role enforcement.
+- [x] Server-readable text message send and history APIs.
+- [x] Message idempotency and transactional outbox events.
+- [x] Socket.IO delivery, reconnect history reconciliation, and presence.
+- [x] Delivery/read receipts and private unread counters.
+- [x] Typing indicators with server-side membership/session checks and expiry.
+- [x] Reactions, message pins, deletion tombstones, and per-user conversation preferences.
+- [x] Blocking and privacy controls.
+- [x] Private MinIO/S3-compatible attachment upload/download path with limits and signed URLs.
+- [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
+- [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
+
+## Explicitly not in this MVP
+
+- [ ] End-to-end encryption for messages or attachments. The server can read content.
+- [ ] Background push notifications; realtime delivery requires a connected client.
+- [ ] Voice/video calls.
+- [ ] Email verification and account recovery.
+- [ ] Production-grade deployment automation, observability, and backup/restore drills.
+- [ ] Independent security review and penetration testing.
+
+## Required verification before calling the release complete
+
+- [ ] Install dependencies from a clean checkout using documented commands.
+- [ ] Apply Prisma migrations to a clean PostgreSQL database.
+- [ ] Build the API and run API unit/integration tests.
+- [ ] Run Flutter analyze and the mobile test suite.
+- [ ] Verify registration, login, refresh rotation, logout, and remote installation revocation.
+- [ ] Verify direct and group message send, history pagination, realtime delivery, reconnect sync, and unread counts on two clients.
+- [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, and typing expiry.
+- [ ] Verify attachment upload, exact-size completion, download authorization, quota/size boundaries, expiry cleanup, and failed-send cleanup.
+- [ ] Verify Android emulator, physical Android device, web, and desktop platform configurations that are intended for the first release.
+- [ ] Deploy behind HTTPS with non-example secrets, restricted CORS, private data services, backups, and monitoring.
+- [ ] Confirm the user-facing privacy notice clearly states that message and file contents are server-readable.
+
+## Release rule
+
+Do not mark the MVP production-ready until the required verification items have evidence. Do not run CI automatically during the current implementation phase; the repository workflow is intentionally paused and must be re-enabled deliberately when the user is ready for validation.
