@@ -11,7 +11,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Database:** PostgreSQL + Prisma
 - **Realtime scaling:** Redis-backed atomic API throttling, cross-instance Socket.IO broadcasts and multi-device online presence are implemented; readiness checks both PostgreSQL and Redis
 - **History sync:** message history uses stable `(createdAt, id)` cursor pagination with 50-message pages; Flutter consumes the next cursor and hides the load-more control at the end
-- **Media:** local MinIO is available in development; the encrypted attachment protocol is specified, but upload/download APIs and client encryption are not implemented
+- **Media:** private MinIO-backed file upload/download is implemented for the MVP; files are stored server-side and are not end-to-end encrypted
 - **Calls:** planned WebRTC with a self-hosted SFU (no hosted LiveKit account)
 - **Notifications:** realtime while connected; no external push provider or account required
 - **Security:** first release uses standard authenticated server-side messaging over HTTPS; messages are not end-to-end encrypted. E2EE is deferred
@@ -36,7 +36,7 @@ The project follows a zero-cost, no-new-account rule: no paid services, required
 
 ## Getting started
 
-The local setup scripts generate the missing Flutter platform runners and wait for healthy local services before migrations/tests. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The encrypted attachment design and its implementation gates are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
+The local setup scripts generate the missing Flutter platform runners and wait for healthy local services before migrations/tests. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The file-transfer setup and behavior are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
 
 ## Security
 

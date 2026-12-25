@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isUUID } from 'class-validator';
 import { PrismaService } from '../database/prisma.service';
 import { SendMessageDto } from './message.dto';
 import { SetMessageReactionDto } from './reaction.dto';
@@ -138,8 +139,14 @@ export class MessagesService {
     if (dto.kind === 'FILE') {
       let metadata: unknown;
       try { metadata = JSON.parse(content); } catch { throw new BadRequestException('Invalid file message metadata.'); }
-      if (!metadata || typeof metadata !== 'object' || typeof (metadata as any).attachmentId !== 'string' ||
-          typeof (metadata as any).name !== 'string' || (metadata as any).name.length > 255) {
+      if (!metadata || typeof metadata !== 'object' ||
+          !isUUID((metadata as any).attachmentId) ||
+          typeof (metadata as any).name !== 'string' || !(metadata as any).name.trim() ||
+          (metadata as any).name.length > 255 ||
+          !Number.isSafeInteger((metadata as any).sizeBytes) ||
+          (metadata as any).sizeBytes < 1 || (metadata as any).sizeBytes > 25 * 1024 * 1024 ||
+          ((metadata as any).caption != null &&
+            (typeof (metadata as any).caption !== 'string' || (metadata as any).caption.length > 4000))) {
         throw new BadRequestException('Invalid file message metadata.');
       }
     }

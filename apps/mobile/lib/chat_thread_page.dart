@@ -475,7 +475,9 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     if (message['kind'] == 'FILE') {
       try {
         final metadata = jsonDecode(content) as Map<String, dynamic>;
-        return metadata['name'] as String? ?? 'Attachment';
+        final name = metadata['name'] as String? ?? 'Attachment';
+        final caption = metadata['caption'] as String?;
+        return caption == null || caption.trim().isEmpty ? name : '$name · $caption';
       } catch (_) { return 'Attachment'; }
     }
     return content;
