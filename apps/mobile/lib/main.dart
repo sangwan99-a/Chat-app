@@ -739,18 +739,23 @@ class _ConversationsPageState extends State<ConversationsPage> {
   Future<void> _manageGroup(Map<String, dynamic> item) async {
     final id = item['id'] as String?;
     if (id == null) return;
+    final myRole = (item['myMembership'] as Map?)?['role'] as String? ?? 'MEMBER';
+    final canManage = myRole == 'OWNER' || myRole == 'ADMIN';
+    final isOwner = myRole == 'OWNER';
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (sheetContext) => SafeArea(child: Wrap(children: [
-        ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename group'),
-          onTap: () => Navigator.pop(sheetContext, 'rename')),
-        ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
-          onTap: () => Navigator.pop(sheetContext, 'add')),
-        ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Manage member roles'),
-          onTap: () => Navigator.pop(sheetContext, 'roles')),
-        ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
-          onTap: () => Navigator.pop(sheetContext, 'remove')),
-        if ((item['myMembership'] as Map?)?['role'] == 'OWNER')
+        if (canManage) ...[
+          ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Rename group'),
+            onTap: () => Navigator.pop(sheetContext, 'rename')),
+          ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
+            onTap: () => Navigator.pop(sheetContext, 'add')),
+          ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Manage member roles'),
+            onTap: () => Navigator.pop(sheetContext, 'roles')),
+          ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
+            onTap: () => Navigator.pop(sheetContext, 'remove')),
+        ],
+        if (isOwner)
           ListTile(leading: const Icon(Icons.workspace_premium_outlined), title: const Text('Transfer ownership'),
             onTap: () => Navigator.pop(sheetContext, 'transfer')),
         ListTile(leading: const Icon(Icons.exit_to_app_rounded), title: const Text('Leave group'),
@@ -782,9 +787,35 @@ class _ConversationsPageState extends State<ConversationsPage> {
     }
 
     if (action == 'transfer') {
-      final members = await _pickGroupMembers(title: 'Choose the new group owner');
-      if (members == null || members.isEmpty || !mounted) return;
-      final username = members.first['username'] as String;
+      final entries = item['memberships'] is List
+          ? (item['memberships'] as List).whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+      final candidates = entries
+          .map((entry) => entry['user'])
+          .whereType<Map<String, dynamic>>()
+          .where((user) => user['username'] is String)
+          .toList();
+      if (candidates.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Add another member before transferring ownership.')));
+        return;
+      }
+      final username = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Choose the new group owner'),
+          content: SizedBox(width: 420, child: ListView(shrinkWrap: true,
+            children: candidates.map((user) => ListTile(
+              title: Text(user['displayName'] as String? ?? user['username'] as String),
+              subtitle: Text('@${user['username']}'),
+              onTap: () => Navigator.pop(dialogContext, user['username'] as String),
+            )).toList(),
+          )),
+          actions: [TextButton(onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'))],
+        ),
+      );
+      if (username == null || !mounted) return;
       final confirm = await showDialog<bool>(
         context: context,
         builder: (dialogContext) => AlertDialog(
