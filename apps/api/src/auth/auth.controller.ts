@@ -1,4 +1,6 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, ServiceUnavailableException, TooManyRequestsException, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { RedisService } from '../redis/redis.service';
 import { AuthService } from './auth.service';
 import { ChangePasswordDto, LoginDto, LogoutDto, RefreshTokenDto, RegisterDto } from './auth.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -8,7 +10,7 @@ import type { AuthenticatedUser } from './jwt-auth.guard';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly redis: RedisService) {}
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
@@ -19,7 +21,16 @@ export class AuthController {
   @Post('login')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto) {
+  async login(@Body() dto: LoginDto, @Req() request: Request) {
+    const remoteAddress = request.ip || request.socket.remoteAddress || 'unknown';
+    try {
+      if (!(await this.redis.allowAuthLogin(dto.identifier, remoteAddress))) {
+        throw new TooManyRequestsException('Too many login attempts; try again later');
+      }
+    } catch (error) {
+      if (error instanceof TooManyRequestsException) throw error;
+      throw new ServiceUnavailableException('Login protection is temporarily unavailable');
+    }
     return this.auth.login(dto);
   }
 

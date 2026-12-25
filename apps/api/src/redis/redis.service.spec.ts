@@ -116,6 +116,22 @@ describe('RedisService revocation pub/sub', () => {
     expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(userId);
   });
 
+  it('hashes the normalized login identifier and IP before enforcing the shared login limit', async () => {
+    const identifier = 'Alice@Example.com';
+    const address = '203.0.113.7';
+    const digest = createHash('sha256').update('alice@example.com').update(String.fromCharCode(0)).update(address).digest('hex');
+    mockConnections[0].eval.mockResolvedValueOnce(10).mockResolvedValueOnce(11);
+
+    await expect(service.allowAuthLogin(identifier, address)).resolves.toBe(true);
+    await expect(service.allowAuthLogin(identifier, address)).resolves.toBe(false);
+
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      1, expect.any(String), 1, `chat:throttle:auth-login:${digest}`, '900',
+    );
+    expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(identifier);
+    expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(address);
+  });
+
   it('hashes account IDs and enforces the shared typing event limit', async () => {
     const userId = 'private-user-id';
     const digest = createHash('sha256').update(userId).digest('hex');
