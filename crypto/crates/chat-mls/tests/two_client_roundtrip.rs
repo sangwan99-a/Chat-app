@@ -193,3 +193,15 @@ fn shared_engine_rejects_empty_plaintext_and_malformed_inbound_messages() {
         Err(EngineError::InvalidMlsMessage),
     );
 }
+
+
+#[test]
+fn key_package_wire_validator_rejects_other_valid_mls_message_types() {
+    let engine = chat_mls::engine::MlsEngine::new(b"validator-test:device").unwrap();
+    let mut group = engine.create_group().unwrap();
+    let application = engine.encrypt(&mut group, b"not a KeyPackage").unwrap();
+    assert_eq!(
+        validate_key_package_bytes(&application),
+        Err(chat_mls::identity::IdentityError::InvalidKeyPackageEncoding),
+    );
+}
