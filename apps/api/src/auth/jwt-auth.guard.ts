@@ -93,5 +93,6 @@ export class JwtAuthGuard implements CanActivate {
     if (!activeFamily) throw new UnauthorizedException('Session has been revoked');
 
     request.user = { id: payload.sub, username: payload.username, installationId: payload.did };
-    return true;  }
+    return true;
+  }
 }
