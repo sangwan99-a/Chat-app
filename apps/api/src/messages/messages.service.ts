@@ -454,115 +454,134 @@ export class MessagesService {
   }
 
   async listPinned(userId: string, conversationId: string) {
-    await this.assertMember(userId, conversationId);
-    const messages = await this.prisma.message.findMany({
-      where: { conversationId, pinnedAt: { not: null }, deletedAt: null },
-      take: 100,
-      orderBy: [{ pinnedAt: 'desc' }, { createdAt: 'desc' }],
-      select: { id: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true, pinnedAt: true, pinnedById: true },
+    return this.prisma.$transaction(async (tx) => {
+      // Hold membership active for the entire read so a concurrent leave or
+      // removal cannot pass authorization and then race the message query.
+      const active = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (active.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      const messages = await tx.message.findMany({
+        where: { conversationId, pinnedAt: { not: null }, deletedAt: null },
+        take: 100,
+        orderBy: [{ pinnedAt: 'desc' }, { createdAt: 'desc' }],
+        select: { id: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true, pinnedAt: true, pinnedById: true },
+      });
+      return { messages };
     });
-    return { messages };
   }
 
 
   async searchMessages(userId: string, conversationId: string, rawQuery: string) {
-    await this.assertMember(userId, conversationId);
-    await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const query = rawQuery.trim();
     if (query.length < 2 || query.length > 80) {
       throw new BadRequestException('Search must contain 2 to 80 characters.');
     }
-    // Search current server-readable text only; never inspect legacy ciphertext,
-    // deleted messages, or attachment metadata.
-    const messages = await this.prisma.message.findMany({
-      where: { conversationId, conversation: { memberships: { some: { userId, leftAt: null } } }, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
-        content: { contains: query, mode: 'insensitive' } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: 50,
-      select: { id: true, conversationId: true, senderId: true, kind: true,
-        content: true, createdAt: true, editedAt: true,
-        sender: { select: { username: true, displayName: true } } },
+    await this.assertNotBlockedInDirectConversation(userId, conversationId);
+    return this.prisma.$transaction(async (tx) => {
+      const active = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (active.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      // Search current server-readable text only; never inspect legacy ciphertext,
+      // deleted messages, or attachment metadata.
+      const messages = await tx.message.findMany({
+        where: { conversationId, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
+          content: { contains: query, mode: 'insensitive' } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: 50,
+        select: { id: true, conversationId: true, senderId: true, kind: true,
+          content: true, createdAt: true, editedAt: true,
+          sender: { select: { username: true, displayName: true } } },
+      });
+      return { messages, query, hasMore: messages.length === 50 };
     });
-    return { messages, query, hasMore: messages.length === 50 };
   }
 
   async list(userId: string, conversationId: string, before?: string) {
-    await this.assertMember(userId, conversationId);
-    let cursor: { id: string; createdAt: Date } | undefined;
-    if (before) {
-      const exists = await this.prisma.message.findFirst({
-        where: { id: before, conversationId },
-        select: { id: true, createdAt: true },
-      });
-      if (!exists) throw new NotFoundException('Message cursor not found');
-      cursor = { id: exists.id, createdAt: exists.createdAt };
-    }
-    const messages = await this.prisma.message.findMany({
-      where: {
-        conversationId,
-        ...(cursor ? {
-          OR: [
-            { createdAt: { lt: cursor.createdAt } },
-            { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-          ],
-        } : {}),
-      },
-      take: 51,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      select: {
-        id: true,
-        senderId: true,
-        senderDeviceId: true,
-        clientMessageId: true,
-        kind: true,
-        ciphertext: true,
-        content: true,
-        protocolVersion: true,
-        createdAt: true,
-        editedAt: true,
-        deletedAt: true,
-        pinnedAt: true,
-        pinnedById: true,
-        receipts: {
-          select: { userId: true, deliveredAt: true, readAt: true },
-        },
-        reactions: {
-          select: { id: true, userId: true, emoji: true, createdAt: true },
-          orderBy: { createdAt: 'asc' },
-        },
-      },
-    });
-    const hasMore = messages.length > 50;
-    const page = hasMore ? messages.slice(0, 50) : messages;
-    if (!before) {
-      // Opening/synchronizing the latest page advances the private read cursor
-      // even when the newest visible messages were sent by this user or public
-      // read receipts are disabled. Older-page pagination never moves it.
-      const newestVisible = page.find((message) => message.deletedAt === null);
-      if (newestVisible) {
-        await this.prisma.$executeRaw`UPDATE "Membership"
-          SET "lastReadAt" = GREATEST(COALESCE("lastReadAt", "joinedAt"), ${newestVisible.createdAt})
-          WHERE "conversationId" = ${conversationId}::uuid
-            AND "userId" = ${userId}::uuid AND "leftAt" IS NULL`;
+    return this.prisma.$transaction(async (tx) => {
+      const active = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (active.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
       }
-    }
-    return {
-      messages: page.map((message) => {
-        const { ciphertext, content, ...metadata } = message;
-        return {
-          ...metadata,
-          // Never return the legacy byte column or deleted message content.
-          content: message.deletedAt ? '' : content ??
-            (message.protocolVersion === 0
-              ? Buffer.from(ciphertext).toString('utf8')
-              : '[Older encrypted message — content unavailable]'),
-          receipts: message.deletedAt ? [] : message.receipts,
-          reactions: message.deletedAt ? [] : message.reactions,
-          pinnedAt: message.deletedAt ? null : message.pinnedAt,
-          pinnedById: message.deletedAt ? null : message.pinnedById,
-        };
-      }),
-      nextCursor: hasMore ? page[page.length - 1].id : null,
-    };
+      let cursor: { id: string; createdAt: Date } | undefined;
+      if (before) {
+        const exists = await tx.message.findFirst({
+          where: { id: before, conversationId },
+          select: { id: true, createdAt: true },
+        });
+        if (!exists) throw new NotFoundException('Message cursor not found');
+        cursor = { id: exists.id, createdAt: exists.createdAt };
+      }
+      const messages = await tx.message.findMany({
+        where: {
+          conversationId,
+          ...(cursor ? {
+            OR: [
+              { createdAt: { lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+            ],
+          } : {}),
+        },
+        take: 51,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        select: {
+          id: true,
+          senderId: true,
+          senderDeviceId: true,
+          clientMessageId: true,
+          kind: true,
+          ciphertext: true,
+          content: true,
+          protocolVersion: true,
+          createdAt: true,
+          editedAt: true,
+          deletedAt: true,
+          pinnedAt: true,
+          pinnedById: true,
+          receipts: { select: { userId: true, deliveredAt: true, readAt: true } },
+          reactions: {
+            select: { id: true, userId: true, emoji: true, createdAt: true },
+            orderBy: { createdAt: 'asc' },
+          },
+        },
+      });
+      const hasMore = messages.length > 50;
+      const page = hasMore ? messages.slice(0, 50) : messages;
+      if (!before) {
+        // Advance the private cursor in the same transaction as the authorized
+        // history read; older-page pagination never moves it.
+        const newestVisible = page.find((message) => message.deletedAt === null);
+        if (newestVisible) {
+          await tx.$executeRaw`UPDATE "Membership"
+            SET "lastReadAt" = GREATEST(COALESCE("lastReadAt", "joinedAt"), ${newestVisible.createdAt})
+            WHERE "conversationId" = ${conversationId}::uuid
+              AND "userId" = ${userId}::uuid AND "leftAt" IS NULL`;
+        }
+      }
+      return {
+        messages: page.map((message) => {
+          const { ciphertext, content, ...metadata } = message;
+          return {
+            ...metadata,
+            content: message.deletedAt ? '' : content ??
+              (message.protocolVersion === 0
+                ? Buffer.from(ciphertext).toString('utf8')
+                : '[Older encrypted message — content unavailable]'),
+            receipts: message.deletedAt ? [] : message.receipts,
+            reactions: message.deletedAt ? [] : message.reactions,
+            pinnedAt: message.deletedAt ? null : message.pinnedAt,
+            pinnedById: message.deletedAt ? null : message.pinnedById,
+          };
+        }),
+        nextCursor: hasMore ? page[page.length - 1].id : null,
+      };
+    });
   }
 }
