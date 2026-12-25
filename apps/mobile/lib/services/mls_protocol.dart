@@ -3,6 +3,11 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+const int maxMlsApplicationMessageBytes = 256 * 1024;
+const int maxMlsRelayEventBytes = 256 * 1024;
+const int maxMlsRelayEventBase64Characters =
+    ((maxMlsRelayEventBytes + 2) ~/ 3) * 4;
+
 /// MLS application envelope. Bytes are opaque RFC 9420 protocol data; callers
 /// must not parse, mutate, log or display them as plaintext.
 class MlsApplicationEnvelope {
@@ -13,10 +18,17 @@ class MlsApplicationEnvelope {
   }) : _serializedMessage = Uint8List.fromList(serializedMessage) {
     _requireId(envelopeId, 'envelopeId');
     if (protocolVersion != 1) {
-      throw ArgumentError.value(protocolVersion, 'protocolVersion', 'Unsupported MLS version.');
+      throw ArgumentError.value(
+        protocolVersion,
+        'protocolVersion',
+        'Unsupported MLS version.',
+      );
     }
-    if (_serializedMessage.isEmpty || _serializedMessage.length > 16 * 1024 * 1024) {
-      throw ArgumentError('MLS message must contain 1 byte to 16 MiB.');
+    if (_serializedMessage.isEmpty ||
+        _serializedMessage.length > maxMlsApplicationMessageBytes) {
+      throw ArgumentError(
+        'MLS application message must contain 1 byte to 256 KiB.',
+      );
     }
   }
 
@@ -44,12 +56,18 @@ class MlsDeviceCredential {
     if (credentialVersion != 1) {
       throw ArgumentError.value(credentialVersion, 'credentialVersion');
     }
-    if (_mlsCredential.isEmpty || _mlsCredential.length > 4096 ||
-        _serverAttestation.isEmpty || _serverAttestation.length > 4096) {
+    if (_mlsCredential.isEmpty ||
+        _mlsCredential.length > 4096 ||
+        _serverAttestation.isEmpty ||
+        _serverAttestation.length > 4096) {
       throw ArgumentError('Credential and attestation must be 1–4096 bytes.');
     }
-    if (expiresAtEpochSeconds <= 0) {
-      throw ArgumentError.value(expiresAtEpochSeconds, 'expiresAtEpochSeconds');
+    if (expiresAtEpochSeconds <= 0 ||
+        expiresAtEpochSeconds > 253402300799) {
+      throw ArgumentError.value(
+        expiresAtEpochSeconds,
+        'expiresAtEpochSeconds',
+      );
     }
   }
 
@@ -170,14 +188,22 @@ class MlsKeyPackageClaim {
     _requireId(deviceId, 'deviceId');
     _requireId(packageId, 'packageId');
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(packageHash)) {
-      throw ArgumentError.value(packageHash, 'packageHash', 'Must be a SHA-256 hex digest.');
+      throw ArgumentError.value(
+        packageHash,
+        'packageHash',
+        'Must be a SHA-256 hex digest.',
+      );
     }
     if (_serializedPackage.isEmpty || _serializedPackage.length > 24 * 1024) {
       throw ArgumentError('MLS KeyPackage must be 1 byte to 24 KiB.');
     }
     final actualHash = sha256.convert(_serializedPackage).toString();
     if (actualHash != packageHash) {
-      throw ArgumentError.value(packageHash, 'packageHash', 'Does not match package bytes.');
+      throw ArgumentError.value(
+        packageHash,
+        'packageHash',
+        'Does not match package bytes.',
+      );
     }
   }
 
@@ -192,11 +218,15 @@ class MlsKeyPackageClaim {
     final packageId = json['packageId'];
     final packageHash = json['packageHash'];
     final encoded = json['keyPackage'];
-    if (deviceId is! String || !_isSafeMlsId(deviceId) ||
-        packageId is! String || !_isSafeMlsId(packageId) ||
+    if (deviceId is! String ||
+        !_isSafeMlsId(deviceId) ||
+        packageId is! String ||
+        !_isSafeMlsId(packageId) ||
         packageHash is! String ||
         !RegExp(r'^[a-f0-9]{64}$').hasMatch(packageHash) ||
-        encoded is! String || encoded.isEmpty || encoded.length > 32768) {
+        encoded is! String ||
+        encoded.isEmpty ||
+        encoded.length > 32768) {
       throw const FormatException('Malformed MLS KeyPackage claim.');
     }
 
@@ -206,7 +236,9 @@ class MlsKeyPackageClaim {
     } on FormatException {
       throw const FormatException('Malformed MLS KeyPackage base64.');
     }
-    if (bytes.isEmpty || bytes.length > 24 * 1024 || base64Encode(bytes) != encoded) {
+    if (bytes.isEmpty ||
+        bytes.length > 24 * 1024 ||
+        base64Encode(bytes) != encoded) {
       throw const FormatException('Malformed MLS KeyPackage bytes.');
     }
     if (sha256.convert(bytes).toString() != packageHash) {
@@ -220,20 +252,6 @@ class MlsKeyPackageClaim {
     );
   }
 }
-
-bool _isUuid(String value) => RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}
-    value.isNotEmpty &&
-    value.length <= 128 &&
-    RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value);
-
-void _requireId(String value, String name) {
-  if (value.isEmpty ||
-      value.length > 128 ||
-      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
-    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
-  }
-}
-
 
 /// Opaque group-control event fetched from the MLS relay. The caller must
 /// pass these bytes to OpenMLS for authentication and epoch validation.
@@ -251,11 +269,17 @@ class MlsRelayEvent {
     required this.createdAt,
   }) : _payload = Uint8List.fromList(payload) {
     for (final entry in <String, String>{
-      'id': id, 'conversationId': conversationId, 'senderId': senderId,
+      'id': id,
+      'conversationId': conversationId,
+      'senderId': senderId,
       'senderDeviceId': senderDeviceId,
     }.entries) {
       if (!_isUuid(entry.value)) {
-        throw ArgumentError.value(entry.value, entry.key, 'Expected a canonical UUID.');
+        throw ArgumentError.value(
+          entry.value,
+          entry.key,
+          'Expected a canonical UUID.',
+        );
       }
     }
     if (!_isSafeMlsId(clientEventId)) {
@@ -264,11 +288,13 @@ class MlsRelayEvent {
     if (eventType != 'WELCOME' && eventType != 'COMMIT') {
       throw ArgumentError.value(eventType, 'eventType');
     }
-    if (epoch < 0 || epoch > 2147483647) throw ArgumentError.value(epoch, 'epoch');
+    if (epoch < 0 || epoch > 2147483647) {
+      throw ArgumentError.value(epoch, 'epoch');
+    }
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(payloadSha256)) {
       throw ArgumentError.value(payloadSha256, 'payloadSha256');
     }
-    if (_payload.isEmpty || _payload.length > 256 * 1024) {
+    if (_payload.isEmpty || _payload.length > maxMlsRelayEventBytes) {
       throw ArgumentError('MLS relay payload must be 1 byte to 256 KiB.');
     }
     if (sha256.convert(_payload).toString() != payloadSha256) {
@@ -291,7 +317,9 @@ class MlsRelayEvent {
   factory MlsRelayEvent.fromJson(Map<String, dynamic> json) {
     final payload = json['payload'];
     final createdAt = json['createdAt'];
-    if (payload is! String || payload.isEmpty || payload.length > 349528 ||
+    if (payload is! String ||
+        payload.isEmpty ||
+        payload.length > maxMlsRelayEventBase64Characters ||
         createdAt is! String) {
       throw const FormatException('Malformed MLS relay event.');
     }
@@ -303,8 +331,10 @@ class MlsRelayEvent {
     } on FormatException {
       throw const FormatException('Malformed MLS relay event encoding.');
     }
-    if (base64Encode(bytes) != payload) {
-      throw const FormatException('Non-canonical MLS relay event payload.');
+    if (bytes.isEmpty ||
+        bytes.length > maxMlsRelayEventBytes ||
+        base64Encode(bytes) != payload) {
+      throw const FormatException('Non-canonical or oversized MLS relay event payload.');
     }
     try {
       return MlsRelayEvent(
@@ -324,7 +354,6 @@ class MlsRelayEvent {
     }
   }
 }
-
 
 /// One bounded page from the MLS control-event relay. The cursor is opaque;
 /// callers should pass it unchanged to the next request.
@@ -352,7 +381,11 @@ class MlsRelayEventPage {
   final List<MlsRelayEvent> events;
   final String? nextCursor;
 }
-).hasMatch(value);
+
+bool _isUuid(String value) =>
+    RegExp(
+      r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+    ).hasMatch(value);
 
 bool _isSafeMlsId(String value) =>
     value.isNotEmpty &&
@@ -360,120 +393,11 @@ bool _isSafeMlsId(String value) =>
     RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value);
 
 void _requireId(String value, String name) {
-  if (value.isEmpty ||
-      value.length > 128 ||
-      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
-    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
+  if (!_isSafeMlsId(value)) {
+    throw ArgumentError.value(
+      value,
+      name,
+      'Must be a safe 1–128 character identifier.',
+    );
   }
-}
-
-
-/// Opaque group-control event fetched from the MLS relay. The caller must
-/// pass these bytes to OpenMLS for authentication and epoch validation.
-class MlsRelayEvent {
-  MlsRelayEvent({
-    required this.id,
-    required this.conversationId,
-    required this.senderId,
-    required this.senderDeviceId,
-    required this.clientEventId,
-    required this.eventType,
-    required this.epoch,
-    required this.payloadSha256,
-    required Uint8List payload,
-    required this.createdAt,
-  }) : _payload = Uint8List.fromList(payload) {
-    for (final entry in <String, String>{
-      'id': id, 'conversationId': conversationId, 'senderId': senderId,
-      'senderDeviceId': senderDeviceId,
-    }.entries) {
-      if (!_isUuid(entry.value)) {
-        throw ArgumentError.value(entry.value, entry.key, 'Expected a canonical UUID.');
-      }
-    }
-    if (!_isSafeMlsId(clientEventId)) {
-      throw ArgumentError.value(clientEventId, 'clientEventId');
-    }
-    if (eventType != 'WELCOME' && eventType != 'COMMIT') {
-      throw ArgumentError.value(eventType, 'eventType');
-    }
-    if (epoch < 0 || epoch > 2147483647) throw ArgumentError.value(epoch, 'epoch');
-    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(payloadSha256)) {
-      throw ArgumentError.value(payloadSha256, 'payloadSha256');
-    }
-    if (_payload.isEmpty || _payload.length > 256 * 1024) {
-      throw ArgumentError('MLS relay payload must be 1 byte to 256 KiB.');
-    }
-    if (sha256.convert(_payload).toString() != payloadSha256) {
-      throw ArgumentError('MLS relay payload digest mismatch.');
-    }
-  }
-
-  final String id;
-  final String conversationId;
-  final String senderId;
-  final String senderDeviceId;
-  final String clientEventId;
-  final String eventType;
-  final int epoch;
-  final String payloadSha256;
-  final DateTime createdAt;
-  final Uint8List _payload;
-  Uint8List get payload => Uint8List.fromList(_payload);
-
-  factory MlsRelayEvent.fromJson(Map<String, dynamic> json) {
-    final payload = json['payload'];
-    final createdAt = json['createdAt'];
-    if (payload is! String || payload.isEmpty || payload.length > 349528 ||
-        createdAt is! String) {
-      throw const FormatException('Malformed MLS relay event.');
-    }
-    late final Uint8List bytes;
-    late final DateTime timestamp;
-    try {
-      bytes = Uint8List.fromList(base64Decode(payload));
-      timestamp = DateTime.parse(createdAt);
-    } on FormatException {
-      throw const FormatException('Malformed MLS relay event encoding.');
-    }
-    if (base64Encode(bytes) != payload) {
-      throw const FormatException('Non-canonical MLS relay event payload.');
-    }
-    try {
-      return MlsRelayEvent(
-        id: json['id'] as String,
-        conversationId: json['conversationId'] as String,
-        senderId: json['senderId'] as String,
-        senderDeviceId: json['senderDeviceId'] as String,
-        clientEventId: json['clientEventId'] as String,
-        eventType: json['eventType'] as String,
-        epoch: json['epoch'] as int,
-        payloadSha256: json['payloadSha256'] as String,
-        payload: bytes,
-        createdAt: timestamp,
-      );
-    } catch (_) {
-      throw const FormatException('MLS relay event failed validation.');
-    }
-  }
-}
-
-
-/// One bounded page from the MLS control-event relay. The cursor is opaque;
-/// callers should pass it unchanged to the next request.
-class MlsRelayEventPage {
-  MlsRelayEventPage({
-    required List<MlsRelayEvent> events,
-    required this.nextCursor,
-  }) : events = List.unmodifiable(events) {
-    if (nextCursor != null && !_isSafeMlsId(nextCursor)) {
-      throw ArgumentError.value(nextCursor, 'nextCursor', 'Invalid relay cursor.');
-    }
-    if (this.events.length > 50) {
-      throw ArgumentError('An MLS relay page cannot contain more than 50 events.');
-    }
-  }
-
-  final List<MlsRelayEvent> events;
-  final String? nextCursor;
 }
