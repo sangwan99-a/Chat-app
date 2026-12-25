@@ -92,3 +92,8 @@ The Flutter message API accepts an optional caller-retained `clientMessageId`. A
 ## Pending text message retry identity
 
 The Flutter chat thread stores a text message retry ID in platform secure storage before submitting the message. It reuses that ID after an uncertain response only while the normalized message text is unchanged, then clears the record after a confirmed response. Editing the draft produces a fresh ID, so a later message is not mistaken for a retry of the previous payload. Attachment-send retry persistence remains separate because a retry may reserve a different object-storage upload.
+
+
+## Concurrent client retry metadata
+
+Pending text-message retry identity reads, creates, and clears are serialized per conversation inside the Flutter process. This prevents two simultaneously active thread views from creating competing idempotency IDs for the same conversation and payload. Stored payload fingerprints are base64url-encoded and remain in platform secure storage; they are reversible fingerprints, not encryption, and are not intended to be treated as a cryptographic hash.

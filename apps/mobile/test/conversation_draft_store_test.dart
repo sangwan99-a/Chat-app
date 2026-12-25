@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:chat/services/conversation_draft_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -79,6 +81,43 @@ void main() {
     final changed = await pending.getOrCreate('conversation-a', 'hello again');
 
     expect(changed, isNot(first));
+  });
+
+  test('concurrent pending sends share one retry identity', () async {
+    final pending = SecurePendingMessageStore(storage: storage);
+    final ids = await Future.wait([
+      pending.getOrCreate('conversation-a', 'same message'),
+      pending.getOrCreate('conversation-a', 'same message'),
+      pending.getOrCreate('conversation-a', 'same message'),
+    ]);
+
+    expect(ids.toSet(), hasLength(1));
+  });
+
+  test('corrupt pending metadata is replaced with a safe retry identity', () async {
+    storage.values['chat.pending-message.conversation-a'] = 'not-json';
+    final pending = SecurePendingMessageStore(storage: storage);
+    final id = await pending.getOrCreate('conversation-a', 'hello');
+
+    expect(id, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}
+    final pending = SecurePendingMessageStore(storage: storage);
+    final first = await pending.getOrCreate('conversation-a', 'hello');
+    await pending.clear('conversation-a');
+    final next = await pending.getOrCreate('conversation-a', 'hello');
+
+    expect(next, isNot(first));
+  });
+}
+)));
+    expect(jsonDecode(storage.values['chat.pending-message.conversation-a']!)['id'], id);
+  });
+
+  test('pending retry metadata stores a payload fingerprint, not raw text', () async {
+    final pending = SecurePendingMessageStore(storage: storage);
+    await pending.getOrCreate('conversation-a', 'private message text');
+
+    expect(storage.values['chat.pending-message.conversation-a'],
+      isNot(contains('private message text')));
   });
 
   test('clearing pending identity starts a new send identity', () async {

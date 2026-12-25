@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -78,6 +79,24 @@ class SecurePendingMessageStore {
             _PlatformSecureKeyValueStore(const FlutterSecureStorage());
 
   final SecureKeyValueStore _storage;
+  // Multiple thread widgets can share a conversation store. Serialize read /
+  // create / clear so simultaneous sends cannot mint competing retry IDs.
+  static final Map<String, Future<void>> _operations = {};
+
+  Future<T> _serialized<T>(String key, Future<T> Function() operation) async {
+    final previous = _operations[key] ?? Future<void>.value();
+    final release = Completer<void>();
+    _operations[key] = release.future;
+    await previous;
+    try {
+      return await operation();
+    } finally {
+      release.complete();
+      if (identical(_operations[key], release.future)) {
+        _operations.remove(key);
+      }
+    }
+  }
 
   String _key(String conversationId) {
     if (conversationId.trim().isEmpty) {
@@ -91,31 +110,37 @@ class SecurePendingMessageStore {
       throw ArgumentError.value(payload.length, 'payload');
     }
     final key = _key(conversationId);
-    final fingerprint = base64UrlEncode(utf8.encode(payload));
-    final existing = await _storage.read(key: key);
-    if (existing != null) {
-      try {
-        final record = jsonDecode(existing) as Map<String, dynamic>;
-        final id = record['id'];
-        if (record['payload'] == fingerprint && id is String &&
-            RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id)) {
-          return id;
+    return _serialized(key, () async {
+      final fingerprint = base64UrlEncode(utf8.encode(payload));
+      final existing = await _storage.read(key: key);
+      if (existing != null) {
+        try {
+          final record = jsonDecode(existing) as Map<String, dynamic>;
+          final id = record['id'];
+          if (record['payload'] == fingerprint && id is String &&
+              RegExp(r'^[A-Za-z0-9_-]{8,64}
+}
+).hasMatch(id)) {
+            return id;
+          }
+        } catch (_) {
+          // Replace corrupt local retry metadata with a fresh safe identifier.
         }
-      } catch (_) {
-        // Replace corrupt local retry metadata with a fresh safe identifier.
       }
-    }
-    final random = Random.secure();
-    final id = base64UrlEncode(
-      List<int>.generate(24, (_) => random.nextInt(256)),
-    ).replaceAll('=', '');
-    await _storage.write(key: key, value: jsonEncode({
-      'id': id,
-      'payload': fingerprint,
-    }));
-    return id;
+      final random = Random.secure();
+      final id = base64UrlEncode(
+        List<int>.generate(24, (_) => random.nextInt(256)),
+      ).replaceAll('=', '');
+      await _storage.write(key: key, value: jsonEncode({
+        'id': id,
+        'payload': fingerprint,
+      }));
+      return id;
+    });
   }
 
-  Future<void> clear(String conversationId) =>
-      _storage.delete(key: _key(conversationId));
+  Future<void> clear(String conversationId) {
+    final key = _key(conversationId);
+    return _serialized(key, () => _storage.delete(key: key));
+  }
 }
