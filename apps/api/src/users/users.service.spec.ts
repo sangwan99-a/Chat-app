@@ -91,6 +91,13 @@ describe('UsersService', () => {
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 
+  it('rejects oversized or non-string user searches before database access', async () => {
+    await expect(service.search('me', 'a'.repeat(33))).rejects.toThrow('Search query must contain at most 32 characters.');
+    await expect(service.search('me', null as any)).rejects.toThrow('Search query must contain at most 32 characters.');
+    await expect(service.search('me', 42 as any)).rejects.toThrow('Search query must contain at most 32 characters.');
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+  });
+
   it('searches username prefixes and display names without exposing private fields', async () => {
     prisma.user.findMany.mockResolvedValue([{
       id: 'other-user',

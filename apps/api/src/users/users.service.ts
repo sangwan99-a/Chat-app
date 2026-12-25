@@ -149,8 +149,14 @@ export class UsersService {
   }
 
   async search(currentUserId: string, rawQuery: string) {
+    if (typeof rawQuery !== 'string') {
+      throw new BadRequestException('Search query must contain at most 32 characters.');
+    }
     const query = rawQuery.trim();
     if (query.length < 3) return { users: [] };
+    if (query.length > 32) {
+      throw new BadRequestException('Search query must contain at most 32 characters.');
+    }
 
     const users = await this.prisma.user.findMany({
       where: {
