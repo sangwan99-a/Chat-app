@@ -1,13 +1,11 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import 'services/chat_api.dart';
 import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
 import 'services/conversation_draft_store.dart';
 import 'services/message_sync.dart';
-import 'services/trusted_peer_identity_store.dart';
 
 class _PeerDeviceIdentityStatus {
   const _PeerDeviceIdentityStatus({
@@ -46,8 +44,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   bool _loadingPinned = false;
   late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
   final TextEditingController _draftController = TextEditingController();
-  PlatformFile? _selectedAttachment;
-  bool _pickingAttachment = false;
   bool _draftLoaded = false;
   bool _draftBusy = false;
   bool _sending = false;
@@ -104,57 +100,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     }
   }
 
-  Future<void> _pickAttachment() async {
-    if (_pickingAttachment) return;
-    setState(() => _pickingAttachment = true);
-    try {
-      final result = await FilePicker.platform.pickFiles(
-        allowMultiple: false,
-        withData: true,
-        type: FileType.any,
-      );
-      if (!mounted || result == null || result.files.isEmpty) return;
-      final file = result.files.single;
-      if (file.size <= 0 || file.size > 25 * 1024 * 1024) {
-        _wipeAttachmentBytes(file);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Choose a file between 1 byte and 25 MiB.')));
-        return;
-      }
-      if (file.bytes == null || file.bytes!.length != file.size) {
-        _wipeAttachmentBytes(file);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('This platform could not read the selected file into memory.')));
-        return;
-      }
-      _wipeAttachmentBytes(_selectedAttachment);
-      setState(() => _selectedAttachment = file);
-    } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not select this file: $error')));
-    } finally {
-      if (mounted) setState(() => _pickingAttachment = false);
-    }
-  }
-
-  /// Best-effort clearing of the in-memory file copy. This does not erase the
-  /// original file or guarantee removal of copies held by the platform runtime.
-  void _wipeAttachmentBytes(PlatformFile? file) {
-    final bytes = file?.bytes;
-    if (bytes != null) bytes.fillRange(0, bytes.length, 0);
-  }
-
-  void _clearSelectedAttachment() {
-    _wipeAttachmentBytes(_selectedAttachment);
-    setState(() => _selectedAttachment = null);
-  }
-
-  String _formatAttachmentSize(int bytes) {
-    if (bytes < 1024) return '$bytes B';
-    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-
   Future<void> _loadDraft() async {
     try {
       final draft = await _draftStore.read(_conversationId);
@@ -170,6 +115,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   }
 
   void _onDraftChanged() {
+    if (mounted) setState(() {});
     if (!_draftLoaded || _draftBusy) return;
     _draftSaveTimer?.cancel();
     _draftSaveTimer = Timer(_draftAutosaveDelay, () {
@@ -523,8 +469,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     _presenceSnapshotSubscription?.cancel();
     _realtime?.dispose();
     _draftSaveTimer?.cancel();
-    _wipeAttachmentBytes(_selectedAttachment);
-    _selectedAttachment = null;
     if (_draftLoaded) {
       // Persist the latest edit immediately when the page is closed rather
       // than losing edits made inside the debounce window.
@@ -704,138 +648,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
         SnackBar(content: Text('Identity verification was not saved: $error')));
       await _refreshPeerIdentityStatuses();
     }
-  }
-
-  Widget _buildPeerIdentityPanel(ThemeData theme) {
-    if (_directPeerUsername == null) return const SizedBox.shrink();
-    final colorScheme = theme.colorScheme;
-    return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.verified_user_outlined, size: 18),
-          const SizedBox(width: 8),
-          Expanded(child: Text('Peer device identity', style: theme.textTheme.titleSmall)),
-          IconButton(
-            tooltip: 'Refresh identity',
-            visualDensity: VisualDensity.compact,
-            onPressed: _peerIdentityLoading ? null : _refreshPeerIdentityStatuses,
-            icon: _peerIdentityLoading
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.refresh, size: 19),
-          ),
-        ]),
-        if (_peerIdentityError != null)
-          Text(_peerIdentityError!, style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error)),
-        if (_peerRosterRollbackDetected)
-          Text('WARNING: the peer device-roster revision is older than one previously observed. The server response may have been rolled back; do not rely on this roster as proof of identity.',
-            style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error, fontWeight: FontWeight.w700)),
-        if (_peerRosterChanged) ...[
-          Text('Peer device roster changed since your last review. Check active and revoked devices before trusting new identities.',
-            style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.error, fontWeight: FontWeight.w700)),
-          Align(alignment: Alignment.centerLeft, child: TextButton(
-            onPressed: _peerIdentityLoading || _peerRosterRollbackDetected
-                ? null : _acknowledgePeerRoster,
-            child: Text(_peerRosterRollbackDetected
-                ? 'Review unavailable until roster recovers'
-                : 'Mark device roster reviewed'),
-          )),
-        ],
-        if (_peerIdentityLoading && _peerIdentityStatuses.isEmpty)
-          const LinearProgressIndicator(),
-        if (!_peerIdentityLoading && _peerIdentityStatuses.isEmpty && _peerIdentityError == null)
-          Text('No active public identity keys are registered for this peer.',
-            style: theme.textTheme.bodySmall),
-        if (_revokedPeerDevices.isNotEmpty) ...[
-          const Divider(height: 18),
-          Row(children: [
-            Icon(Icons.no_accounts_outlined, size: 19, color: colorScheme.error),
-            const SizedBox(width: 8),
-            Expanded(child: Text(
-              'Revoked device identities (${_revokedPeerDevices.length})',
-              style: theme.textTheme.labelLarge?.copyWith(color: colorScheme.error),
-            )),
-          ]),
-          Text(
-            'These devices are no longer offered for new key exchanges. Verify any replacement device fingerprint independently.',
-            style: theme.textTheme.bodySmall,
-          ),
-          for (final revoked in _revokedPeerDevices) ...[
-            const SizedBox(height: 8),
-            Text(
-              (revoked['deviceLabel'] is String ? revoked['deviceLabel'] as String : 'Device') +
-              ' · revoked ' +
-              (revoked['revokedAt'] is String ? (revoked['revokedAt'] as String).split('T').first : 'date unavailable'),
-              style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-            if (revoked['identityKeyFingerprint'] is String)
-              SelectableText(
-                revoked['identityKeyFingerprint'] as String,
-                style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-              ),
-          ],
-        ],
-        for (final status in _peerIdentityStatuses) ...[
-          const Divider(height: 18),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(
-              status.observation.status == PeerIdentityStatus.verified
-                  ? Icons.verified_user_rounded
-                  : status.observation.status == PeerIdentityStatus.keyChanged
-                      ? Icons.warning_amber_rounded
-                      : Icons.help_outline_rounded,
-              color: status.observation.status == PeerIdentityStatus.verified
-                  ? Colors.green
-                  : status.observation.status == PeerIdentityStatus.keyChanged
-                      ? colorScheme.error
-                      : colorScheme.onSurfaceVariant,
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(status.label, style: theme.textTheme.labelLarge),
-              Text(
-                status.observation.status == PeerIdentityStatus.verified
-                    ? 'Verified on this device'
-                    : status.observation.status == PeerIdentityStatus.keyChanged
-                        ? 'WARNING: identity key changed'
-                        : status.observation.status == PeerIdentityStatus.firstSeenUnverified
-                            ? 'New identity · not verified'
-                            : 'Identity unchanged · not verified',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: status.observation.status == PeerIdentityStatus.keyChanged
-                      ? colorScheme.error : colorScheme.onSurfaceVariant,
-                  fontWeight: status.observation.status == PeerIdentityStatus.keyChanged
-                      ? FontWeight.w700 : FontWeight.normal,
-                ),
-              ),
-              SelectableText(status.observation.fingerprint,
-                style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace')),
-              if (status.observation.status == PeerIdentityStatus.keyChanged &&
-                  status.observation.previousFingerprint != null)
-                SelectableText('Previously: ${status.observation.previousFingerprint}',
-                  style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace')),
-              if (status.observation.status != PeerIdentityStatus.verified)
-                Align(alignment: Alignment.centerLeft, child: TextButton(
-                  onPressed: () => _confirmPeerIdentity(status),
-                  child: Text(status.observation.status == PeerIdentityStatus.keyChanged
-                      ? 'Verify replacement key' : 'Verify fingerprint'),
-                )),
-            ])),
-          ]),
-        ],
-        const SizedBox(height: 4),
-        Text('Verification is a local comparison aid, not proof against a compromised server. Encryption and sending remain disabled.',
-          style: theme.textTheme.bodySmall?.copyWith(color: colorScheme.onSurfaceVariant)),
-      ]),
-    );
   }
 
   Future<void> _loadPeerBlockState() async {
@@ -1063,7 +875,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             Row(children: [
               const Icon(Icons.lock_outline_rounded, size: 16),
               const SizedBox(width: 6),
-              Expanded(child: Text('Chat message · drafts auto-save on this device',
+              Expanded(child: Text('Chat message',
                 style: theme.textTheme.labelMedium)),
               TextButton(
                 onPressed: !_draftLoaded || _draftBusy || _draftController.text.isEmpty ? null : _clearDraft,
@@ -1075,27 +887,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                   : const Text('Save draft'),
               ),
             ]),
-            if (_selectedAttachment != null) Container(
-              margin: const EdgeInsets.only(top: 8, bottom: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.secondaryContainer.withOpacity(.55),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: theme.colorScheme.outlineVariant),
-              ),
-              child: Row(children: [
-                Icon(Icons.insert_drive_file_outlined, color: theme.colorScheme.primary),
-                const SizedBox(width: 10),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_selectedAttachment!.name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
-                  Text('${_formatAttachmentSize(_selectedAttachment!.size)} · stored only in this composer',
-                    style: theme.textTheme.labelSmall),
-                ])),
-                IconButton(tooltip: 'Remove selected file', onPressed: _clearSelectedAttachment,
-                  icon: const Icon(Icons.close_rounded)),
-              ]),
-            ),
             const SizedBox(height: 6),
             TextField(
               controller: _draftController,
@@ -1113,21 +904,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             if (_draftError != null) Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(_draftError!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
-            Row(children: [
-              OutlinedButton.icon(
-                onPressed: _pickingAttachment ? null : _pickAttachment,
-                icon: _pickingAttachment
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.attach_file_rounded),
-                label: Text(_pickingAttachment ? 'Opening…' : 'Attach file'),
-              ),
-              const SizedBox(width: 10),
-              Expanded(child: Text('Up to 25 MiB', style: theme.textTheme.labelSmall)),
-            ]),
-            if (_selectedAttachment != null) Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text('File attachments are not available in this MVP.',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
             Row(children: [
               const Spacer(),
               FilledButton.icon(
