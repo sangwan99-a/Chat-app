@@ -1139,3 +1139,4 @@ class _LegacyTokenStore implements TokenStore {
   Future<void> write(String value) async { token = value; }
   @override
   Future<void> clear() async { token = null; }
+}
