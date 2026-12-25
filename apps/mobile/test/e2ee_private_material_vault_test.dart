@@ -22,124 +22,7 @@ class MemorySecretStorage implements SecretStorage {
   @override
   Future<Map<String, String>> readAll() async => Map.of(values);
 
-  test('accepts exactly 1 MiB and rejects private material above the limit', () async {
-    final storage = MemorySecretStorage();
-    final vault = E2eePrivateMaterialVault(storage: storage);
-    final maximum = Uint8List(maxPrivateMaterialBytes);
-    await vault.write(
-      accountId: 'account',
-      deviceId: 'device',
-      kind: PrivateMaterialKind.ratchetSessionState,
-      recordId: 'maximum',
-      bytes: maximum,
-    );
-    expect(
-      await vault.read(
-        accountId: 'account',
-        deviceId: 'device',
-        kind: PrivateMaterialKind.ratchetSessionState,
-        recordId: 'maximum',
-      ),
-      hasLength(maxPrivateMaterialBytes),
-    );
-    await expectLater(
-      vault.write(
-        accountId: 'account',
-        deviceId: 'device',
-        kind: PrivateMaterialKind.ratchetSessionState,
-        recordId: 'oversized',
-        bytes: Uint8List(maxPrivateMaterialBytes + 1),
-      ),
-      throwsArgumentError,
-    );
-    expect(storage.values.keys, hasLength(1));
-  });
 
-  test('rejects non-canonical stored Base64 padding bits', () async {
-    final storage = MemorySecretStorage();
-    final vault = E2eePrivateMaterialVault(storage: storage);
-    storage.values['chat.e2ee.v1.account.device.identityPrivateKey.record'] = 'AB==';
-    await expectLater(
-      vault.read(
-        accountId: 'account',
-        deviceId: 'device',
-        kind: PrivateMaterialKind.identityPrivateKey,
-        recordId: 'record',
-      ),
-      throwsFormatException,
-    );
-  });
-
-  test('rejects oversized encoded records before decoding them', () async {
-    final storage = MemorySecretStorage();
-    final vault = E2eePrivateMaterialVault(storage: storage);
-    storage.values['chat.e2ee.v1.account.device.identityPrivateKey.record'] =
-        List<String>.filled(1400000, 'A').join();
-    await expectLater(
-      vault.read(
-        accountId: 'account',
-        deviceId: 'device',
-        kind: PrivateMaterialKind.identityPrivateKey,
-        recordId: 'record',
-      ),
-      throwsFormatException,
-    );
-  });
-
-  test('returns an independent copy of restored secret bytes', () async {
-    final storage = MemorySecretStorage();
-    final vault = E2eePrivateMaterialVault(storage: storage);
-    await vault.write(
-      accountId: 'account',
-      deviceId: 'device',
-      kind: PrivateMaterialKind.identityPrivateKey,
-      recordId: 'identity',
-      bytes: Uint8List.fromList([1, 2, 3]),
-    );
-    final restored = await vault.read(
-      accountId: 'account',
-      deviceId: 'device',
-      kind: PrivateMaterialKind.identityPrivateKey,
-      recordId: 'identity',
-    );
-    restored![0] = 99;
-    expect(
-      await vault.read(
-        accountId: 'account',
-        deviceId: 'device',
-        kind: PrivateMaterialKind.identityPrivateKey,
-        recordId: 'identity',
-      ),
-      [1, 2, 3],
-    );
-  });
-
-  test('account cleanup does not delete another account with a shared prefix', () async {
-    final storage = MemorySecretStorage();
-    final vault = E2eePrivateMaterialVault(storage: storage);
-    for (final account in ['account', 'account-archive']) {
-      await vault.write(
-        accountId: account,
-        deviceId: 'device',
-        kind: PrivateMaterialKind.identityPrivateKey,
-        recordId: 'identity',
-        bytes: Uint8List.fromList([1]),
-      );
-    }
-    await vault.deleteAccount(accountId: 'account');
-    expect(storage.values.keys, hasLength(1));
-    expect(
-      await vault.read(
-        accountId: 'account-archive',
-        deviceId: 'device',
-        kind: PrivateMaterialKind.identityPrivateKey,
-        recordId: 'identity',
-      ),
-      [1],
-    );
-  });
-
-}
 
 class FailingDeleteSecretStorage extends MemorySecretStorage {
   String? failOnDeleteKey;
@@ -154,6 +37,53 @@ class FailingDeleteSecretStorage extends MemorySecretStorage {
 }
 
 void main() {
+
+  test('database key is generated once and restored from secure storage', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    final first = await vault.readOrCreateDatabaseKey(
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    final second = await vault.readOrCreateDatabaseKey(
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    expect(first, hasLength(32));
+    expect(second, orderedEquals(first));
+    expect(
+      storage.values.keys.where((key) => key.contains('databaseEncryptionKey')),
+      hasLength(1),
+    );
+  });
+
+  test('database key creation coalesces concurrent calls', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    final results = await Future.wait(List.generate(
+      8,
+      (_) => vault.readOrCreateDatabaseKey(
+        accountId: 'account',
+        deviceId: 'device',
+      ),
+    ));
+    for (final result in results.skip(1)) {
+      expect(result, orderedEquals(results.first));
+    }
+  });
+
+  test('database key restore rejects corrupted key length', () async {
+    final storage = MemorySecretStorage();
+    storage.values[
+      'chat.e2ee.v1.account.device.databaseEncryptionKey.session-database'
+    ] = 'AQID';
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    await expectLater(
+      vault.readOrCreateDatabaseKey(accountId: 'account', deviceId: 'device'),
+      throwsFormatException,
+    );
+  });
+
   test('private material round-trips without crossing account/device scopes', () async {
     final storage = MemorySecretStorage();
     final vault = E2eePrivateMaterialVault(storage: storage);

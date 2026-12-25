@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -57,7 +58,68 @@ class E2eePrivateMaterialVault {
       : _storage = storage ?? FlutterSecretStorage();
 
   final SecretStorage _storage;
+  final Map<String, Future<Uint8List>> _databaseKeyLoads = {};
   static const _prefix = 'chat.e2ee.v1';
+
+
+  /// Loads or creates the 256-bit key for this device's encrypted MLS database.
+  ///
+  /// The key is generated locally with the platform CSPRNG and stored only in
+  /// the platform secure-storage provider (Android Keystore, Apple Keychain,
+  /// WebCrypto-backed storage, Windows DPAPI, or the platform provider used by
+  /// flutter_secure_storage). There is no plaintext or hard-coded fallback.
+  ///
+  /// Keep one vault instance per account/device in the app process so
+  /// concurrent callers share the same in-flight creation operation.
+  Future<Uint8List> readOrCreateDatabaseKey({
+    required String accountId,
+    required String deviceId,
+  }) {
+    _validateScope(accountId, 'accountId');
+    _validateScope(deviceId, 'deviceId');
+    final scope = '$accountId.$deviceId';
+    return _databaseKeyLoads.putIfAbsent(scope, () async {
+      const recordId = 'session-database';
+      final existing = await read(
+        accountId: accountId,
+        deviceId: deviceId,
+        kind: PrivateMaterialKind.databaseEncryptionKey,
+        recordId: recordId,
+      );
+      if (existing != null) {
+        if (existing.length != 32) {
+          throw const FormatException(
+            'Stored E2EE database key must be exactly 32 bytes.',
+          );
+        }
+        return existing;
+      }
+
+      final key = Uint8List.fromList(
+        List<int>.generate(32, (_) => Random.secure().nextInt(256)),
+      );
+      await write(
+        accountId: accountId,
+        deviceId: deviceId,
+        kind: PrivateMaterialKind.databaseEncryptionKey,
+        recordId: recordId,
+        bytes: key,
+      );
+      final restored = await read(
+        accountId: accountId,
+        deviceId: deviceId,
+        kind: PrivateMaterialKind.databaseEncryptionKey,
+        recordId: recordId,
+      );
+      if (restored == null || restored.length != 32) {
+        throw StateError('E2EE database key could not be persisted securely.');
+      }
+      return restored;
+    }).catchError((Object error) {
+      _databaseKeyLoads.remove(scope);
+      throw error;
+    });
+  }
 
   Future<void> write({
     required String accountId,
