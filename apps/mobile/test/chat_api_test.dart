@@ -668,6 +668,31 @@ void main() {
     api.dispose();
   });
 
+
+  test('group leave and ownership transfer use authenticated routes', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final requests = <http.Request>[];
+    final client = MockClient((request) async {
+      requests.add(request);
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      return jsonResponse(200, {'ok': true});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.leaveGroup('group-1');
+    await api.transferGroupOwnership('group-1', 'alice');
+
+    expect(requests.map((request) => request.method), ['POST', 'PATCH']);
+    expect(requests.map((request) => request.url.path), [
+      '/api/v1/conversations/group-1/leave',
+      '/api/v1/conversations/group-1/owner/alice',
+    ]);
+    expect(requests.first.body, isEmpty);
+    expect(requests.last.body, isEmpty);
+    api.dispose();
+  });
+
   test('pin and unpin message use authenticated message endpoints', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final methods = <String>[];
