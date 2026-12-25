@@ -17,6 +17,7 @@ pub enum IdentityError {
     KeyGenerationFailed,
     KeyStorageFailed,
     GroupCreationFailed,
+    InvalidKeyPackageSize,
 }
 
 /// Creates a local Ed25519 signing key and a BasicCredential for the pinned
@@ -37,6 +38,14 @@ pub fn create_basic_credential(
         credential: credential.into(),
         signature_key: signer.public().into(),
     }, signer))
+}
+
+/// Validates serialized KeyPackage bytes before they cross the relay boundary.
+pub fn validate_key_package_bytes(bytes: &[u8]) -> Result<(), IdentityError> {
+    if bytes.is_empty() || bytes.len() > MAX_KEY_PACKAGE_BYTES {
+        return Err(IdentityError::InvalidKeyPackageSize);
+    }
+    Ok(())
 }
 
 /// Builds a one-time-use KeyPackage for the shared application ciphersuite.
