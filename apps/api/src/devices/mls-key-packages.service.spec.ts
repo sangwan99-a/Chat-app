@@ -130,8 +130,9 @@ describe('MlsKeyPackagesService', () => {
 
   it('recovers a concurrent claim when the competing request consumed the last package first', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
-    prisma.mlsKeyPackage.findFirst
-      .mockResolvedValueOnce(null)
+    tx.mlsKeyPackage.findFirst
+      .mockResolvedValueOnce(null) // initial recovery lookup
+      .mockResolvedValueOnce(null) // candidate disappeared after another claim
       .mockResolvedValueOnce({
         id: 'package-1',
         deviceId: 'peer-device',
@@ -143,12 +144,13 @@ describe('MlsKeyPackagesService', () => {
 
     const result = await service.claimForUser('peer', 'requester-1', 'claim_token_01');
     expect(result.packageId).toBe('package-1');
-    expect(prisma.mlsKeyPackage.findFirst).toHaveBeenCalledTimes(2);
+    expect(tx.mlsKeyPackage.findFirst).toHaveBeenCalledTimes(3);
   });
 
   it('recovers the winner when identical claim IDs race for the same package', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
     tx.mlsKeyPackage.findFirst
+      .mockResolvedValueOnce(null) // no previous claim
       .mockResolvedValueOnce({
         id: 'package-1',
         deviceId: 'peer-device',
@@ -171,7 +173,7 @@ describe('MlsKeyPackagesService', () => {
 
   it('recovers the same KeyPackage when a requester retries a completed claim', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
-    prisma.mlsKeyPackage.findFirst.mockResolvedValue({
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
       packageHash: 'c'.repeat(64),
@@ -187,7 +189,7 @@ describe('MlsKeyPackagesService', () => {
 
   it('does not recover a previously claimed package after its device is revoked', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
-    prisma.mlsKeyPackage.findFirst.mockResolvedValue({
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
       packageHash: 'f'.repeat(64),
@@ -200,7 +202,7 @@ describe('MlsKeyPackagesService', () => {
 
   it('does not let a requester reuse a claim ID for a different recipient', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'another-user' });
-    prisma.mlsKeyPackage.findFirst.mockResolvedValue({
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
       packageHash: 'd'.repeat(64),
