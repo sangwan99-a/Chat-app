@@ -2,7 +2,6 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
-  IsBase64,
   IsInt,
   IsOptional,
   IsString,
@@ -13,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { IsCanonicalBase64 } from '../security/canonical-base64.validator';
 
 export class OneTimePreKeyDto {
   @IsInt()
@@ -21,7 +21,7 @@ export class OneTimePreKeyDto {
   keyId!: number;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   publicKey!: string;

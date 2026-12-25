@@ -1,4 +1,4 @@
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, Matches } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsEnum, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength, Matches, IsDateString } from 'class-validator';
 import { ConversationType, MemberRole } from '@prisma/client';
 
 export class CreateConversationDto {
@@ -13,6 +13,7 @@ export class CreateConversationDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(99)
+  @ArrayUnique((username: string) => username.toLowerCase())
   @Matches(/^[a-zA-Z0-9_]{3,32}$/, { each: true })
   participantUsernames!: string[];
 }
@@ -33,6 +34,7 @@ export class AddGroupMembersDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(99)
+  @ArrayUnique((username: string) => username.toLowerCase())
   @Matches(/^[a-zA-Z0-9_]{3,32}$/, { each: true })
   usernames!: string[];
 }

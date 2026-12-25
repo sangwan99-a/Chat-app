@@ -1,4 +1,5 @@
-import { IsBase64, IsIn, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsIn, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { IsCanonicalBase64 } from '../security/canonical-base64.validator';
 
 export class SendMessageDto {
   @IsUUID()
@@ -13,7 +14,7 @@ export class SendMessageDto {
   kind!: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'FILE';
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @Length(4, 349_528)
   ciphertext!: string;
 

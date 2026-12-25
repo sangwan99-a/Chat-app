@@ -1,4 +1,5 @@
-import { IsBase64, IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import { IsCanonicalBase64 } from '../security/canonical-base64.validator';
 
 export class PublishMlsRelayEventDto {
   @IsUUID()
@@ -22,7 +23,7 @@ export class PublishMlsRelayEventDto {
   payloadSha256!: string;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @Length(4, 349_528)
   payload!: string;
 }
