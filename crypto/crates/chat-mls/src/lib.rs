@@ -86,8 +86,8 @@ pub enum TargetPlatform { Android, Ios, Web, Windows, Macos, Linux }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EngineStatus { RustCoreAvailableNotProductionReady }
 
-/// The shared Rust OpenMLS operations exist, but platform bindings, durable
-/// storage, identity attestation and release verification are still absent.
+/// Rust engine and adapter source exist; durable storage, identity attestation,
+/// platform packaging and release verification are still absent.
 pub const fn engine_status() -> EngineStatus { EngineStatus::RustCoreAvailableNotProductionReady }
 
 #[cfg(test)]

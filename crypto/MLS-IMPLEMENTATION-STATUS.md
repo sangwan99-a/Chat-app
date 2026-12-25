@@ -18,10 +18,10 @@ This file records what is implemented in the shared Rust crate and what remains 
 - The BasicCredential identity is not an authenticated account/device credential.
 - Server attestation, proof-of-possession and pinned trust roots are absent.
 - There is no production key-package publication/claim adapter from Rust.
-- There is no exported C ABI or WebAssembly API.
+- Native C ABI and WebAssembly API source now exists, with Dart FFI/JS-interop facades; generated binaries, runner packaging and target builds are not complete or verified.
 - There is no platform secure-key provider or encrypted durable MLS state store.
 - The group factory does not save or restore group state.
-- Application-message encryption/decryption is not exposed through a production adapter.
+- Application-message operations are exposed by source-level adapters but are not connected to the app's production transport or durable state lifecycle.
 - MLS Commit/Welcome relay orchestration and multi-device lifecycle are incomplete.
 - Encrypted attachment key wrapping and ciphertext transfer are not integrated.
 - No six-platform build/interoperability matrix or independent security review has passed.
@@ -68,7 +68,7 @@ E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachm
 
 ## Shared OpenMLS operation core
 
-The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS implementation. It provides real local BasicCredential/signing-key creation, serialized KeyPackage generation, group creation, Welcome-based group join (with ratchet tree), member addition with serialized Welcome/Commit output, explicit pending-Commit merge, and MLS application-message protect/unprotect. The API is deliberately Rust-only and is not wired to Flutter or any production transport. BasicCredential identities are not server-attested; group state is not persisted by this layer. Treat the core as an implementation milestone, not production E2EE readiness.
+The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS implementation. It provides real local BasicCredential/signing-key creation, serialized KeyPackage generation, group creation, Welcome-based group join (with ratchet tree), member addition with serialized Welcome/Commit output, explicit pending-Commit merge, and MLS application-message protect/unprotect. The Rust API now has native C ABI and WebAssembly source adapters plus conditional Flutter FFI/JS-interop facades. The generated native/WASM artifacts are not built or bundled in the Flutter runners. BasicCredential identities are not server-attested; group state is not persisted by this layer. Treat the core as an implementation milestone, not production E2EE readiness.
 
 
 ## Engine-wrapper integration coverage (2026-12-25)
@@ -85,7 +85,7 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Returned byte buffers are explicitly Rust-owned and have matching free functions. Calls return numeric status codes; no plaintext fallback or secret logging is provided.
 - Added the optional wasm feature dependency and a browser-facing WebAssembly session API with equivalent protocol operations.
 - Added ratchet-tree export to the common engine so joining clients can receive the public tree required by the Welcome flow.
-- These are adapter source interfaces, not completed Flutter platform packaging. Native libraries still need target-specific Cargo builds and app bundling; Web needs wasm-bindgen output and Dart JS integration. The adapters retain volatile in-memory state and are not production-ready.
+- These are source-level Flutter adapter interfaces, not completed platform packaging. Native libraries still need target-specific Cargo builds and app bundling; Web needs the wasm-pack artifact. The adapters retain volatile in-memory state and are not production-ready.
 
 
 ## Native ABI and adapter contract tests (2026-12-25)
@@ -93,7 +93,7 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Added a public C header and Rust ABI integration tests that exercise two native handles through group creation, KeyPackage exchange, Welcome join, ratchet-tree export, and authenticated message encryption/decryption.
 - Added a target-specific native build helper and documented required platform toolchains and runner packaging.
 - Dart FFI bindings now use pointer-based output-free functions to avoid passing C structs by value across Dart FFI.
-- Tests and builds remain unexecuted. Platform runner packaging, Web Dart JS interop, protected state persistence, and identity attestation remain incomplete.
+- Tests and builds remain unexecuted. Platform runner packaging, protected state persistence, and identity attestation remain incomplete.
 
 
 ## Flutter native and Web runtime facades (2026-12-25)

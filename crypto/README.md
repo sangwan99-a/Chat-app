@@ -29,18 +29,18 @@ The WASM command enables OpenMLS' JavaScript-specific support only for the Web b
 
 | Client | Adapter boundary |
 |---|---|
-| Android | Flutter FFI/plugin calling the shared Rust crate |
-| iOS | Flutter FFI/plugin calling the shared Rust crate |
-| Web | WASM build with a Web-specific persistence adapter |
-| Windows | Native Rust FFI/plugin |
-| macOS | Native Rust FFI/plugin |
-| Linux | Native Rust FFI/plugin |
+| Android | Dart FFI over the shared Rust C ABI (runner packaging pending) |
+| iOS | Dart FFI over linked Rust static library (runner packaging pending) |
+| Web | wasm-bindgen + Dart JS interop (generated package build pending) |
+| Windows | Dart FFI over the shared Rust C ABI (runner packaging pending) |
+| macOS | Dart FFI over the shared Rust C ABI (runner packaging pending) |
+| Linux | Dart FFI over the shared Rust C ABI (runner packaging pending) |
 
 Only the adapter and secret-storage implementation may vary. MLS version, ciphersuite, credentials, key-package policy, group state transitions and message serialization must remain interoperable.
 
 ## Security status
 
-**Not production-ready.** This commit pins the protocol dependency and establishes the shared crate boundary only. It does not yet create credentials or key packages, create/join groups, encrypt/decrypt application messages, persist MLS state, or provide secure platform key custody. It must not be used to enable the message composer or attachment uploads.
+**Not production-ready.** The shared Rust engine now implements local credentials, KeyPackages, group operations, Welcome/Commit handling and application protect/unprotect, with native C ABI and WebAssembly adapter source plus Dart runtime facades. These adapters are not yet built/bundled in the six Flutter runners, and they do not persist/restore MLS state or provide authenticated account/device identity and secure platform key custody. They must not be used to enable the message composer or attachment uploads.
 
 Do not add debug features that print MLS secrets or message contents. Do not store MLS state in plaintext SQLite, browser localStorage, logs or server-side storage. No plaintext fallback is permitted.
 
