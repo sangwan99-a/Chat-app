@@ -149,6 +149,10 @@ describe('MessagesService', () => {
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .resolves.toEqual({ message: saved, duplicate: false });
     expect(prisma.userBlock.findFirst).not.toHaveBeenCalled();
+    const lockStatements = prisma.$queryRaw.mock.calls.map(([parts]: any[]) => parts.join(' '));
+    expect(lockStatements[0]).toContain('"Membership"');
+    expect(lockStatements[1]).toContain('"User"');
+    expect(lockStatements[1]).toContain('FOR SHARE');
   });
 
   it('requires an active device linked to the authenticated installation', async () => {
@@ -355,6 +359,12 @@ describe('MessagesService', () => {
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .resolves.toEqual({ message: saved, duplicate: true });
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
+    const lockStatements = prisma.$queryRaw.mock.calls.map(([parts]: any[]) => parts.join(' '));
+    expect(lockStatements[0]).toContain('"Membership"');
+    expect(lockStatements[1]).toContain('"User"');
+    expect(lockStatements[1]).toContain('FOR SHARE');
+    expect(lockStatements[2]).toContain('"ClientInstallation"');
+    expect(lockStatements[3]).toContain('"Device"');
   });
 
   it('does not recover a concurrent message after the sender device is revoked', async () => {
