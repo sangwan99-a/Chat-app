@@ -51,6 +51,8 @@ The Rust crate now contains a small OpenMLS-backed identity/key-package construc
 
 - `identity::create_basic_credential` creates an Ed25519 signing key and a bounded `BasicCredential` for the pinned RFC 9420 ciphersuite.
 - `identity::build_key_package` builds a KeyPackage using that credential and signer.
+- `identity::create_group` creates a local epoch-zero MLS group with the pinned profile.
+- `identity::validate_key_package_bytes` enforces the shared non-empty 24 KiB relay boundary.
 - The in-memory two-client test continues to exercise Welcome/join and authenticated application-message exchange; a focused test now covers the shared construction helpers.
 
 These functions are protocol primitives, not production identity. A BasicCredential does not prove account ownership, a KeyPackage is not trusted until its server attestation and proof-of-possession are verified, and the Rust crate is not yet connected to platform key custody or durable group state. The application must keep message sending and encrypted attachment upload disabled until every release gate in `docs/decisions/E2EE-PRODUCTION-RELEASE-GATES.md` passes.
