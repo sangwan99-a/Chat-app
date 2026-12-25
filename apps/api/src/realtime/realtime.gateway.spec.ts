@@ -648,22 +648,27 @@ describe('RealtimeGateway', () => {
       expect(emit).toHaveBeenCalledWith('presence:update', { userId, status: 'offline' });
     });
 
-    it('publishes messages and receipts only through the intended conversation room', () => {
+    it('publishes messages, edits and receipts only through the intended conversation room', () => {
       const emit = jest.fn();
       gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
       const message = { id: 'message-1', ciphertext: 'opaque' };
+      const edited = { id: 'message-1', content: 'revised' };
       const receipt = { messageId: 'message-1', userId };
 
       expect(gateway.publishMessage(conversationId, message)).toBe(true);
+      expect(gateway.publishMessageEdited(conversationId, edited)).toBe(true);
       expect(gateway.publishReceipt(conversationId, receipt)).toBe(true);
       expect(gateway['server'].to).toHaveBeenNthCalledWith(1, `conversation:${conversationId}`);
       expect(gateway['server'].to).toHaveBeenNthCalledWith(2, `conversation:${conversationId}`);
+      expect(gateway['server'].to).toHaveBeenNthCalledWith(3, `conversation:${conversationId}`);
       expect(emit).toHaveBeenNthCalledWith(1, 'message:new', message);
-      expect(emit).toHaveBeenNthCalledWith(2, 'message:receipt', receipt);
+      expect(emit).toHaveBeenNthCalledWith(2, 'message:edited', edited);
+      expect(emit).toHaveBeenNthCalledWith(3, 'message:receipt', receipt);
     });
 
     it('reports unavailable realtime transport instead of claiming publication', () => {
       expect(gateway.publishMessage(conversationId, {})).toBe(false);
+      expect(gateway.publishMessageEdited(conversationId, {})).toBe(false);
       expect(gateway.publishReceipt(conversationId, {})).toBe(false);
     });
 
