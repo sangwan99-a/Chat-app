@@ -890,17 +890,6 @@ void main() {
     expect(page.nextCursor, isNull);
     api.dispose();
   });
-}
-
-class _LegacyTokenStore implements TokenStore {
-  String? token;
-  @override
-  Future<String?> read() async => token;
-  @override
-  Future<void> write(String value) async { token = value; }
-  @override
-  Future<void> clear() async { token = null; }
-
   test('MLS KeyPackage claim uses a stable idempotency ID and authenticated POST', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final bytes = <int>[1, 2, 3];
@@ -943,3 +932,12 @@ class _LegacyTokenStore implements TokenStore {
   });
 
 }
+class _LegacyTokenStore implements TokenStore {
+  String? token;
+  @override
+  Future<String?> read() async => token;
+  @override
+  Future<void> write(String value) async { token = value; }
+  @override
+  Future<void> clear() async { token = null; }
+
