@@ -34,7 +34,7 @@ export class AuthService {
       const user = await this.prisma.user.create({
         data: {
           username: dto.username.toLowerCase(),
-          displayName: dto.displayName,
+          displayName: dto.displayName.trim(),
           email: dto.email?.toLowerCase(),
           passwordHash,
         },

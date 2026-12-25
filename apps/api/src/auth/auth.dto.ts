@@ -16,6 +16,7 @@ export class RegisterDto {
   @IsString()
   @MinLength(1)
   @MaxLength(80)
+  @Matches(/\\S/, { message: 'displayName must contain a non-whitespace character' })
   displayName!: string;
 
   @IsOptional()

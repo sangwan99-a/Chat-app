@@ -5,6 +5,17 @@ import { PublishMlsRelayEventDto } from '../mls-relay/mls-relay.dto';
 import { CreateConversationDto, AddGroupMembersDto, UpdateConversationPreferencesDto } from '../conversations/conversation.dto';
 
 describe('security-sensitive request DTO boundaries', () => {
+  it('rejects registration display names made only of whitespace', async () => {
+    const { RegisterDto } = await import('../auth/auth.dto');
+    const dto = Object.assign(new RegisterDto(), {
+      installationId: '00000000-0000-4000-8000-000000000001',
+      username: 'chat_user',
+      displayName: '   ',
+      password: 'long-enough-password',
+    });
+    expect((await validate(dto)).map((error) => error.property)).toContain('displayName');
+  });
+
   it('requires canonical Base64 in MLS key-package batches', async () => {
     const dto = Object.assign(new PublishMlsKeyPackagesDto(), { keyPackages: ['AQ!D'] });
     expect((await validate(dto)).map((error) => error.property)).toContain('keyPackages');

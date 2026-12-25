@@ -35,8 +35,12 @@ export class JwtAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const [scheme, token] = request.headers.authorization?.split(' ') ?? [];
-    if (scheme !== 'Bearer' || !token) {
+    // Parse the complete header, not just its first two whitespace-separated
+    // fields. Accept the RFC case-insensitive scheme but reject extra tokens.
+    const authorization = request.headers.authorization ?? '';
+    const bearerMatch = /^Bearer ([^\s]+)$/i.exec(authorization);
+    const token = bearerMatch?.[1];
+    if (!token) {
       throw new UnauthorizedException('A bearer access token is required');
     }
 
@@ -51,7 +55,14 @@ export class JwtAuthGuard implements CanActivate {
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid || !payload.did) {
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (
+        payload.typ !== 'access' ||
+        !payload.sub || !uuidPattern.test(payload.sub) ||
+        !payload.sid || !uuidPattern.test(payload.sid) ||
+        !payload.did || !uuidPattern.test(payload.did) ||
+        !payload.username || !/^[a-z0-9_]{3,32}$/.test(payload.username)
+      ) {
         throw new UnauthorizedException('Invalid access token');
       }
       const activeFamily = await this.prisma.refreshSession.findFirst({
