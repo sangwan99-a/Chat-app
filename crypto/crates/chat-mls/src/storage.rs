@@ -401,30 +401,6 @@ mod tests {
         assert_eq!(store.commit_group_state(&b, 0, b"b", b"shared-id").unwrap(), StoreCommitResult::Committed);
     }
 
-
-    #[test]
-    fn successful_commits_increment_revision_monotonically() {
-let store=MemoryStore::default(); let id=MlsGroupId::new(vec![40]).unwrap(); store.commit_group_state(&id,0,b"one",b"m1").unwrap(); assert_eq!(store.commit_group_state(&id,1,b"two",b"m2").unwrap(),StoreCommitResult::Committed); assert_eq!(store.load_group(&id).unwrap().unwrap().revision(),2);
-    }
-
-
-    #[test]
-    fn second_stale_writer_cannot_overwrite_committed_state() {
-let store=MemoryStore::default(); let id=MlsGroupId::new(vec![41]).unwrap(); store.commit_group_state(&id,0,b"winner",b"winner-id").unwrap(); assert_eq!(store.commit_group_state(&id,0,b"loser",b"loser-id").unwrap(),StoreCommitResult::RevisionConflict); assert_eq!(store.load_group(&id).unwrap().unwrap().serialized_state(),b"winner");
-    }
-
-
-    #[test]
-    fn processed_marker_query_rejects_invalid_id() {
-let store=MemoryStore::default(); let id=MlsGroupId::new(vec![42]).unwrap(); assert_eq!(store.has_processed_envelope(&id,&[]),Err(StoreError::InvalidEnvelopeId));
-    }
-
-
-    #[test]
-    fn processed_marker_is_false_for_unseen_valid_id() {
-let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); assert!(!store.has_processed_envelope(&id,b"unseen").unwrap());
-    }
-
     #[test]
     fn successful_commits_increment_revision_monotonically() {
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![40]).unwrap(); store.commit_group_state(&id,0,b"one",b"m1").unwrap(); assert_eq!(store.commit_group_state(&id,1,b"two",b"m2").unwrap(),StoreCommitResult::Committed); assert_eq!(store.load_group(&id).unwrap().unwrap().revision(),2);
