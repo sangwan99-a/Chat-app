@@ -98,6 +98,67 @@ describe('AttachmentsService MVP transfer', () => {
     expect(storage.send).not.toHaveBeenCalled();
   });
 
+  it('deletes a completed object whose byte count differs from its reservation', async () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const conversationId = '00000000-0000-4000-8000-000000000002';
+    const attachmentId = '00000000-0000-4000-8000-000000000003';
+    const reservation = {
+      id: attachmentId,
+      objectKey: `objects/${attachmentId}`,
+      sizeBytes: BigInt(128),
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const authorizationTx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),
+      attachment: { findFirst: jest.fn().mockResolvedValue(reservation) },
+    };
+    const cleanupTx = {
+      attachment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    prisma.$transaction
+      .mockImplementationOnce(async (callback: (client: any) => unknown) => callback(authorizationTx))
+      .mockImplementationOnce(async (callback: (client: any) => unknown) => callback(cleanupTx));
+    storage.send.mockResolvedValueOnce({ ContentLength: 1024 }).mockResolvedValueOnce({});
+
+    await expect(service.completeUpload(userId, conversationId, attachmentId))
+      .rejects.toBeInstanceOf(BadRequestException);
+
+    expect(cleanupTx.attachment.updateMany).toHaveBeenCalledWith({
+      where: { id: attachmentId, conversationId, uploaderId: userId, state: 'PENDING' },
+      data: { state: 'DELETING' },
+    });
+    expect(storage.send).toHaveBeenNthCalledWith(2, expect.any(DeleteObjectCommand));
+    expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({
+      where: { id: attachmentId, state: 'DELETING' },
+    });
+  });
+
+  it('retains a wrong-sized object in DELETING state when storage cleanup fails', async () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const conversationId = '00000000-0000-4000-8000-000000000002';
+    const attachmentId = '00000000-0000-4000-8000-000000000003';
+    const authorizationTx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),
+      attachment: { findFirst: jest.fn().mockResolvedValue({
+        id: attachmentId, objectKey: `objects/${attachmentId}`,
+        sizeBytes: BigInt(128), expiresAt: new Date(Date.now() + 60_000),
+      }) },
+    };
+    const cleanupTx = {
+      attachment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    prisma.$transaction
+      .mockImplementationOnce(async (callback: (client: any) => unknown) => callback(authorizationTx))
+      .mockImplementationOnce(async (callback: (client: any) => unknown) => callback(cleanupTx));
+    storage.send.mockResolvedValueOnce({ ContentLength: 1024 }).mockRejectedValueOnce(new Error('storage unavailable'));
+
+    await expect(service.completeUpload(userId, conversationId, attachmentId))
+      .rejects.toBeInstanceOf(BadRequestException);
+
+    expect(cleanupTx.attachment.updateMany).toHaveBeenCalled();
+    expect(prisma.attachment.deleteMany).not.toHaveBeenCalled();
+  });
+
   it('claims old READY uploads with no FILE message for orphan cleanup', async () => {
     const row = { id: 'orphan-id', objectKey: 'objects/orphan-id' };
     const tx = {

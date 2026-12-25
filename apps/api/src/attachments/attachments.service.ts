@@ -129,6 +129,32 @@ export class AttachmentsService {
         Bucket: this.bucket, Key: attachment.objectKey,
       }));
       if (Number(head.ContentLength) !== Number(attachment.sizeBytes)) {
+        // A completed PUT with the wrong byte count must not remain billable
+        // storage outside the uploader's quota. Claim only a still-pending
+        // reservation; a concurrent successful finalization wins safely.
+        const claimed = await this.prisma.$transaction((tx) => tx.attachment.updateMany({
+          where: {
+            id: attachmentId,
+            conversationId,
+            uploaderId: userId,
+            state: 'PENDING',
+          },
+          data: { state: 'DELETING' },
+        }));
+        if (claimed.count === 1) {
+          try {
+            await this.s3.send(new DeleteObjectCommand({
+              Bucket: this.bucket,
+              Key: attachment.objectKey,
+            }));
+            await this.prisma.attachment.deleteMany({
+              where: { id: attachmentId, state: 'DELETING' },
+            });
+          } catch {
+            // The DELETING reservation remains charged to quota and is retried
+            // by purgeExpiredUploadSlots; never forget a failed object delete.
+          }
+        }
         throw new BadRequestException('Uploaded object size does not match its reserved size.');
       }
     } catch (error) {
