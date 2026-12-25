@@ -118,7 +118,29 @@ class SecurePendingMessageStore {
           final record = jsonDecode(existing) as Map<String, dynamic>;
           final id = record['id'];
           if (record['payload'] == fingerprint && id is String &&
-              RegExp(r'^[A-Za-z0-9_-]{8,64}
+              RegExp(r'^[A-Za-z0-9_-]{8,64}) {
+            return id;
+          }
+        } catch (_) {
+          // Replace corrupt local retry metadata with a fresh safe identifier.
+        }
+      }
+      final random = Random.secure();
+      final id = base64UrlEncode(
+        List<int>.generate(24, (_) => random.nextInt(256)),
+      ).replaceAll('=', '');
+      await _storage.write(key: key, value: jsonEncode({
+        'id': id,
+        'payload': fingerprint,
+      }));
+      return id;
+    });
+  }
+
+  Future<void> clear(String conversationId) {
+    final key = _key(conversationId);
+    return _serialized(key, () => _storage.delete(key: key));
+  }
 }
 ).hasMatch(id)) {
             return id;

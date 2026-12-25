@@ -99,16 +99,7 @@ void main() {
     final pending = SecurePendingMessageStore(storage: storage);
     final id = await pending.getOrCreate('conversation-a', 'hello');
 
-    expect(id, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}
-    final pending = SecurePendingMessageStore(storage: storage);
-    final first = await pending.getOrCreate('conversation-a', 'hello');
-    await pending.clear('conversation-a');
-    final next = await pending.getOrCreate('conversation-a', 'hello');
-
-    expect(next, isNot(first));
-  });
-}
-)));
+    expect(id, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}$')));
     expect(jsonDecode(storage.values['chat.pending-message.conversation-a']!)['id'], id);
   });
 
