@@ -159,7 +159,7 @@ pub unsafe extern "C" fn chat_mls_session_decrypt(s:*mut ChatMlsSession,p:*const
     if s.is_null()||out.is_null(){return INVALID;}
     catch_unwind(AssertUnwindSafe(||{
         // SAFETY: input pointer and exclusive session access are caller obligations.
-        let Some(p)=(unsafe{input(p,n)}) else{return INVALID};
+        let Some(p)=(unsafe{input(p,n,crate::MAX_APPLICATION_MESSAGE_BYTES)}) else{return INVALID};
         let s=unsafe{&mut *s};let Some(g)=s.group.as_mut() else{return NO_GROUP};
         match s.engine.decrypt(g,p){Ok(b)=>if unsafe{output(out,b)}{OK}else{INVALID},Err(_)=>FAILED}
     })).unwrap_or(PANIC)
