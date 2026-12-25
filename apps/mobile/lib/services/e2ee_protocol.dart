@@ -121,7 +121,7 @@ class E2eeDecryptedAttachment {
   E2eeDecryptedAttachment({required Uint8List plaintext, required this.fileName, required this.mediaType})
       : _plaintext = Uint8List.fromList(plaintext) {
     if (_plaintext.isEmpty) throw ArgumentError('Decrypted attachment cannot be empty.');
-    if (fileName.isEmpty || fileName.length > 255 || fileName.contains('/') || fileName.contains(r'\')) {
+    if (fileName.isEmpty || fileName.length > 255 || fileName.contains('/') || fileName.contains(String.fromCharCode(92))) {
       throw ArgumentError.value(fileName, 'fileName', 'Invalid display filename.');
     }
     if (mediaType.isEmpty || mediaType.length > 127) throw ArgumentError.value(mediaType, 'mediaType');
