@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -12,6 +12,15 @@ const CLAIM_RECOVERY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 @Injectable()
 export class MlsKeyPackagesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  private assertStoredPackageIntegrity(packageHash: string, serializedPackage: Uint8Array): Buffer {
+    const bytes = Buffer.from(serializedPackage);
+    const actualHash = createHash('sha256').update(bytes).digest('hex');
+    if (bytes.length === 0 || bytes.length > MAX_PACKAGE_BYTES || packageHash.trim() !== actualHash) {
+      throw new ServiceUnavailableException('Stored MLS KeyPackage failed its integrity check.');
+    }
+    return bytes;
+  }
 
   async publish(userId: string, installationId: string, deviceId: string, dto: PublishMlsKeyPackagesDto) {
     const decoded = dto.keyPackages.map((encoded) => {
@@ -108,11 +117,12 @@ export class MlsKeyPackagesService {
       if (record.device.revokedAt || record.device.installation?.revokedAt) {
         throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
       }
+      const serializedPackage = this.assertStoredPackageIntegrity(record.packageHash, record.serializedPackage);
       return {
         deviceId: record.deviceId,
         packageId: record.id,
-        packageHash: record.packageHash,
-        keyPackage: Buffer.from(record.serializedPackage).toString('base64'),
+        packageHash: record.packageHash.trim(),
+        keyPackage: serializedPackage.toString('base64'),
       };
     };
     const recover = async () => this.prisma.$transaction(async (tx) => {
@@ -178,9 +188,10 @@ export class MlsKeyPackagesService {
           }
           throw new ConflictException('MLS KeyPackage was claimed concurrently; retry with the same claim ID.');
         }
+        const serializedPackage = this.assertStoredPackageIntegrity(candidate.packageHash, candidate.serializedPackage);
         return {
-          deviceId: candidate.deviceId, packageId: candidate.id, packageHash: candidate.packageHash,
-          keyPackage: Buffer.from(candidate.serializedPackage).toString('base64'),
+          deviceId: candidate.deviceId, packageId: candidate.id, packageHash: candidate.packageHash.trim(),
+          keyPackage: serializedPackage.toString('base64'),
         };
       });
     } catch (error) {
