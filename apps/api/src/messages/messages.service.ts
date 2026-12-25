@@ -160,9 +160,24 @@ export class MessagesService {
           throw new ForbiddenException('You are not an active member of this conversation');
         }
 
-        // Follow the same lock order as installation/device revocation:
-        // installation -> device -> user rows. This avoids lock cycles while
-        // ensuring a revoked installation cannot race a message insert.
+        // Device and installation revocation both lock the account row
+        // before changing their child rows. Acquire the same account lock first
+        // or a send could hold Device while revocation holds User (deadlock).
+        const peer = membership.conversation.type === 'DIRECT'
+          ? await tx.membership.findFirst({
+              where: { conversationId, userId: { not: userId }, leftAt: null },
+              select: { userId: true },
+            })
+          : null;
+        if (peer) {
+          await tx.$queryRaw`SELECT "id" FROM "User"
+            WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
+            ORDER BY "id" FOR UPDATE`;
+        } else {
+          await tx.$queryRaw`SELECT "id" FROM "User"
+            WHERE "id" = ${userId}::uuid FOR UPDATE`;
+        }
+
         const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
           WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
             AND "revokedAt" IS NULL FOR SHARE`;
@@ -178,26 +193,16 @@ export class MessagesService {
           throw new ForbiddenException('An active device linked to this installation is required');
         }
 
-        if (membership.conversation.type === 'DIRECT') {
-          const peer = await tx.membership.findFirst({
-            where: { conversationId, userId: { not: userId }, leftAt: null },
-            select: { userId: true },
+        if (peer) {
+          const block = await tx.userBlock.findFirst({
+            where: { OR: [
+              { blockerId: userId, blockedId: peer.userId },
+              { blockerId: peer.userId, blockedId: userId },
+            ] },
+            select: { id: true },
           });
-          if (peer) {
-            // Blocking uses the same deterministic user-row lock order.
-            await tx.$queryRaw`SELECT "id" FROM "User"
-              WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-              ORDER BY "id" FOR UPDATE`;
-            const block = await tx.userBlock.findFirst({
-              where: { OR: [
-                { blockerId: userId, blockedId: peer.userId },
-                { blockerId: peer.userId, blockedId: userId },
-              ] },
-              select: { id: true },
-            });
-            if (block) {
-              throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
-            }
+          if (block) {
+            throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
           }
         }
 
@@ -255,6 +260,22 @@ export class MessagesService {
           if (activeMembership.length === 0) {
             throw new ForbiddenException('You are not an active member of this conversation');
           }
+          // Keep the same account -> installation -> device lock order as
+          // the primary send path and the device/installation revocation paths.
+          const peer = membership.conversation.type === 'DIRECT'
+            ? await tx.membership.findFirst({
+                where: { conversationId, userId: { not: userId }, leftAt: null },
+                select: { userId: true },
+              })
+            : null;
+          if (peer) {
+            await tx.$queryRaw`SELECT "id" FROM "User"
+              WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
+              ORDER BY "id" FOR UPDATE`;
+          } else {
+            await tx.$queryRaw`SELECT "id" FROM "User"
+              WHERE "id" = ${userId}::uuid FOR UPDATE`;
+          }
           const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
             WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
               AND "revokedAt" IS NULL FOR SHARE`;
@@ -268,25 +289,16 @@ export class MessagesService {
           if (activeDevice.length === 0) {
             throw new ForbiddenException('An active device linked to this installation is required');
           }
-          if (membership.conversation.type === 'DIRECT') {
-            const peer = await tx.membership.findFirst({
-              where: { conversationId, userId: { not: userId }, leftAt: null },
-              select: { userId: true },
+          if (peer) {
+            const block = await tx.userBlock.findFirst({
+              where: { OR: [
+                { blockerId: userId, blockedId: peer.userId },
+                { blockerId: peer.userId, blockedId: userId },
+              ] },
+              select: { id: true },
             });
-            if (peer) {
-              await tx.$queryRaw`SELECT "id" FROM "User"
-                WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-                ORDER BY "id" FOR UPDATE`;
-              const block = await tx.userBlock.findFirst({
-                where: { OR: [
-                  { blockerId: userId, blockedId: peer.userId },
-                  { blockerId: peer.userId, blockedId: userId },
-                ] },
-                select: { id: true },
-              });
-              if (block) {
-                throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
-              }
+            if (block) {
+              throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
             }
           }
           return tx.message.findUnique({
