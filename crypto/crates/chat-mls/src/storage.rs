@@ -177,6 +177,14 @@ mod tests {
     }
 
     #[test]
+    fn group_id_debug_redacts_opaque_identifier() {
+        let id = MlsGroupId::new(b"private-room-id".to_vec()).unwrap();
+        let debug = format!("{id:?}");
+        assert!(!debug.contains("private-room-id"));
+        assert!(debug.contains("[opaque]"));
+    }
+
+    #[test]
     fn debug_does_not_render_group_state_or_identifier() {
         let id = MlsGroupId::new(b"secret-group-id".to_vec()).unwrap();
         let snapshot = MlsGroupSnapshot::new(id, 4, b"secret-state".to_vec()).unwrap();
