@@ -1,0 +1,38 @@
+//! OpenMLS identity construction helpers.
+//!
+//! The BasicCredential is intentionally only a protocol-level identity
+//! container. Callers must authenticate and attest the account/device binding
+//! before publishing its KeyPackages or accepting it as a trusted peer.
+
+use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite};
+use openmls_basic_credential::SignatureKeyPair;
+use openmls_rust_crypto::OpenMlsRustCrypto;
+
+pub const MAX_IDENTITY_BYTES: usize = 255;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityError {
+    InvalidIdentity,
+    KeyGenerationFailed,
+    KeyStorageFailed,
+}
+
+/// Creates a local Ed25519 signing key and a BasicCredential for the pinned
+/// MLS ciphersuite. This does not establish account ownership or peer trust.
+pub fn create_basic_credential(
+    provider: &OpenMlsRustCrypto,
+    identity: &[u8],
+) -> Result<(CredentialWithKey, SignatureKeyPair), IdentityError> {
+    if identity.is_empty() || identity.len() > MAX_IDENTITY_BYTES {
+        return Err(IdentityError::InvalidIdentity);
+    }
+    let suite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
+    let signer = SignatureKeyPair::new(suite.signature_algorithm())
+        .map_err(|_| IdentityError::KeyGenerationFailed)?;
+    signer.store(provider.storage()).map_err(|_| IdentityError::KeyStorageFailed)?;
+    let credential = BasicCredential::new(identity.to_vec());
+    Ok((CredentialWithKey {
+        credential: credential.into(),
+        signature_key: signer.public().into(),
+    }, signer))
+}
