@@ -59,17 +59,31 @@ pub unsafe extern "C" fn chat_mls_session_free(session:*mut ChatMlsSession){
         unsafe{drop(Box::from_raw(session));}
     }));}
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn chat_mls_buffer_free(buffer:ChatMlsBuffer){
-    if !buffer.ptr.is_null(){let _=catch_unwind(AssertUnwindSafe(||{
-        // SAFETY: must be an unmodified buffer returned by this library, freed once.
+unsafe fn free_buffer_value(buffer:ChatMlsBuffer){
+    if !buffer.ptr.is_null(){
+        // SAFETY: buffer must be an unmodified buffer returned by this library.
         unsafe{drop(Vec::from_raw_parts(buffer.ptr,buffer.len,buffer.capacity));}
-    }));}
+    }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn chat_mls_buffer_pair_free(pair:ChatMlsBufferPair){
-    // SAFETY: both members must be library-owned buffers.
-    unsafe{chat_mls_buffer_free(pair.first);chat_mls_buffer_free(pair.second);}
+pub unsafe extern "C" fn chat_mls_buffer_free(buffer:*mut ChatMlsBuffer){
+    if buffer.is_null(){return;}
+    let _=catch_unwind(AssertUnwindSafe(||{
+        // SAFETY: pointer references the output struct supplied by this library.
+        let value=unsafe{buffer.read()};
+        // SAFETY: value is an owned buffer returned by this library.
+        unsafe{free_buffer_value(value);}
+    }));
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chat_mls_buffer_pair_free(pair:*mut ChatMlsBufferPair){
+    if pair.is_null(){return;}
+    let _=catch_unwind(AssertUnwindSafe(||{
+        // SAFETY: pointer references the output struct supplied by this library.
+        let value=unsafe{pair.read()};
+        // SAFETY: both values are owned buffers returned by this library.
+        unsafe{free_buffer_value(value.first);free_buffer_value(value.second);}
+    }));
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn chat_mls_session_key_package(s:*mut ChatMlsSession,out:*mut ChatMlsBuffer)->i32{
