@@ -772,6 +772,15 @@ class ChatApi {
       body: {'role': role});
   }
 
+  Future<void> leaveGroup(String conversationId) async {
+    await _request('POST', '/conversations/${Uri.encodeComponent(conversationId)}/leave');
+  }
+
+  Future<void> transferGroupOwnership(String conversationId, String username) async {
+    await _request('PATCH',
+      '/conversations/${Uri.encodeComponent(conversationId)}/owner/${Uri.encodeComponent(username)}');
+  }
+
   Future<void> removeGroupMember(String conversationId, String username) async {
     await _request('DELETE',
       '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}');

@@ -750,9 +750,61 @@ class _ConversationsPageState extends State<ConversationsPage> {
           onTap: () => Navigator.pop(sheetContext, 'roles')),
         ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
           onTap: () => Navigator.pop(sheetContext, 'remove')),
+        if ((item['myMembership'] as Map?)?['role'] == 'OWNER')
+          ListTile(leading: const Icon(Icons.workspace_premium_outlined), title: const Text('Transfer ownership'),
+            onTap: () => Navigator.pop(sheetContext, 'transfer')),
+        ListTile(leading: const Icon(Icons.exit_to_app_rounded), title: const Text('Leave group'),
+          onTap: () => Navigator.pop(sheetContext, 'leave')),
       ])),
     );
     if (action == null || !mounted) return;
+
+    if (action == 'leave') {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Leave group?'),
+          content: const Text('You will stop receiving new group messages. Your existing message history will remain.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Leave')),
+          ],
+        ),
+      );
+      if (confirm != true || !mounted) return;
+      try {
+        await widget.api.leaveGroup(id);
+        await _refresh();
+      } on ChatApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
+
+    if (action == 'transfer') {
+      final members = await _pickGroupMembers(title: 'Choose the new group owner');
+      if (members == null || members.isEmpty || !mounted) return;
+      final username = members.first['username'] as String;
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Transfer ownership?'),
+          content: Text('$username will become the group owner. You will become an admin.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Transfer')),
+          ],
+        ),
+      );
+      if (confirm != true || !mounted) return;
+      try {
+        await widget.api.transferGroupOwnership(id, username);
+        await _refresh();
+      } on ChatApiException catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      }
+      return;
+    }
 
     if (action == 'roles') {
       final memberships = item['memberships'];

@@ -97,7 +97,7 @@ export class ConversationsService {
     const [preferences, unreadRows] = await Promise.all([
       this.prisma.membership.findMany({
         where: { userId, leftAt: null, conversationId: { in: conversationIds } },
-        select: { conversationId: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
+        select: { conversationId: true, role: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
       }),
       conversationIds.length === 0
         ? Promise.resolve([] as Array<{ conversationId: string; unreadCount: bigint }>)
@@ -127,7 +127,7 @@ export class ConversationsService {
             (message.protocolVersion === 0 ? Buffer.from(ciphertext).toString('utf8') : ''),
         };
       }),
-      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
+      myMembership: byConversation.has(item.id) ? { role: byConversation.get(item.id).role } : null,\n      myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
       unreadCount: unreadByConversation.get(item.id) ?? 0,
     }));
     result.sort((a: any, b: any) => {
