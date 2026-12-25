@@ -144,3 +144,9 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Database-key reads now return defensive copies so callers cannot mutate the cached key used by later opens.
 - Explicit key/device/account deletion waits for in-flight key creation before deleting stored material, preventing a creation/deletion race from leaving a newly written orphan key.
 - Restored the private-vault exact-size regression coverage and added key-copy isolation tests. Not executed.
+
+
+## Documentation alignment (2026-12-25)
+
+- Updated the Flutter and root project READMEs to distinguish the source-level OpenMLS runtime adapters from production integration, and to describe the new vault-backed encrypted snapshot-store factory accurately.
+- The repository intentionally does not commit generated Flutter runner folders. The local setup scripts create them, but no platform-specific Rust library packaging or target build has been verified.
