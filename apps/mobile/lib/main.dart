@@ -754,14 +754,15 @@ class _ConversationsPageState extends State<ConversationsPage> {
             onTap: () => Navigator.pop(sheetContext, 'rename')),
           ListTile(leading: const Icon(Icons.person_add_alt_1), title: const Text('Add members'),
             onTap: () => Navigator.pop(sheetContext, 'add')),
-          ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Manage member roles'),
-            onTap: () => Navigator.pop(sheetContext, 'roles')),
           ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Remove a member'),
             onTap: () => Navigator.pop(sheetContext, 'remove')),
         ],
-        if (isOwner)
+        if (isOwner) ...[
+          ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: const Text('Manage member roles'),
+            onTap: () => Navigator.pop(sheetContext, 'roles')),
           ListTile(leading: const Icon(Icons.workspace_premium_outlined), title: const Text('Transfer ownership'),
             onTap: () => Navigator.pop(sheetContext, 'transfer')),
+        ],
         ListTile(leading: const Icon(Icons.exit_to_app_rounded), title: const Text('Leave group'),
           onTap: () => Navigator.pop(sheetContext, 'leave')),
       ])),
