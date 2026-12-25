@@ -832,9 +832,18 @@ class ChatApi {
       '/conversations/${Uri.encodeComponent(conversationId)}/members/${Uri.encodeComponent(username)}');
   }
 
-  Future<void> logout() async {
-    if (_loggingOut) return;
+  Future<void> logout() {
+    final existing = _logoutFuture;
+    if (existing != null) return existing;
     _loggingOut = true;
+    final operation = _performLogout();
+    _logoutFuture = operation;
+    return operation.whenComplete(() {
+      if (identical(_logoutFuture, operation)) _logoutFuture = null;
+    });
+  }
+
+  Future<void> _performLogout() async {
     try {
       // A refresh may already have rotated the server-side token. Wait for it
       // before reading the token to revoke, and prevent any new refresh from
@@ -867,17 +876,19 @@ class ChatApi {
   Future<String?> realtimeAccessToken({Duration refreshSkew = const Duration(seconds: 60)}) async {
     if (_loggingOut) return null;
     var token = await tokenStore.read();
-    if (token == null || token.isEmpty) return null;
+    if (_loggingOut || token == null || token.isEmpty) return null;
     var expiry = _jwtExpiry(token);
     if (expiry == null) return null;
-    if (expiry.isAfter(DateTime.now().toUtc().add(refreshSkew))) return token;
+    if (expiry.isAfter(DateTime.now().toUtc().add(refreshSkew))) {
+      return _loggingOut ? null : token;
+    }
     try {
       await _rotateRefreshToken();
     } on ChatApiException catch (error) {
       if (!error.retryable) return null;
     }
     token = await tokenStore.read();
-    if (token == null || token.isEmpty) return null;
+    if (_loggingOut || token == null || token.isEmpty) return null;
     expiry = _jwtExpiry(token);
     if (expiry == null || !expiry.isAfter(DateTime.now().toUtc().add(const Duration(seconds: 5)))) return null;
     return token;
@@ -896,6 +907,7 @@ class ChatApi {
   }
 
   bool _loggingOut = false;
+  Future<void>? _logoutFuture;
 
   Future<bool> _rotateRefreshToken() {
     if (_loggingOut) return Future<bool>.value(false);

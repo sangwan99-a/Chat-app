@@ -82,3 +82,6 @@ The shared OpenMLS engine is exposed through a native C ABI and a WebAssembly ad
 ## Session sign-out ordering
 
 The Flutter API client waits for an already-running refresh-token rotation before revoking the resulting current refresh token during sign-out. It blocks new refresh attempts while sign-out is in progress and clears local access/refresh credentials even when the logout request cannot reach the server. A failed network logout can leave the server-side refresh session active until expiry or server-side revocation; local sign-out is still completed.
+
+
+Concurrent sign-out calls share the same in-flight operation: every caller waits until the single server revocation attempt and local credential clearing have completed. Realtime token retrieval rechecks sign-out state after asynchronous secure-storage reads so it does not hand a credential to a new handshake during sign-out.

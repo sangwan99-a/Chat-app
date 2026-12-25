@@ -1357,6 +1357,43 @@ void main() {
     expect(store.token, isNull);
     api.dispose();
   });
+  test('concurrent logout calls share one operation and wait for completion', () async {
+    final store = MemoryTokenStore()
+      ..token = 'access'
+      ..refreshToken = 'refresh-current';
+    final logoutStarted = Completer<void>();
+    final releaseLogout = Completer<void>();
+    var logoutCalls = 0;
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/logout') {
+        logoutCalls++;
+        logoutStarted.complete();
+        await releaseLogout.future;
+        return jsonResponse(200, {'revoked': true});
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final first = api.logout();
+    await logoutStarted.future;
+    final second = api.logout();
+    var secondCompleted = false;
+    second.then((_) => secondCompleted = true);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(secondCompleted, isFalse);
+    expect(logoutCalls, 1);
+    releaseLogout.complete();
+    await Future.wait([first, second]);
+
+    expect(secondCompleted, isTrue);
+    expect(store.token, isNull);
+    expect(store.refreshToken, isNull);
+    api.dispose();
+  });
+
 }
 
 class _LegacyTokenStore implements TokenStore {

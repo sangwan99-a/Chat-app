@@ -7,7 +7,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Account registration and sign-in with Argon2id password hashing.
 - [x] Shared per-normalized-identifier/client-IP login attempt throttling across API replicas.
 - [x] Short-lived access tokens and rotating refresh sessions.
-- [x] Flutter sign-out waits for an in-flight refresh rotation before revoking the current refresh session.
+- [x] Flutter sign-out waits for an in-flight refresh rotation before revoking the current refresh session; concurrent sign-out callers share completion and realtime token retrieval rechecks sign-out state.
 - [x] Direct and group conversations with membership/role enforcement.
 - [x] Server-readable text message send and history APIs.
 - [x] Message idempotency and transactional outbox events.
