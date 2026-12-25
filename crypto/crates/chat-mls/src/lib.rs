@@ -11,6 +11,11 @@ pub mod identity;
 
 pub const MLS_PROTOCOL_VERSION: u16 = 1;
 pub const MLS_CIPHERSUITE_ID: u16 = 0x0001;
+pub const MLS_CIPHERSUITE_NAME: &str = "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519";
+pub const MLS_SIGNATURE_SCHEME: &str = "Ed25519";
+pub const MLS_HASH: &str = "SHA-256";
+pub const MLS_HPKE_KEM: &str = "DHKEM(X25519, HKDF-SHA256)";
+pub const MLS_AEAD: &str = "AES-128-GCM";
 pub const CHAT_ENVELOPE_VERSION: u16 = 1;
 
 pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -110,6 +115,10 @@ mod tests {
     fn protocol_profile_is_pinned() {
         assert_eq!(MLS_PROTOCOL_VERSION, 1);
         assert_eq!(MLS_CIPHERSUITE_ID, 0x0001);
+        assert_eq!(MLS_CIPHERSUITE_NAME, "MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519");
+        assert_eq!(MLS_SIGNATURE_SCHEME, "Ed25519");
+        assert_eq!(MLS_HASH, "SHA-256");
+        assert_eq!(MLS_AEAD, "AES-128-GCM");
         assert_eq!(CHAT_ENVELOPE_VERSION, 1);
     }
 
