@@ -102,3 +102,8 @@ Pending text-message retry identity reads, creates, and clears are serialized pe
 ## Attachment message retry behavior
 
 The Flutter thread retains an attachment reservation, uploaded-state marker, and stable client message ID while the thread remains open after an uncertain upload or FILE-message response. It retries an incomplete upload against the same reservation and retries a possibly committed FILE message with the same idempotency ID and exact metadata. The caption is held unchanged after message submission begins so a retry cannot accidentally reuse the key with a different payload. It does not delete the reservation after an ambiguous message-send failure, because the server may already have committed a message referencing that object. Raw attachment bytes remain in the selected file's in-memory buffer and are not copied into secure key-value storage. If the app process is terminated, the selected file must be chosen again; durable cross-restart attachment recovery is not yet implemented. Abandoned READY objects after an ambiguous send still need a reconciliation/cleanup mechanism.
+
+
+## Orphaned completed attachment cleanup
+
+A completed READY upload that is not referenced by a committed FILE message is retained for a 24-hour grace period, then eligible for bounded cleanup. The sweeper checks the FILE-message metadata reference and claims candidates with row locks before changing them to DELETING. FILE-message creation takes a conflicting share lock on its READY attachment until the message transaction commits, preventing cleanup from racing a send. Failed object deletion leaves the durable DELETING row for a later retry. The grace period is a recovery window, not a guarantee that an offline client can resume an upload indefinitely.

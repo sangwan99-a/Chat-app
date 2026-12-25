@@ -81,6 +81,35 @@ describe('AttachmentsService MVP transfer', () => {
     expect(getSignedUrl).toHaveBeenCalled();
   });
 
+  it('claims old READY uploads with no FILE message for orphan cleanup', async () => {
+    const row = { id: 'orphan-id', objectKey: 'objects/orphan-id' };
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([row]),
+      attachment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+    storage.send.mockResolvedValue({});
+    prisma.attachment.deleteMany.mockResolvedValue({ count: 1 });
+
+    await service.purgeExpiredUploadSlots();
+
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.attachment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ['orphan-id'] },
+        OR: [
+          { state: 'PENDING', expiresAt: { lte: expect.any(Date) } },
+          { state: 'READY', readyAt: { lte: expect.any(Date) } },
+        ],
+      },
+      data: { state: 'DELETING' },
+    });
+    expect(storage.send).toHaveBeenCalledWith(expect.any(DeleteObjectCommand));
+    expect(prisma.attachment.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'orphan-id', state: 'DELETING' },
+    });
+  });
+
   it('claims expired upload slots before object deletion and keeps failed cleanup retryable', async () => {
     const row = { id: 'expired-id', objectKey: 'objects/expired-id' };
     const tx = {

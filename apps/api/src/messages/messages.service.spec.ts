@@ -54,6 +54,7 @@ describe('MessagesService', () => {
     const result = await service.send(userId, conversationId, {
       clientMessageId: 'file-message-123', kind: 'FILE', content,
     });
+    expect(prisma.$queryRaw).toHaveBeenCalled();
     expect(prisma.attachment.findFirst).toHaveBeenCalledWith({
       where: { id: attachmentId, conversationId, uploaderId: userId, state: 'READY' },
       select: { id: true, sizeBytes: true },

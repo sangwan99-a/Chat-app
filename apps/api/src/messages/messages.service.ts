@@ -196,6 +196,19 @@ export class MessagesService {
 
         if (dto.kind === 'FILE') {
           const metadata = JSON.parse(content) as { attachmentId: string; sizeBytes: number };
+          // Hold a row-level share lock until the message transaction commits.
+          // The orphan sweeper claims the same row FOR UPDATE, so an upload
+          // cannot be deleted between READY validation and FILE-message insert.
+          const ready = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "Attachment"
+            WHERE "id" = ${metadata.attachmentId}::uuid
+              AND "conversationId" = ${conversationId}::uuid
+              AND "uploaderId" = ${userId}::uuid
+              AND "state" = 'READY'
+            FOR SHARE`;
+          if (ready.length === 0) {
+            throw new BadRequestException('Upload the file before sending it.');
+          }
           const attachment = await tx.attachment.findFirst({
             where: { id: metadata.attachmentId, conversationId, uploaderId: userId, state: 'READY' },
             select: { id: true, sizeBytes: true },

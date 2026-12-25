@@ -175,20 +175,35 @@ export class AttachmentsService {
     // Abandoned PUT reservations are removed in bounded batches. A failed
     // object deletion leaves its row for the next pass rather than orphaning it.
     const now = new Date();
-    // Claim rows before touching object storage. DELETING is durable so a
-    // process crash after the claim is recoverable by the next scheduled pass.
+    // READY uploads without a committed FILE message are retained for a full
+    // day to tolerate slow clients and uncertain message-send retries.
+    const orphanCutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    // Claim rows before touching object storage. FOR UPDATE SKIP LOCKED makes
+    // concurrent sweepers cooperate; FILE sends take a conflicting share lock.
     const expired = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string; objectKey: string }>>`
-        SELECT "id", "objectKey" FROM "Attachment"
-        WHERE "state" = 'DELETING'
-          OR ("state" = 'PENDING' AND "expiresAt" <= ${now})
-        ORDER BY "expiresAt" ASC
+        SELECT a."id", a."objectKey" FROM "Attachment" a
+        WHERE a."state" = 'DELETING'
+          OR (a."state" = 'PENDING' AND a."expiresAt" <= ${now})
+          OR (a."state" = 'READY' AND a."readyAt" <= ${orphanCutoff}
+            AND NOT EXISTS (
+              SELECT 1 FROM "Message" m
+              WHERE m."kind" = 'FILE'
+                AND (m."content"::jsonb ->> 'attachmentId') = a."id"::text
+            ))
+        ORDER BY a."expiresAt" ASC
         LIMIT 100
-        FOR UPDATE SKIP LOCKED`;
-      const pendingIds = rows.map((row) => row.id);
-      if (pendingIds.length > 0) {
+        FOR UPDATE OF a SKIP LOCKED`;
+      const ids = rows.map((row) => row.id);
+      if (ids.length > 0) {
         await tx.attachment.updateMany({
-          where: { id: { in: pendingIds }, state: 'PENDING', expiresAt: { lte: now } },
+          where: {
+            id: { in: ids },
+            OR: [
+              { state: 'PENDING', expiresAt: { lte: now } },
+              { state: 'READY', readyAt: { lte: orphanCutoff } },
+            ],
+          },
           data: { state: 'DELETING' },
         });
       }
