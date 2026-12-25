@@ -42,3 +42,6 @@ Message deletion is a single database transaction: the message ciphertext is cle
 ## Message search
 
 Authenticated active members can search the current conversation's server-readable text. Searches are case-insensitive, limited to 2–80 characters and 50 newest matches, and exclude deleted messages, attachment metadata, and legacy encrypted payloads. Direct-conversation block rules apply to search.
+
+
+Search results in the Flutter conversation view are selectable. Selecting a result pages backward through history (bounded to 30 pages per selection) and scrolls the matching message into view when it is found.

@@ -33,6 +33,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
   StreamSubscription<Map<String, dynamic>>? _typingSubscription;
   final List<Map<String, dynamic>> _messages = [];
+  final Map<String, GlobalKey> _messageKeys = {};
   List<Map<String, dynamic>> _pinnedMessages = [];
   bool _loadingPinned = false;
   late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
@@ -787,10 +788,31 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   }
 
 
+  Future<void> _jumpToSearchResult(String messageId) async {
+    var pagesLoaded = 0;
+    while (mounted && !_messages.any((message) => message['id'] == messageId)
+        && _hasMoreHistory && pagesLoaded < 30) {
+      final beforeCount = _messages.length;
+      await _loadOlder();
+      pagesLoaded++;
+      if (_messages.length == beforeCount) break;
+    }
+    if (!mounted) return;
+    final key = _messageKeys[messageId];
+    if (key == null || key.currentContext == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('That message is outside the loaded history window.')));
+      return;
+    }
+    await Scrollable.ensureVisible(key.currentContext!,
+      duration: const Duration(milliseconds: 350), alignment: 0.45,
+      curve: Curves.easeInOut);
+  }
+
   Future<void> _searchConversationMessages() async {
     final controller = TextEditingController();
     Future<List<Map<String, dynamic>>>? results;
-    await showDialog<void>(
+    final selectedMessageId = await showDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
@@ -848,6 +870,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                             sender['username'] as String? ?? 'Member';
                           final content = item['content'] as String? ?? '';
                           return ListTile(
+                            onTap: () => Navigator.pop(dialogContext, item['id'] as String?),
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             title: Text(name, style: Theme.of(context).textTheme.labelMedium),
@@ -876,6 +899,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       ),
     );
     controller.dispose();
+    if (selectedMessageId != null) await _jumpToSearchResult(selectedMessageId);
   }
 
   @override
@@ -975,7 +999,9 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 final local = created?.toLocal();
                 final time = local == null ? '' :
                   '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
-                return Align(alignment: ownMessage ? Alignment.centerRight : Alignment.centerLeft,
+                final messageId = message['id'] as String?;
+                final messageKey = messageId == null ? null : _messageKeys.putIfAbsent(messageId, () => GlobalKey());
+                return Align(key: messageKey, alignment: ownMessage ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 320),
                     margin: const EdgeInsets.only(bottom: 10),
