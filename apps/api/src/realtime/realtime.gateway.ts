@@ -365,7 +365,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const updateVersion = (this.typingUpdateVersions.get(client.id) ?? 0) + 1;
     this.typingUpdateVersions.set(client.id, updateVersion);
     if (!(await this.validateActiveSocketSession(client))) {
-      this.clearTypingState(client);
+      if (this.typingUpdateVersions.get(client.id) === updateVersion) this.clearTypingState(client);
       return { ok: false, error: 'Session expired' };
     }
     if (!this.isCurrentTypingUpdate(client, updateVersion, room)) {
