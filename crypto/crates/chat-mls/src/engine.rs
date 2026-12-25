@@ -1,9 +1,8 @@
 //! High-level OpenMLS operations shared by all Chat clients.
 //!
-//! This module operates on real RFC 9420 OpenMLS objects. It is not yet a
-//! platform FFI/WASM binding and deliberately does not provide persistence or
-//! account/device attestation. Callers must keep provider, signer and group
-//! state in protected storage before using this in a released client.
+//! This module operates on real RFC 9420 OpenMLS objects and is shared by the
+//! native C ABI and optional WebAssembly adapter. It deliberately does not
+//! provide durable persistence or account/device attestation.
 
 use openmls::prelude::{
     Ciphersuite, CredentialWithKey, MlsGroup, MlsGroupCreateConfig, MlsGroupJoinConfig,

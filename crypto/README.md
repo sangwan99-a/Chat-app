@@ -73,3 +73,11 @@ The Rust integration suite now exercises the public `MlsEngine` wrapper end-to-e
 The crate exposes a narrow native C ABI in src/ffi.rs and an optional browser API in src/wasm.rs (enable with --features wasm). Native consumers must serialize calls per session handle and release every returned buffer with the matching free function. The ABI reports status codes and never logs message content or private material.
 
 The WebAssembly session API uses the same OpenMLS engine and ciphersuite. Both adapters are volatile-session interfaces only: they do not serialize/restore group state, attest device credentials, or provide platform secure storage. Build and bundle native libraries for each target and generate the WASM package before enabling any Flutter UI integration.
+
+
+## Native Flutter binding
+
+The Dart native FFI surface is in apps/mobile/lib/services/native_mls_bindings.dart.
+The matching C ABI declaration is in crypto/include/chat_mls.h. Use
+scripts/build-mls-native.sh with the target triple to build the Rust cdylib.
+Platform runner packaging is described in docs/OPENMLS-PLATFORM-INTEGRATION.md.

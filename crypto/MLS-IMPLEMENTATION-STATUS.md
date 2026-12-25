@@ -86,3 +86,11 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Added the optional wasm feature dependency and a browser-facing WebAssembly session API with equivalent protocol operations.
 - Added ratchet-tree export to the common engine so joining clients can receive the public tree required by the Welcome flow.
 - These are adapter source interfaces, not completed Flutter platform packaging. Native libraries still need target-specific Cargo builds and app bundling; Web needs wasm-bindgen output and Dart JS integration. The adapters retain volatile in-memory state and are not production-ready.
+
+
+## Native ABI and adapter contract tests (2026-12-25)
+
+- Added a public C header and Rust ABI integration tests that exercise two native handles through group creation, KeyPackage exchange, Welcome join, ratchet-tree export, and authenticated message encryption/decryption.
+- Added a target-specific native build helper and documented required platform toolchains and runner packaging.
+- Dart FFI bindings now use pointer-based output-free functions to avoid passing C structs by value across Dart FFI.
+- Tests and builds remain unexecuted. Platform runner packaging, Web Dart JS interop, protected state persistence, and identity attestation remain incomplete.
