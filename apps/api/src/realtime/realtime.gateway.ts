@@ -79,7 +79,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
     const authorization = client.handshake.headers.authorization;
     const bearerMatch = typeof authorization === 'string'
-      ? /^Bearer ([^\\s]+)$/i.exec(authorization)
+      ? /^Bearer ([^\s]+)$/i.exec(authorization)
       : null;
     const headerToken = bearerMatch?.[1];
     const authToken = typeof client.handshake.auth?.token === 'string'
