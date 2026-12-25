@@ -344,4 +344,16 @@ mod tests {
         assert!(!store.has_processed_envelope(&id, b"empty-state").unwrap());
     }
 
+
+    #[test]
+    fn rejects_oversized_state_without_creating_group() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![34]).unwrap();
+        let oversized = vec![0; MAX_GROUP_STATE_BYTES + 1];
+        assert_eq!(store.commit_group_state(&id, 0, &oversized, b"large-state"), Err(StoreError::InvalidStateSize));
+        assert!(store.load_group(&id).unwrap().is_none());
+        assert!(!store.has_processed_envelope(&id, b"large-state").unwrap());
+    }
+
 }
