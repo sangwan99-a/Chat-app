@@ -916,6 +916,27 @@ void main() {
     api.dispose();
   });
 
+  test('recoverable MLS claims refuse transient storage instead of losing retry IDs', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      return jsonResponse(500, {});
+    });
+    final api = ChatApi(
+      client: client,
+      tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1',
+    );
+
+    await expectLater(
+      api.claimMlsKeyPackageRecoverably(username: 'alice'),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(requests, 0);
+    api.dispose();
+  });
+
   test('MLS KeyPackage claim rejects an unsafe id before making a request', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     var requests = 0;
