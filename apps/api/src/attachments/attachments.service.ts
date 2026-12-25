@@ -63,6 +63,8 @@ export class AttachmentsService {
         where: { uploaderId: userId, OR: [
           { state: 'READY' },
           { state: 'PENDING', expiresAt: { gt: new Date() } },
+          // A DELETING object still occupies storage until S3 deletion succeeds.
+          { state: 'DELETING' },
         ] },
         _sum: { sizeBytes: true },
       });

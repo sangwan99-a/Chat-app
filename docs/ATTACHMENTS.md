@@ -16,7 +16,7 @@ Base path: `/api/v1/conversations/:conversationId/attachments` (JWT bearer authe
 | DELETE | `/:attachmentId` | Delete an object owned by the authenticated uploader. |
 
 - Maximum object size: 25 MiB.
-- Per-uploader storage quota: 500 MiB.
+- Per-uploader storage quota: 500 MiB. READY objects, unexpired upload reservations, and objects awaiting deletion all count toward quota; a failed storage deletion does not free quota while bytes may still exist.
 - Upload slots expire after 15 minutes; download links expire after five minutes.
 - Every operation verifies active conversation membership; only the uploader can delete.
 - User deletion first commits a durable `DELETING` state, then removes the object outside the database transaction. If storage is temporarily unavailable or the API exits mid-delete, the scheduled cleanup worker retries the object deletion and removes the row after success. A temporary storage failure may return `503` while the deletion remains queued.

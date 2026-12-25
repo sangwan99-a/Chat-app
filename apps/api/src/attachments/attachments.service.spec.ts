@@ -1,6 +1,11 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AttachmentsService } from './attachments.service';
+
+jest.mock('@aws-sdk/s3-request-presigner', () => ({
+  getSignedUrl: jest.fn().mockResolvedValue('https://storage.example/upload'),
+}));
 
 describe('AttachmentsService MVP transfer', () => {
   const config = { get: jest.fn() };
@@ -40,6 +45,40 @@ describe('AttachmentsService MVP transfer', () => {
       '00000000-0000-4000-8000-000000000002', 25 * 1024 * 1024 + 1,
     )).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('keeps DELETING objects inside the uploader quota until storage cleanup succeeds', async () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const conversationId = '00000000-0000-4000-8000-000000000002';
+    const tx = {
+      $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: 'member' }])
+        .mockResolvedValueOnce([{ id: userId }]),
+      attachment: {
+        aggregate: jest.fn().mockResolvedValue({ _sum: { sizeBytes: BigInt(500 * 1024 * 1024 - 128) } }),
+        create: jest.fn().mockResolvedValue({
+          id: 'new-attachment',
+          sizeBytes: BigInt(128),
+          expiresAt: new Date(Date.now() + 60_000),
+        }),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await service.createUpload(userId, conversationId, 128);
+
+    expect(tx.attachment.aggregate).toHaveBeenCalledWith({
+      where: {
+        uploaderId: userId,
+        OR: [
+          { state: 'READY' },
+          { state: 'PENDING', expiresAt: { gt: expect.any(Date) } },
+          { state: 'DELETING' },
+        ],
+      },
+      _sum: { sizeBytes: true },
+    });
+    expect(getSignedUrl).toHaveBeenCalled();
   });
 
   it('claims expired upload slots before object deletion and keeps failed cleanup retryable', async () => {
