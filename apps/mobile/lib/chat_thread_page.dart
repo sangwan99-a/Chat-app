@@ -9,19 +9,6 @@ import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
 import 'services/conversation_draft_store.dart';
 import 'services/message_sync.dart';
-import 'services/trusted_peer_identity_store.dart';
-
-class _PeerDeviceIdentityStatus {
-  const _PeerDeviceIdentityStatus({
-    required this.deviceId,
-    required this.label,
-    required this.observation,
-  });
-
-  final String deviceId;
-  final String label;
-  final PeerIdentityObservation observation;
-}
 
 class ChatThreadPage extends StatefulWidget {
   const ChatThreadPage({super.key, required this.api, required this.conversation, this.draftStore});
@@ -32,7 +19,7 @@ class ChatThreadPage extends StatefulWidget {
   State<ChatThreadPage> createState() => _ChatThreadPageState();
 }
 
-class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObserver {
+class _ChatThreadPageState extends State<ChatThreadPage> {
   late Future<List<Map<String, dynamic>>> _history;
   RealtimeClient? _realtime;
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
@@ -65,22 +52,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   bool _hasMoreHistory = true;
   String? _error;
   String? _currentUserId;
-  final TrustedPeerIdentityStore _peerIdentityStore = TrustedPeerIdentityStore();
-  List<_PeerDeviceIdentityStatus> _peerIdentityStatuses = [];
-  List<Map<String, dynamic>> _revokedPeerDevices = [];
-  bool _peerRosterChanged = false;
-  bool _peerRosterRollbackDetected = false;
-  int? _peerRosterVersion;
-  bool _peerIdentityLoading = false;
-  bool _peerIdentityRefreshQueued = false;
-  String? _peerIdentityError;
   String get _conversationId => widget.conversation['id'] as String;
   static const _reactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '👏'];
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _history = _loadHistory();
     _loadDraft();
     _startRealtime();
@@ -249,7 +226,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   }
 
   Future<void> _syncAfterReconnect() async {
-    unawaited(_refreshPeerIdentityStatuses());
     try {
       final page = await widget.api.messagesPage(_conversationId);
       if (!mounted) return;
@@ -568,7 +544,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
@@ -615,151 +590,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   bool _peerBlocked = false;
   bool _blockStateLoaded = false;
   bool _blockActionBusy = false;
-
-  String? get _directPeerUserId {
-    if (widget.conversation['type'] != 'DIRECT') return null;
-    for (final membership in (widget.conversation['memberships'] as List? ?? const []).whereType<Map>()) {
-      final user = membership['user'];
-      if (user is Map && user['id'] is String && user['id'] != _currentUserId) {
-        return user['id'] as String;
-      }
-    }
-    return null;
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      unawaited(_refreshPeerIdentityStatuses());
-    }
-  }
-
-  Future<void> _refreshPeerIdentityStatuses() async {
-    final username = _directPeerUsername;
-    final peerId = _directPeerUserId;
-    if (username == null || peerId == null || _currentUserId == null) {
-      if (mounted) setState(() {
-        _peerIdentityStatuses = [];
-        _revokedPeerDevices = [];
-        _peerIdentityError = null;
-      });
-      return;
-    }
-    if (_peerIdentityLoading) {
-      _peerIdentityRefreshQueued = true;
-      return;
-    }
-    if (!mounted) return;
-    setState(() {
-      _peerIdentityLoading = true;
-      _peerIdentityError = null;
-    });
-    try {
-      final roster = await widget.api.keyBundleRoster(username);
-      final rawBundles = roster['devices'];
-      final rawRevoked = roster['revokedDevices'];
-      final rawRosterVersion = roster['deviceRosterVersion'];
-      if (rawRosterVersion is! int || rawRosterVersion < 0) {
-        throw const FormatException('The server did not provide a valid device-roster revision.');
-      }
-      final rosterVersion = rawRosterVersion;
-      final rosterObservation = await _peerIdentityStore.observeRosterVersion(
-        accountId: _currentUserId!, peerUserId: peerId, version: rosterVersion);
-      final bundles = rawBundles is List
-          ? rawBundles.whereType<Map<String, dynamic>>().toList()
-          : <Map<String, dynamic>>[];
-      final revoked = rawRevoked is List
-          ? rawRevoked.whereType<Map<String, dynamic>>().toList()
-          : <Map<String, dynamic>>[];
-      final statuses = <_PeerDeviceIdentityStatus>[];
-      for (final bundle in bundles) {
-        final deviceId = bundle['id'];
-        final identityKey = bundle['identityKey'];
-        if (deviceId is! String || identityKey is! String) continue;
-        final observation = await _peerIdentityStore.observe(
-          accountId: _currentUserId!,
-          peerUserId: peerId,
-          peerDeviceId: deviceId,
-          identityKeyBase64: identityKey,
-        );
-        statuses.add(_PeerDeviceIdentityStatus(
-          deviceId: deviceId,
-          label: bundle['deviceLabel'] is String ? bundle['deviceLabel'] as String : 'Device',
-          observation: observation,
-        ));
-      }
-      if (mounted) setState(() {
-        _peerIdentityStatuses = statuses;
-        _revokedPeerDevices = revoked;
-        _peerRosterChanged = rosterObservation.changed;
-        _peerRosterRollbackDetected = rosterObservation.rollbackDetected;
-        _peerRosterVersion = rosterObservation.highestVersion;
-        _peerIdentityError = null;
-      });
-    } catch (error) {
-      if (mounted) setState(() => _peerIdentityError = 'Could not check peer identity: $error');
-    } finally {
-      if (mounted) {
-        setState(() => _peerIdentityLoading = false);
-        if (_peerIdentityRefreshQueued) {
-          _peerIdentityRefreshQueued = false;
-          unawaited(_refreshPeerIdentityStatuses());
-        }
-      }
-    }
-  }
-
-  Future<void> _acknowledgePeerRoster() async {
-    final peerId = _directPeerUserId;
-    final accountId = _currentUserId;
-    final version = _peerRosterVersion;
-    if (peerId == null || accountId == null || version == null) return;
-    try {
-      await _peerIdentityStore.acknowledgeRosterVersion(
-        accountId: accountId, peerUserId: peerId, expectedVersion: version);
-      if (mounted) setState(() => _peerRosterChanged = false);
-    } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not acknowledge device roster: $error')));
-    }
-  }
-
-  Future<void> _confirmPeerIdentity(_PeerDeviceIdentityStatus status) async {
-    final username = _directPeerUsername;
-    final peerId = _directPeerUserId;
-    final accountId = _currentUserId;
-    if (username == null || peerId == null || accountId == null) return;
-    final fingerprint = status.observation.fingerprint;
-    final accepted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Verify device identity'),
-        content: SelectableText(
-          'Compare this complete fingerprint with $username using a separate trusted channel (for example, in person or a voice/video call). Do not approve it based only on information in this chat.\\n\\n$fingerprint',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('I compared and verified')),
-        ],
-      ),
-    );
-    if (accepted != true || !mounted) return;
-    try {
-      await _peerIdentityStore.confirmVerified(
-        accountId: accountId,
-        peerUserId: peerId,
-        peerDeviceId: status.deviceId,
-        expectedFingerprint: fingerprint,
-      );
-      await _refreshPeerIdentityStatuses();
-    } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Identity verification was not saved: $error')));
-      await _refreshPeerIdentityStatuses();
-    }
-  }
 
   Future<void> _loadPeerBlockState() async {
     final username = _directPeerUsername;
