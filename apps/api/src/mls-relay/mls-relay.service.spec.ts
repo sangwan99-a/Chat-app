@@ -188,6 +188,40 @@ describe('MlsRelayService', () => {
   });
 
 
+  it('fails closed on a corrupted event found during unique-key race recovery', async () => {
+    const corrupt = {
+      id: 'event-corrupt-race',
+      conversationId: '00000000-0000-4000-8000-000000000020',
+      senderId: 'user-1',
+      senderDeviceId: dto.senderDeviceId,
+      clientEventId: dto.clientEventId,
+      eventType: dto.eventType,
+      epoch: dto.epoch,
+      payloadSha256: 'f'.repeat(64),
+      payload: bytes,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    };
+    tx.$queryRaw.mockReset()
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([{ id: 'device-1' }])
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([{ id: 'device-1' }]);
+    tx.mlsRelayEvent.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(corrupt);
+    tx.mlsRelayEvent.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed',
+      { code: 'P2002', clientVersion: 'test' },
+    ));
+
+    await expect(service.publish(
+      'user-1', 'installation-1', corrupt.conversationId, dto,
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(6);
+  });
+
   it('does not recover a concurrent event after the sender device is revoked', async () => {
     const original = {
       id: 'event-race-winner',
