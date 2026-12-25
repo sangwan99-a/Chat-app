@@ -311,7 +311,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     const username = client.data.username as string | undefined;
     const conversationId = body?.conversationId;
     if (!userId || !username || !conversationId || !isUUID(conversationId) ||
-        typeof body.typing !== 'boolean') {
+        typeof body?.typing !== 'boolean') {
       return { ok: false, error: 'Invalid typing update' };
     }
     const room = this.room(conversationId);
@@ -321,7 +321,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       return { ok: false, error: 'Session expired' };
     }
 
-    const typing = body.typing;
+    const typing = body!.typing!;
     const now = Date.now();
     if (typing && now - (this.typingLastAt.get(client.id) ?? 0) < 500) {
       return { ok: false, error: 'Typing update rate limited' };

@@ -44,6 +44,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   String? _draftError;
   Timer? _draftSaveTimer;
   Timer? _typingTimer;
+  Timer? _typingKeepAliveTimer;
   final Map<String, Timer> _typingExpiryTimers = {};
   final Set<String> _typingUsernames = {};
   bool _typingActive = false;
@@ -188,6 +189,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _typingSubscription = client.typingUpdates.listen(_applyTypingUpdate);
     _connectionSubscription = client.connectionChanges.listen((connected) {
       if (mounted) setState(() => _connected = connected);
+      if (connected && _typingActive) _realtime?.setTyping(true);
       if (connected) _syncAfterReconnect();
     });
     client.connect(_conversationId);
@@ -257,6 +259,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (!_typingActive) {
       _typingActive = true;
       _realtime?.setTyping(true);
+      _typingKeepAliveTimer?.cancel();
+      _typingKeepAliveTimer = Timer.periodic(
+        const Duration(seconds: 2), (_) => _realtime?.setTyping(true),
+      );
     }
     _typingTimer?.cancel();
     _typingTimer = Timer(const Duration(milliseconds: 1200), _stopTyping);
@@ -265,6 +271,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   void _stopTyping() {
     _typingTimer?.cancel();
     _typingTimer = null;
+    _typingKeepAliveTimer?.cancel();
+    _typingKeepAliveTimer = null;
     if (_typingActive) {
       _typingActive = false;
       _realtime?.setTyping(false);
@@ -631,6 +639,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _presenceSnapshotSubscription?.cancel();
     _typingSubscription?.cancel();
     _typingTimer?.cancel();
+    _typingKeepAliveTimer?.cancel();
     for (final timer in _typingExpiryTimers.values) { timer.cancel(); }
     _typingExpiryTimers.clear();
     if (_typingActive) _realtime?.setTyping(false);

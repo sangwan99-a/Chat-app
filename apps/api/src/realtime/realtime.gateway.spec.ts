@@ -129,6 +129,8 @@ describe('RealtimeGateway', () => {
       const client = socket('typing-socket') as any;
       client.data.userId = userId;
       client.data.username = 'alice';
+      client.data.sessionFamilyId = 'family-1';
+      client.data.installationId = 'installation-1';
       client.data.disconnected = false;
       client.rooms.add(`conversation:${conversationId}`);
       const emit = jest.fn();
