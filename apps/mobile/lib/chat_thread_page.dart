@@ -809,7 +809,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           && _messageScrollController.position.pixels < _messageScrollController.position.maxScrollExtent) {
         final position = _messageScrollController.position;
         await _messageScrollController.animateTo(
-          (position.pixels + 500).clamp(0.0, position.maxScrollExtent),
+          (position.pixels + 500).clamp(0.0, position.maxScrollExtent).toDouble(),
           duration: const Duration(milliseconds: 100), curve: Curves.linear);
         await WidgetsBinding.instance.endOfFrame;
       }
