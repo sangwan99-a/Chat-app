@@ -137,7 +137,13 @@ export class MlsKeyPackagesService {
         };
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      // A competing request may consume the last available package between
+      // our initial recovery lookup and candidate selection. Re-read the
+      // requester/claim pair before returning NotFound to the caller.
+      if (
+        error instanceof NotFoundException ||
+        (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+      ) {
         const recovered = await recover();
         if (recovered) return recovered;
       }
