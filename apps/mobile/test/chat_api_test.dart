@@ -981,4 +981,81 @@ class _LegacyTokenStore implements TokenStore {
   Future<void> write(String value) async { token = value; }
   @override
   Future<void> clear() async { token = null; }
+
+  group('MLS control-event pagination', () {
+    Map<String, dynamic> eventJson(String id) {
+      final payload = <int>[1, 2, 3];
+      return {
+        'id': id,
+        'conversationId': '00000000-0000-4000-8000-000000000002',
+        'senderId': '00000000-0000-4000-8000-000000000003',
+        'senderDeviceId': '00000000-0000-4000-8000-000000000004',
+        'clientEventId': 'client_event_01',
+        'eventType': 'WELCOME',
+        'epoch': 0,
+        'payloadSha256': sha256.convert(payload).toString(),
+        'payload': base64Encode(payload),
+        'createdAt': '2026-12-25T10:00:00.000Z',
+      };
+    }
+
+    test('passes an opaque cursor unchanged and parses a bounded page', () async {
+      final store = MemoryTokenStore()..token = 'access-token';
+      final eventId = '00000000-0000-4000-8000-000000000001';
+      final client = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/v1/conversations/conversation-1/mls/events');
+        expect(request.url.queryParameters['after'], '00000000-0000-4000-8000-000000000099');
+        expect(request.headers['authorization'], 'Bearer access-token');
+        return jsonResponse(200, {
+          'events': [eventJson(eventId)],
+          'nextCursor': eventId,
+        });
+      });
+      final api = ChatApi(client: client, tokenStore: store,
+        baseUrl: 'https://chat.example/api/v1');
+
+      final page = await api.mlsControlEventPage(
+        'conversation-1',
+        after: '00000000-0000-4000-8000-000000000099',
+      );
+
+      expect(page.events, hasLength(1));
+      expect(page.nextCursor, eventId);
+      api.dispose();
+    });
+
+    test('rejects a page whose cursor does not identify its final event', () async {
+      final store = MemoryTokenStore()..token = 'access-token';
+      final client = MockClient((_) async => jsonResponse(200, {
+        'events': [eventJson('00000000-0000-4000-8000-000000000001')],
+        'nextCursor': '00000000-0000-4000-8000-000000000099',
+      }));
+      final api = ChatApi(client: client, tokenStore: store,
+        baseUrl: 'https://chat.example/api/v1');
+
+      await expectLater(
+        api.mlsControlEventPage('conversation-1'),
+        throwsA(isA<ChatApiException>()),
+      );
+      api.dispose();
+    });
+
+    test('legacy convenience method returns only the parsed first page', () async {
+      final store = MemoryTokenStore()..token = 'access-token';
+      final client = MockClient((_) async => jsonResponse(200, {
+        'events': [eventJson('00000000-0000-4000-8000-000000000001')],
+        'nextCursor': null,
+      }));
+      final api = ChatApi(client: client, tokenStore: store,
+        baseUrl: 'https://chat.example/api/v1');
+
+      final events = await api.mlsControlEvents('conversation-1');
+
+      expect(events, hasLength(1));
+      expect(events.single.eventType, 'WELCOME');
+      api.dispose();
+    });
+  });
+
 }
