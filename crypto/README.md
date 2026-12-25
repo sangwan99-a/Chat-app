@@ -43,3 +43,14 @@ Only the adapter and secret-storage implementation may vary. MLS version, cipher
 **Not production-ready.** This commit pins the protocol dependency and establishes the shared crate boundary only. It does not yet create credentials or key packages, create/join groups, encrypt/decrypt application messages, persist MLS state, or provide secure platform key custody. It must not be used to enable the message composer or attachment uploads.
 
 Do not add debug features that print MLS secrets or message contents. Do not store MLS state in plaintext SQLite, browser localStorage, logs or server-side storage. No plaintext fallback is permitted.
+
+
+## Implemented OpenMLS construction layer
+
+The Rust crate now contains a small OpenMLS-backed identity/key-package construction layer:
+
+- `identity::create_basic_credential` creates an Ed25519 signing key and a bounded `BasicCredential` for the pinned RFC 9420 ciphersuite.
+- `identity::build_key_package` builds a KeyPackage using that credential and signer.
+- The in-memory two-client test continues to exercise Welcome/join and authenticated application-message exchange; a focused test now covers the shared construction helpers.
+
+These functions are protocol primitives, not production identity. A BasicCredential does not prove account ownership, a KeyPackage is not trusted until its server attestation and proof-of-possession are verified, and the Rust crate is not yet connected to platform key custody or durable group state. The application must keep message sending and encrypted attachment upload disabled until every release gate in `docs/decisions/E2EE-PRODUCTION-RELEASE-GATES.md` passes.
