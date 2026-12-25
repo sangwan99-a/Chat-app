@@ -80,6 +80,9 @@ export class MlsKeyPackagesService {
     const recover = async () => this.prisma.$transaction(async (tx) => {
       const prior = await readExisting(tx);
       if (!prior) return null;
+      // Preserve recipient-mismatch semantics before attempting a lock scoped
+      // to the requested recipient's active device.
+      const result = toResult(prior);
       const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
         FROM "Device" d
         INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
@@ -91,7 +94,7 @@ export class MlsKeyPackagesService {
       if (activeDevice.length === 0) {
         throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
       }
-      return toResult(prior);
+      return result;
     });
 
     const prior = await recover();
