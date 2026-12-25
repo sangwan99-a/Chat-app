@@ -72,3 +72,8 @@ Expired upload cleanup claims reservations by moving them from PENDING to DELETI
 
 
 Account export authorization is bounded to each recorded membership interval: messages and attachment metadata are included only from the member's join time up to (but not including) their leave time. A prior membership does not expose later conversation activity.
+
+
+## Production object-storage requirements
+
+When attachments are enabled in production, configure unique non-default S3 credentials and HTTPS for both the API-to-storage endpoint and the client-visible signed-URL endpoint. The API rejects production startup when either endpoint is missing, malformed, or not HTTPS, or when the well-known local MinIO credentials are configured. Local HTTP endpoints and default MinIO credentials are development-only. If production file transfer is not configured, disable it explicitly with `ATTACHMENTS_ENABLED=false`.

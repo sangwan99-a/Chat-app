@@ -34,11 +34,13 @@ This checklist separates repository implementation from release evidence. A chec
 - [ ] Build the API and run API unit/integration tests.
 - [ ] Run Flutter analyze and the mobile test suite.
 - [ ] Verify registration, login, refresh rotation, logout, and remote installation revocation.
+- [ ] Verify REST and Socket.IO reject malformed bearer headers, malformed access-token identity claims, and revoked sessions; verify database outages fail closed without misclassifying credentials.
 - [ ] Verify direct and group message send, history pagination, realtime delivery, reconnect sync, and unread counts on two clients.
 - [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, 15-minute text editing (including realtime sync and expiry), and typing expiry.
 - [ ] Verify attachment upload, exact-size completion, download authorization, quota/size boundaries, expiry cleanup, and failed-send cleanup.
 - [ ] Verify Android emulator, physical Android device, web, and desktop platform configurations that are intended for the first release.
 - [ ] Deploy behind HTTPS with non-example secrets, restricted CORS, private data services, backups, and monitoring.
+- [ ] If attachments are enabled in production, verify both internal and client-facing S3 endpoints use HTTPS and non-default storage credentials.
 - [ ] Confirm the user-facing privacy notice clearly states that message and file contents are server-readable.
 
 ## Release rule
