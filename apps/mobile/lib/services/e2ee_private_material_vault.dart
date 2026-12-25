@@ -184,6 +184,10 @@ class E2eePrivateMaterialVault {
     await _storage.delete(
       _storageKey(accountId, deviceId, kind, recordId),
     );
+    if (kind == PrivateMaterialKind.databaseEncryptionKey &&
+        recordId == 'session-database') {
+      _databaseKeyLoads.remove('$accountId.$deviceId');
+    }
   }
 
   /// Deletes all private material belonging to one device on this account.
@@ -201,6 +205,7 @@ class E2eePrivateMaterialVault {
     for (final key in keys) {
       await _storage.delete(key);
     }
+    _databaseKeyLoads.remove('$accountId.$deviceId');
   }
 
   /// Deletes all private material for an account on this installation.
@@ -214,6 +219,7 @@ class E2eePrivateMaterialVault {
     for (final key in keys) {
       await _storage.delete(key);
     }
+    _databaseKeyLoads.removeWhere((scope, _) => scope.startsWith('$accountId.'));
   }
 
   String _storageKey(

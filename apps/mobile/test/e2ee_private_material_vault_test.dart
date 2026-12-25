@@ -21,8 +21,7 @@ class MemorySecretStorage implements SecretStorage {
 
   @override
   Future<Map<String, String>> readAll() async => Map.of(values);
-
-
+}
 
 class FailingDeleteSecretStorage extends MemorySecretStorage {
   String? failOnDeleteKey;
@@ -70,6 +69,23 @@ void main() {
     for (final result in results.skip(1)) {
       expect(result, orderedEquals(results.first));
     }
+  });
+
+
+  test('database key cache is cleared after explicit account deletion', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    final first = await vault.readOrCreateDatabaseKey(
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    await vault.deleteAccount(accountId: 'account');
+    final second = await vault.readOrCreateDatabaseKey(
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    expect(second, hasLength(32));
+    expect(second, isNot(orderedEquals(first)));
   });
 
   test('database key restore rejects corrupted key length', () async {
