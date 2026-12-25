@@ -66,3 +66,10 @@ These functions are protocol primitives, not production identity. A BasicCredent
 ## Engine-wrapper integration tests
 
 The Rust integration suite now exercises the public `MlsEngine` wrapper end-to-end with two independent OpenMLS providers: KeyPackage creation, group membership Commit/Welcome, explicit Commit merge, Welcome join with the ratchet tree, and authenticated application-message round trip. Validation tests cover empty plaintext and malformed inbound messages. These tests are source coverage only until executed on the supported Rust targets; this does not complete Flutter FFI/WASM adapters, secure persistence, or production identity attestation.
+
+
+## Native C ABI and WebAssembly adapters
+
+The crate exposes a narrow native C ABI in src/ffi.rs and an optional browser API in src/wasm.rs (enable with --features wasm). Native consumers must serialize calls per session handle and release every returned buffer with the matching free function. The ABI reports status codes and never logs message content or private material.
+
+The WebAssembly session API uses the same OpenMLS engine and ciphersuite. Both adapters are volatile-session interfaces only: they do not serialize/restore group state, attest device credentials, or provide platform secure storage. Build and bundle native libraries for each target and generate the WASM package before enabling any Flutter UI integration.

@@ -77,3 +77,12 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - The test asserts the inviter's epoch does not advance until the caller explicitly merges the staged Commit, and checks both clients reach the same epoch authenticator after the join.
 - Added fail-closed tests for empty plaintext, empty inbound data, malformed MLS application messages, and malformed KeyPackages.
 - These are source-level integration tests; they have not been executed in this environment. Platform adapters, protected durable state, device attestation, and six-platform verification remain incomplete.
+
+
+## Native and Web adapter source added (2026-12-25)
+
+- Added a narrow C ABI around the shared OpenMLS engine for native embedding: session creation/destruction, KeyPackage generation, group creation, Welcome/Commit output, pending Commit merge, Welcome join, ratchet-tree export, and application encrypt/decrypt.
+- Returned byte buffers are explicitly Rust-owned and have matching free functions. Calls return numeric status codes; no plaintext fallback or secret logging is provided.
+- Added the optional wasm feature dependency and a browser-facing WebAssembly session API with equivalent protocol operations.
+- Added ratchet-tree export to the common engine so joining clients can receive the public tree required by the Welcome flow.
+- These are adapter source interfaces, not completed Flutter platform packaging. Native libraries still need target-specific Cargo builds and app bundling; Web needs wasm-bindgen output and Dart JS integration. The adapters retain volatile in-memory state and are not production-ready.

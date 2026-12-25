@@ -35,6 +35,7 @@ pub enum EngineError {
     NotApplicationMessage,
     MessageProcessing,
     PendingCommitMerge,
+    RatchetTreeSerialization,
 }
 
 impl From<IdentityError> for EngineError {
@@ -108,6 +109,12 @@ impl MlsEngine {
         let commit_tls = commit.tls_serialize_detached()
             .map_err(|_| EngineError::CommitSerialization)?;
         Ok(MembershipMessages { welcome_tls, commit_tls })
+    }
+
+    /// Exports the current public ratchet tree in MLS TLS wire format.
+    pub fn export_ratchet_tree(&self, group: &MlsGroup) -> Result<Vec<u8>, EngineError> {
+        group.export_ratchet_tree().tls_serialize_detached()
+            .map_err(|_| EngineError::RatchetTreeSerialization)
     }
 
     /// Merges the locally staged membership Commit after its bytes have been

@@ -139,3 +139,13 @@ pub unsafe extern "C" fn chat_mls_session_decrypt(s:*mut ChatMlsSession,p:*const
         match s.engine.decrypt(g,p){Ok(b)=>if unsafe{output(out,b)}{OK}else{INVALID},Err(_)=>FAILED}
     })).unwrap_or(PANIC)
 }
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chat_mls_session_export_ratchet_tree(s:*mut ChatMlsSession,out:*mut ChatMlsBuffer)->i32{
+    if s.is_null()||out.is_null(){return INVALID;}
+    catch_unwind(AssertUnwindSafe(||{
+        // SAFETY: caller grants exclusive access to a live session handle.
+        let s=unsafe{&mut *s};let Some(g)=s.group.as_ref() else{return NO_GROUP};
+        match s.engine.export_ratchet_tree(g){Ok(b)=>if unsafe{output(out,b)}{OK}else{INVALID},Err(_)=>FAILED}
+    })).unwrap_or(PANIC)
+}
