@@ -77,6 +77,15 @@ describe('MlsRelayService', () => {
       'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
     );
     expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+    // These shared row locks are the authorization boundary: device and
+    // installation revocation must wait until this event transaction commits.
+    const lockStatements = tx.$queryRaw.mock.calls.map(([parts]) => parts.join(' '));
+    expect(lockStatements[0]).toContain('"Membership"');
+    expect(lockStatements[0]).toContain('FOR SHARE');
+    expect(lockStatements[1]).toContain('"ClientInstallation"');
+    expect(lockStatements[1]).toContain('FOR SHARE');
+    expect(lockStatements[2]).toContain('"Device"');
+    expect(lockStatements[2]).toContain('FOR SHARE');
     expect(tx.mlsRelayEvent.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         conversationId: '00000000-0000-4000-8000-000000000020',
@@ -201,6 +210,9 @@ describe('MlsRelayService', () => {
       createdAt: new Date('2026-12-25T00:00:00.000Z'),
     }]);
     const result = await service.list('user-1', 'conversation-1');
+    const membershipLock = tx.$queryRaw.mock.calls[0][0].join(' ');
+    expect(membershipLock).toContain('"Membership"');
+    expect(membershipLock).toContain('FOR SHARE');
     expect(result.events).toHaveLength(1);
     expect(result.events[0].payload).toBe(bytes.toString('base64'));
     expect(result.nextCursor).toBeNull();
