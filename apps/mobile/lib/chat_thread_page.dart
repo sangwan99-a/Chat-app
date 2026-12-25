@@ -30,6 +30,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<bool>? _connectionSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceUpdateSubscription;
   StreamSubscription<Map<String, dynamic>>? _presenceSnapshotSubscription;
+  StreamSubscription<Map<String, dynamic>>? _typingSubscription;
   final List<Map<String, dynamic>> _messages = [];
   List<Map<String, dynamic>> _pinnedMessages = [];
   bool _loadingPinned = false;
@@ -42,6 +43,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   PlatformFile? _selectedAttachment;
   String? _draftError;
   Timer? _draftSaveTimer;
+  Timer? _typingTimer;
+  final Map<String, Timer> _typingExpiryTimers = {};
+  final Set<String> _typingUsernames = {};
+  bool _typingActive = false;
   Future<void> _draftWriteQueue = Future<void>.value();
   static const Duration _draftAutosaveDelay = Duration(milliseconds: 700);
   final Set<String> _receiptRequests = {};
@@ -180,6 +185,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _pinSubscription = client.pins.listen(_applyPin);
     _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
     _presenceSnapshotSubscription = client.presenceSnapshots.listen(_applyPresenceSnapshot);
+    _typingSubscription = client.typingUpdates.listen(_applyTypingUpdate);
     _connectionSubscription = client.connectionChanges.listen((connected) {
       if (mounted) setState(() => _connected = connected);
       if (connected) _syncAfterReconnect();
@@ -216,6 +222,53 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       }
       _presenceKnown = true;
     });
+  }
+
+  void _applyTypingUpdate(Map<String, dynamic> update) {
+    if (!mounted || update['conversationId'] != _conversationId || _currentUserId == null) return;
+    final userId = update['userId'];
+    final username = update['username'];
+    if (userId is! String || userId == _currentUserId || username is! String || username.isEmpty) return;
+    final existing = _typingExpiryTimers.remove(username);
+    existing?.cancel();
+    if (update['typing'] == true) {
+      setState(() => _typingUsernames.add(username));
+      _typingExpiryTimers[username] = Timer(const Duration(seconds: 6), () {
+        _typingExpiryTimers.remove(username);
+        if (mounted) setState(() => _typingUsernames.remove(username));
+      });
+    } else {
+      setState(() => _typingUsernames.remove(username));
+    }
+  }
+
+  String? get _typingLabel {
+    if (_typingUsernames.isEmpty) return null;
+    if (_typingUsernames.length == 1) return '${_typingUsernames.first} is typing…';
+    return '${_typingUsernames.length} people are typing…';
+  }
+
+  void _onDraftChanged(String value) {
+    if (!_draftLoaded) return;
+    if (value.trim().isEmpty) {
+      _stopTyping();
+      return;
+    }
+    if (!_typingActive) {
+      _typingActive = true;
+      _realtime?.setTyping(true);
+    }
+    _typingTimer?.cancel();
+    _typingTimer = Timer(const Duration(milliseconds: 1200), _stopTyping);
+  }
+
+  void _stopTyping() {
+    _typingTimer?.cancel();
+    _typingTimer = null;
+    if (_typingActive) {
+      _typingActive = false;
+      _realtime?.setTyping(false);
+    }
   }
 
   String get _presenceLabel {
@@ -475,6 +528,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   Future<void> _sendMessage() async {
     final content = _draftController.text.trim();
     final file = _selectedAttachment;
+    _stopTyping();
     if (_sending || (content.isEmpty && file == null) || content.length > 4000 ||
         (file != null && content.length > 3500)) return;
     setState(() => _sending = true);
@@ -575,6 +629,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _connectionSubscription?.cancel();
     _presenceUpdateSubscription?.cancel();
     _presenceSnapshotSubscription?.cancel();
+    _typingSubscription?.cancel();
+    _typingTimer?.cancel();
+    for (final timer in _typingExpiryTimers.values) { timer.cancel(); }
+    _typingExpiryTimers.clear();
+    if (_typingActive) _realtime?.setTyping(false);
+    _typingActive = false;
     _realtime?.dispose();
     _draftSaveTimer?.cancel();
     if (_draftLoaded) {
@@ -689,9 +749,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(title, maxLines: 1, overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text(_presenceLabel,
+          Text(_typingLabel ?? _presenceLabel,
             style: theme.textTheme.labelSmall?.copyWith(
-              color: _connected ? Colors.green : theme.colorScheme.onSurfaceVariant)),
+              color: _typingLabel != null ? theme.colorScheme.primary :
+                (_connected ? Colors.green : theme.colorScheme.onSurfaceVariant))),
         ]),
         actions: [
         if (_directPeerUsername != null && _blockStateLoaded)
@@ -870,6 +931,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             const SizedBox(height: 6),
             TextField(
               controller: _draftController,
+              onChanged: _onDraftChanged,
               enabled: _draftLoaded && !_draftBusy,
               minLines: 1,
               maxLines: 3,

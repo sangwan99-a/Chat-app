@@ -33,6 +33,7 @@ describe('RealtimeGateway', () => {
     join: jest.fn().mockResolvedValue(undefined),
     leave: jest.fn().mockResolvedValue(undefined),
     emit: jest.fn(),
+    to: jest.fn().mockReturnValue({ emit: jest.fn() }),
   }) as unknown as Socket & {
     data: Record<string, unknown>;
     disconnect: jest.Mock;
@@ -120,6 +121,48 @@ describe('RealtimeGateway', () => {
       expect(second.disconnect).not.toHaveBeenCalled();
       expect(third.disconnect).not.toHaveBeenCalled();
       expect(localRedis.onInstallationRevoked).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('typing indicators', () => {
+    it('broadcasts typing only to an authorized joined conversation and clears on stop', async () => {
+      const client = socket('typing-socket') as any;
+      client.data.userId = userId;
+      client.data.username = 'alice';
+      client.data.disconnected = false;
+      client.rooms.add(`conversation:${conversationId}`);
+      const emit = jest.fn();
+      client.to.mockReturnValue({ emit });
+
+      await expect(gateway.updateTyping(client, { conversationId, typing: true }))
+        .resolves.toMatchObject({ ok: true, typing: true });
+      expect(emit).toHaveBeenNthCalledWith(1, 'typing:update', {
+        conversationId, userId, username: 'alice', typing: true,
+      });
+
+      await expect(gateway.updateTyping(client, { conversationId, typing: false }))
+        .resolves.toMatchObject({ ok: true, typing: false });
+      expect(emit).toHaveBeenNthCalledWith(2, 'typing:update', {
+        conversationId, userId, username: 'alice', typing: false,
+      });
+    });
+
+    it('does not reveal typing in a blocked direct conversation', async () => {
+      const client = socket('blocked-typing') as any;
+      client.data.userId = userId;
+      client.data.username = 'alice';
+      client.data.disconnected = false;
+      client.rooms.add(`conversation:${conversationId}`);
+      client.to = jest.fn().mockReturnValue({ emit: jest.fn() });
+      prisma.membership.findFirst.mockResolvedValue({
+        id: 'membership-1',
+        conversation: { type: 'DIRECT', memberships: [{ userId: 'peer-1' }] },
+      });
+      prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
+
+      await expect(gateway.updateTyping(client, { conversationId, typing: true }))
+        .resolves.toMatchObject({ ok: false });
+      expect(client.to).not.toHaveBeenCalled();
     });
   });
 

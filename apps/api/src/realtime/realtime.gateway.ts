@@ -38,6 +38,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   private readonly presenceTimers = new Map<string, NodeJS.Timeout>();
   private readonly sessionChecksInFlight = new Set<string>();
   private readonly pendingRoomJoins = new Map<string, Set<string>>();
+  private readonly typingTimers = new Map<string, NodeJS.Timeout>();
+  private readonly typingConversationBySocket = new Map<string, string>();
+  private readonly typingLastAt = new Map<string, number>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -149,6 +152,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     // A disconnected socket must not retain room reservations while an
     // outstanding database/Redis operation is still resolving.
     this.pendingRoomJoins.delete(client.id);
+    this.clearTypingState(client);
 
     const userId = client.data.userId as string | undefined;
     if (!userId) return;
@@ -291,8 +295,112 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   async leaveConversation(@ConnectedSocket() client: Socket, @MessageBody() body: { conversationId?: string }) {
     const conversationId = body?.conversationId;
     if (!conversationId || !isUUID(conversationId)) return { ok: false };
+    if (this.typingConversationBySocket.get(client.id) === conversationId) {
+      this.clearTypingState(client);
+    }
     await client.leave(this.room(conversationId));
     return { ok: true, conversationId };
+  }
+
+  @SubscribeMessage('conversation:typing')
+  async updateTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: { conversationId?: string; typing?: boolean },
+  ) {
+    const userId = client.data.userId as string | undefined;
+    const username = client.data.username as string | undefined;
+    const conversationId = body?.conversationId;
+    if (!userId || !username || !conversationId || !isUUID(conversationId) ||
+        typeof body.typing !== 'boolean') {
+      return { ok: false, error: 'Invalid typing update' };
+    }
+    const room = this.room(conversationId);
+    if (!client.rooms?.has(room)) return { ok: false, error: 'Join the conversation first' };
+    if (!(await this.validateActiveSocketSession(client))) {
+      this.clearTypingState(client);
+      return { ok: false, error: 'Session expired' };
+    }
+
+    const typing = body.typing;
+    const now = Date.now();
+    if (typing && now - (this.typingLastAt.get(client.id) ?? 0) < 500) {
+      return { ok: false, error: 'Typing update rate limited' };
+    }
+    const membership = await this.prisma.membership.findFirst({
+      where: { userId, conversationId, leftAt: null },
+      select: { conversation: { select: {
+        type: true,
+        memberships: { where: { leftAt: null, userId: { not: userId } }, select: { userId: true } },
+      } } },
+    });
+    if (!membership) {
+      this.clearTypingState(client);
+      return { ok: false, error: 'Not a conversation member' };
+    }
+    if (membership.conversation.type === 'DIRECT') {
+      const peer = membership.conversation.memberships[0];
+      if (peer) {
+        const blocked = await this.prisma.userBlock.findFirst({
+          where: { OR: [
+            { blockerId: userId, blockedId: peer.userId },
+            { blockerId: peer.userId, blockedId: userId },
+          ] },
+          select: { id: true },
+        });
+        if (blocked) {
+          this.clearTypingState(client);
+          return { ok: false, error: 'Typing updates are unavailable' };
+        }
+      }
+    }
+    if (client.data.disconnected === true || !client.rooms?.has(room)) {
+      this.clearTypingState(client);
+      return { ok: false, error: 'Session expired' };
+    }
+
+    const previousConversation = this.typingConversationBySocket.get(client.id);
+    if (previousConversation && previousConversation !== conversationId) {
+      this.clearTypingState(client);
+    }
+    const existingTimer = this.typingTimers.get(client.id);
+    if (existingTimer) clearTimeout(existingTimer);
+    if (!typing) {
+      this.typingTimers.delete(client.id);
+      this.typingConversationBySocket.delete(client.id);
+      this.typingLastAt.delete(client.id);
+      client.to(room).emit('typing:update', { conversationId, userId, username, typing: false });
+      return { ok: true, conversationId, typing: false };
+    }
+
+    this.typingLastAt.set(client.id, now);
+    this.typingConversationBySocket.set(client.id, conversationId);
+    client.to(room).emit('typing:update', { conversationId, userId, username, typing: true });
+    const timer = setTimeout(() => {
+      this.typingTimers.delete(client.id);
+      if (this.typingConversationBySocket.get(client.id) !== conversationId) return;
+      this.typingConversationBySocket.delete(client.id);
+      this.typingLastAt.delete(client.id);
+      this.server?.to(room).emit('typing:update', { conversationId, userId, username, typing: false });
+    }, 5_000);
+    timer.unref();
+    this.typingTimers.set(client.id, timer);
+    return { ok: true, conversationId, typing: true };
+  }
+
+  private clearTypingState(client: Socket) {
+    const timer = this.typingTimers.get(client.id);
+    if (timer) clearTimeout(timer);
+    this.typingTimers.delete(client.id);
+    this.typingLastAt.delete(client.id);
+    const conversationId = this.typingConversationBySocket.get(client.id);
+    this.typingConversationBySocket.delete(client.id);
+    const userId = client.data.userId as string | undefined;
+    const username = client.data.username as string | undefined;
+    if (conversationId && userId && username && this.server) {
+      this.server.to(this.room(conversationId)).emit('typing:update', {
+        conversationId, userId, username, typing: false,
+      });
+    }
   }
 
   publishMessage(conversationId: string, message: Record<string, unknown>): boolean {

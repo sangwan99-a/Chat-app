@@ -24,6 +24,7 @@ class RealtimeClient {
   final _connection = StreamController<bool>.broadcast();
   final _presenceUpdates = StreamController<Map<String, dynamic>>.broadcast();
   final _presenceSnapshots = StreamController<Map<String, dynamic>>.broadcast();
+  final _typingUpdates = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get messages => _messages.stream;
   Stream<Map<String, dynamic>> get receipts => _receipts.stream;
   Stream<Map<String, dynamic>> get messageDeletions => _messageDeletions.stream;
@@ -32,6 +33,7 @@ class RealtimeClient {
   Stream<bool> get connectionChanges => _connection.stream;
   Stream<Map<String, dynamic>> get presenceUpdates => _presenceUpdates.stream;
   Stream<Map<String, dynamic>> get presenceSnapshots => _presenceSnapshots.stream;
+  Stream<Map<String, dynamic>> get typingUpdates => _typingUpdates.stream;
 
   void connect(String conversationId) {
     if (_disposed) return;
@@ -83,6 +85,7 @@ class RealtimeClient {
       socket.on('message:receipt', (data) { if (data is Map) _receipts.add(Map<String, dynamic>.from(data)); });
       socket.on('presence:update', (data) { if (data is Map) _presenceUpdates.add(Map<String, dynamic>.from(data)); });
       socket.on('presence:snapshot', (data) { if (data is Map) _presenceSnapshots.add(Map<String, dynamic>.from(data)); });
+      socket.on('typing:update', (data) { if (data is Map) _typingUpdates.add(Map<String, dynamic>.from(data)); });
     } catch (_) {
       if (!_disposed) { _connection.add(false); _scheduleReconnect(); }
     } finally {
@@ -104,6 +107,13 @@ class RealtimeClient {
     _retryTimer = Timer(delay, () { _retryTimer = null; unawaited(_connectWithFreshToken()); });
   }
 
+  void setTyping(bool typing) {
+    final socket = _socket;
+    final conversationId = _conversationId;
+    if (_disposed || socket == null || !socket.connected || conversationId == null) return;
+    socket.emit('conversation:typing', {'conversationId': conversationId, 'typing': typing});
+  }
+
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -112,6 +122,6 @@ class RealtimeClient {
     _replaceSocket();
     _messages.close(); _receipts.close(); _messageDeletions.close();
     _reactions.close(); _pins.close(); _connection.close();
-    _presenceUpdates.close(); _presenceSnapshots.close();
+    _presenceUpdates.close(); _presenceSnapshots.close(); _typingUpdates.close();
   }
 }
