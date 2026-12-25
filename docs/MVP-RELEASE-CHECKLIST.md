@@ -14,7 +14,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Typing indicators with server-side membership/session checks and expiry.
 - [x] Reactions, message pins, deletion tombstones, 15-minute sender-only text editing, per-user conversation preferences, and scoped conversation text search.
 - [x] Blocking and privacy controls, including membership-window-bounded account exports.
-- [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, UUID route validation, and recoverable expired-upload cleanup.
+- [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, UUID route validation, and recoverable expired-upload and user-requested deletion cleanup.
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
 - [x] API container uses a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and a bounded temporary filesystem.
 - [x] API validates security-sensitive runtime configuration before opening its listener, loads local environment files before validation, and supports graceful SIGTERM/SIGINT shutdown hooks.

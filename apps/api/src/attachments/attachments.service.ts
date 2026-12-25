@@ -207,26 +207,47 @@ export class AttachmentsService {
 
   async remove(userId: string, conversationId: string, attachmentId: string) {
     this.assertEnabled();
-    await this.prisma.$transaction(async (tx) => {
-      // Hold membership authorization through the storage deletion and row
-      // removal so a departed uploader cannot delete conversation content.
+
+    // Persist deletion intent before object-storage I/O. The scheduled sweeper
+    // can recover this state if the process exits between the two operations.
+    const attachment = await this.prisma.$transaction(async (tx) => {
       const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
         WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
           AND "leftAt" IS NULL FOR SHARE`;
       if (membership.length === 0) {
         throw new ForbiddenException('You are not an active member of this conversation');
       }
-      const attachment = await tx.attachment.findFirst({
+      const existing = await tx.attachment.findFirst({
         where: { id: attachmentId, conversationId, uploaderId: userId },
-        select: { id: true, objectKey: true },
+        select: { id: true, objectKey: true, state: true },
       });
-      if (!attachment) throw new NotFoundException('Attachment not found');
-      try {
-        await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: attachment.objectKey }));
-      } catch {
-        throw new ServiceUnavailableException('Attachment storage is temporarily unavailable.');
-      }
-      await tx.attachment.delete({ where: { id: attachment.id } });
+      if (!existing) throw new NotFoundException('Attachment not found');
+
+      const claimed = await tx.attachment.updateMany({
+        where: {
+          id: attachmentId,
+          conversationId,
+          uploaderId: userId,
+          state: { in: ['PENDING', 'READY', 'DELETING'] },
+        },
+        data: { state: 'DELETING' },
+      });
+      if (claimed.count !== 1) throw new ConflictException('Attachment is already being changed.');
+      return { id: existing.id, objectKey: existing.objectKey };
+    });
+
+    try {
+      await this.s3.send(new DeleteObjectCommand({
+        Bucket: this.bucket,
+        Key: attachment.objectKey,
+      }));
+    } catch {
+      // Keep DELETING for the scheduled cleanup job to retry.
+      throw new ServiceUnavailableException('Attachment deletion is queued for retry.');
+    }
+
+    await this.prisma.attachment.deleteMany({
+      where: { id: attachment.id, uploaderId: userId, conversationId, state: 'DELETING' },
     });
     return { deleted: true, attachmentId };
   }

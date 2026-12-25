@@ -62,6 +62,81 @@ describe('AttachmentsService MVP transfer', () => {
     expect(prisma.attachment.deleteMany).not.toHaveBeenCalled();
   });
 
+  it('marks a user deletion before calling object storage and deletes the row after success', async () => {
+    const order: string[] = [];
+    const tx = {
+      $queryRaw: jest.fn().mockImplementation(async () => { order.push('membership'); return [{ id: 'member' }]; }),
+      attachment: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'file-id', objectKey: 'objects/file-id', state: 'READY' }),
+        updateMany: jest.fn().mockImplementation(async () => { order.push('claim'); return { count: 1 }; }),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => {
+      const result = await callback(tx);
+      order.push('transaction-committed');
+      return result;
+    });
+    storage.send.mockImplementation(async () => { order.push('object-deleted'); return {}; });
+    prisma.attachment.deleteMany.mockImplementation(async () => { order.push('row-deleted'); return { count: 1 }; });
+
+    await expect(service.remove(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).resolves.toEqual({ deleted: true, attachmentId: '00000000-0000-4000-8000-000000000003' });
+
+    expect(order).toEqual(['membership', 'claim', 'transaction-committed', 'object-deleted', 'row-deleted']);
+    expect(tx.attachment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: '00000000-0000-4000-8000-000000000003',
+        conversationId: '00000000-0000-4000-8000-000000000002',
+        uploaderId: '00000000-0000-4000-8000-000000000001',
+        state: { in: ['PENDING', 'READY', 'DELETING'] },
+      },
+      data: { state: 'DELETING' },
+    });
+  });
+
+  it('keeps a failed user deletion in DELETING state for the scheduled retry', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),
+      attachment: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'file-id', objectKey: 'objects/file-id', state: 'READY' }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+    storage.send.mockRejectedValue(new Error('storage unavailable'));
+
+    await expect(service.remove(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    expect(prisma.attachment.deleteMany).not.toHaveBeenCalled();
+    expect(tx.attachment.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: { state: 'DELETING' },
+    }));
+  });
+
+  it('rejects deletion when the caller is no longer an active conversation member', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      attachment: { findFirst: jest.fn(), updateMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await expect(service.remove(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toMatchObject({ status: 403 });
+
+    expect(tx.attachment.findFirst).not.toHaveBeenCalled();
+    expect(storage.send).not.toHaveBeenCalled();
+  });
+
   it('removes a claimed upload slot after its object is deleted', async () => {
     const row = { id: 'expired-id', objectKey: 'objects/expired-id' };
     const tx = {
