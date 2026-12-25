@@ -34,6 +34,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _typingSubscription;
   final List<Map<String, dynamic>> _messages = [];
   final Map<String, GlobalKey> _messageKeys = {};
+  final ScrollController _messageScrollController = ScrollController();
   List<Map<String, dynamic>> _pinnedMessages = [];
   bool _loadingPinned = false;
   late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
@@ -514,7 +515,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         );
         return;
       }
-      _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
+      _messageScrollController.dispose();
+    _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
       setState(() => _selectedAttachment = file);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -799,6 +801,19 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     }
     if (!mounted) return;
     final key = _messageKeys[messageId];
+    if (key != null && key.currentContext == null && _messageScrollController.hasClients) {
+      await _messageScrollController.animateTo(0,
+        duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
+      await WidgetsBinding.instance.endOfFrame;
+      while (key.currentContext == null && _messageScrollController.hasClients
+          && _messageScrollController.position.pixels < _messageScrollController.position.maxScrollExtent) {
+        final position = _messageScrollController.position;
+        await _messageScrollController.animateTo(
+          (position.pixels + 500).clamp(0.0, position.maxScrollExtent),
+          duration: const Duration(milliseconds: 100), curve: Curves.linear);
+        await WidgetsBinding.instance.endOfFrame;
+      }
+    }
     if (key == null || key.currentContext == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('That message is outside the loaded history window.')));
@@ -986,6 +1001,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             }
             if (_messages.isEmpty) return const Center(child: Text('No messages yet.'));
             return ListView.builder(
+              controller: _messageScrollController,
               padding: const EdgeInsets.all(16),
               itemCount: _messages.length + (_hasMoreHistory ? 1 : 0),
               itemBuilder: (context, index) {
