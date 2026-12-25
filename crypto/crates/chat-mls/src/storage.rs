@@ -254,6 +254,15 @@ mod tests {
     }
 
     #[test]
+    fn deleting_an_absent_group_is_idempotent() {
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![23]).unwrap();
+        assert!(store.delete_group(&id).is_ok());
+        assert!(store.delete_group(&id).is_ok());
+        assert!(store.load_group(&id).unwrap().is_none());
+    }
+
+    #[test]
     fn replay_markers_are_scoped_to_their_group() {
         let store = MemoryStore::default();
         let first = MlsGroupId::new(vec![21]).unwrap();
