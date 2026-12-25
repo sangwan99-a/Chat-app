@@ -278,6 +278,20 @@ export class MessagesService {
 
     const deletedAt = new Date();
     const changed = await this.prisma.$transaction(async (tx) => {
+      // Serialize deletion with membership departure and all message mutations.
+      // The membership lock prevents a user who has just left from deleting;
+      // the message lock ensures reactions/pins cannot race the tombstone.
+      const activeMembership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (activeMembership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      const activeMessage = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
+        WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
+          AND "senderId" = ${userId}::uuid AND "deletedAt" IS NULL FOR UPDATE`;
+      if (activeMessage.length === 0) return 0;
+
       const result = await tx.message.updateMany({
         where: { id: messageId, conversationId, senderId: userId, deletedAt: null },
         data: { deletedAt, ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
