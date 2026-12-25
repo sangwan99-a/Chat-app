@@ -153,6 +153,26 @@ describe('MlsRelayService', () => {
     expect(tx.mlsRelayEvent.create).not.toHaveBeenCalled();
   });
 
+  it('fails closed when an idempotent retry finds an oversized stored event', async () => {
+    const oversized = Buffer.alloc(256 * 1024 + 1, 0x5a);
+    tx.mlsRelayEvent.findFirst.mockResolvedValueOnce({
+      id: 'event-oversized-retry',
+      conversationId: '00000000-0000-4000-8000-000000000020',
+      senderId: 'user-1',
+      senderDeviceId: dto.senderDeviceId,
+      clientEventId: dto.clientEventId,
+      eventType: dto.eventType,
+      epoch: dto.epoch,
+      payloadSha256: createHash('sha256').update(oversized).digest('hex'),
+      payload: oversized,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    });
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(tx.mlsRelayEvent.create).not.toHaveBeenCalled();
+  });
+
   it('rejects reuse of a client-event ID with different bytes', async () => {
     tx.mlsRelayEvent.findFirst.mockResolvedValueOnce({
       id: 'event-1', senderId: 'user-1', senderDeviceId: dto.senderDeviceId,

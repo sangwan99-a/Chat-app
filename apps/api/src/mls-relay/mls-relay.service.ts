@@ -77,8 +77,12 @@ export class MlsRelayService {
           },
         });
         if (prior) {
+          // Validate persisted bytes before interpreting an idempotent mismatch.
+          // Corrupt server state is an availability/integrity failure, not a
+          // client-side ID conflict.
+          const wireEvent = this.toWireEvent(prior);
           if (this.matchesPublish(prior, userId, dto.senderDeviceId, dto, digest, payload)) {
-            return this.toWireEvent(prior);
+            return wireEvent;
           }
           throw new ConflictException('This MLS client event ID has already been used for different content.');
         }
@@ -137,8 +141,11 @@ export class MlsRelayService {
             },
           });
         });
-        if (prior && this.matchesPublish(prior, userId, dto.senderDeviceId, dto, digest, payload)) {
-          return this.toWireEvent(prior);
+        if (prior) {
+          const wireEvent = this.toWireEvent(prior);
+          if (this.matchesPublish(prior, userId, dto.senderDeviceId, dto, digest, payload)) {
+            return wireEvent;
+          }
         }
         throw new ConflictException('This MLS client event ID has already been used for different content.');
       }
