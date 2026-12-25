@@ -163,6 +163,14 @@ mod tests {
     }
 
     #[test]
+    fn accepts_serialized_state_at_exact_size_limit() {
+        let id = MlsGroupId::new(vec![3, 4]).unwrap();
+        let state = vec![7; MAX_GROUP_STATE_BYTES];
+        let snapshot = MlsGroupSnapshot::new(id, 0, state).unwrap();
+        assert_eq!(snapshot.serialized_state().len(), MAX_GROUP_STATE_BYTES);
+    }
+
+    #[test]
     fn rejects_empty_and_oversized_serialized_state() {
         let id = MlsGroupId::new(vec![1, 2, 3]).unwrap();
         assert!(matches!(MlsGroupSnapshot::new(id.clone(), 0, vec![]), Err(StoreError::InvalidStateSize)));
