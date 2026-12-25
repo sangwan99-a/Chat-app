@@ -4,7 +4,7 @@
 //! container. Callers must authenticate and attest the account/device binding
 //! before publishing its KeyPackages or accepting it as a trusted peer.
 
-use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite};
+use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 
@@ -35,4 +35,21 @@ pub fn create_basic_credential(
         credential: credential.into(),
         signature_key: signer.public().into(),
     }, signer))
+}
+
+/// Builds a one-time-use KeyPackage for the shared application ciphersuite.
+/// The caller must publish it only through the authenticated, gated relay.
+pub fn build_key_package(
+    provider: &OpenMlsRustCrypto,
+    signer: &SignatureKeyPair,
+    credential: CredentialWithKey,
+) -> Result<KeyPackageBundle, IdentityError> {
+    KeyPackage::builder()
+        .build(
+            Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519,
+            provider,
+            signer,
+            credential,
+        )
+        .map_err(|_| IdentityError::KeyGenerationFailed)
 }
