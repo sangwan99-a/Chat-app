@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service';
 
 export const ATTACHMENT_S3 = Symbol('ATTACHMENT_S3');
+export const ATTACHMENT_PUBLIC_S3 = Symbol('ATTACHMENT_PUBLIC_S3');
 const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
 const USER_QUOTA_BYTES = 500 * 1024 * 1024;
 const UPLOAD_TTL_SECONDS = 15 * 60;
@@ -22,6 +23,7 @@ export class AttachmentsService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
     @Inject(ATTACHMENT_S3) private readonly s3: S3Client,
+    @Inject(ATTACHMENT_PUBLIC_S3) private readonly publicS3: S3Client,
   ) {}
 
   private get bucket(): string {
@@ -79,7 +81,7 @@ export class AttachmentsService {
     });
 
     try {
-      const uploadUrl = await getSignedUrl(this.s3, new PutObjectCommand({
+      const uploadUrl = await getSignedUrl(this.publicS3, new PutObjectCommand({
         Bucket: this.bucket,
         Key: `objects/${result.id}`,
         ContentType: 'application/octet-stream',
@@ -152,7 +154,7 @@ export class AttachmentsService {
         select: { objectKey: true, sizeBytes: true },
       });
       if (!attachment) throw new NotFoundException('Attachment not found');
-      const downloadUrl = await getSignedUrl(this.s3, new GetObjectCommand({
+      const downloadUrl = await getSignedUrl(this.publicS3, new GetObjectCommand({
         Bucket: this.bucket, Key: attachment.objectKey,
       }), { expiresIn: DOWNLOAD_TTL_SECONDS });
       return { downloadUrl, sizeBytes: Number(attachment.sizeBytes) };

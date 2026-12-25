@@ -12,7 +12,7 @@ describe('AttachmentsService MVP transfer', () => {
       key === 'ATTACHMENTS_ENABLED' ? 'true' :
       key === 'S3_ENDPOINT' || key === 'S3_ACCESS_KEY' || key === 'S3_SECRET_KEY'
         ? 'configured' : undefined);
-    service = new AttachmentsService(prisma as never, config as never, {} as never);
+    service = new AttachmentsService(prisma as never, config as never, {} as never, {} as never);
   });
 
   it('requires the attachment feature switch', async () => {
