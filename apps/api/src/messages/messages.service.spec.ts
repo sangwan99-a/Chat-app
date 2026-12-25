@@ -305,6 +305,7 @@ describe('MessagesService', () => {
     });
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'user-1' }])
       .mockResolvedValueOnce([{ id: 'installation-1' }])
       .mockResolvedValueOnce([]);
 
@@ -374,6 +375,7 @@ describe('MessagesService', () => {
     ));
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'user-1' }])
       .mockResolvedValueOnce([{ id: 'installation-1' }])
       .mockResolvedValueOnce([]);
 
