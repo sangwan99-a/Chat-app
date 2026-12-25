@@ -16,13 +16,8 @@ class MemorySecureKeyValueStore implements SecureKeyValueStore {
   Future<void> delete({required String key}) async {
     values.remove(key);
   }
-  test('reuses a pending message ID for the same payload across retries', () async {
-    final pending = SecurePendingMessageStore(storage: storage);
-    final first = await pending.getOrCreate('conversation-a', 'hello');
-    final retry = await pending.getOrCreate('conversation-a', 'hello');
+}
 
-    expect(retry, first);
-    expect(first, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}
 void main() {
   late MemorySecureKeyValueStore storage;
   late SecureConversationDraftStore drafts;
@@ -56,7 +51,7 @@ void main() {
 
   test('saving whitespace removes the stored draft', () async {
     await drafts.save('conversation-a', 'Draft');
-    await drafts.save('conversation-a', '  \n  ');
+    await drafts.save('conversation-a', '  \\n  ');
     expect(await drafts.read('conversation-a'), isNull);
   });
 
@@ -68,8 +63,14 @@ void main() {
     expect(() => drafts.read('  '), throwsArgumentError);
     expect(storage.values, isEmpty);
   });
-}
-)));
+
+  test('reuses a pending message ID for the same payload across retries', () async {
+    final pending = SecurePendingMessageStore(storage: storage);
+    final first = await pending.getOrCreate('conversation-a', 'hello');
+    final retry = await pending.getOrCreate('conversation-a', 'hello');
+
+    expect(retry, first);
+    expect(first, matches(RegExp(r'^[A-Za-z0-9_-]{8,64}$')));
   });
 
   test('creates a new pending ID when the payload changes', () async {
@@ -87,53 +88,5 @@ void main() {
     final next = await pending.getOrCreate('conversation-a', 'hello');
 
     expect(next, isNot(first));
-  });
-
-}
-
-void main() {
-  late MemorySecureKeyValueStore storage;
-  late SecureConversationDraftStore drafts;
-
-  setUp(() {
-    storage = MemorySecureKeyValueStore();
-    drafts = SecureConversationDraftStore(storage: storage);
-  });
-
-  test('stores and restores drafts under conversation-scoped secure keys', () async {
-    await drafts.save('conversation-a', 'A private unsent note');
-    await drafts.save('conversation-b', 'Another draft');
-
-    expect(await drafts.read('conversation-a'), 'A private unsent note');
-    expect(await drafts.read('conversation-b'), 'Another draft');
-    expect(storage.values.keys, containsAll([
-      'chat.draft.conversation-a',
-      'chat.draft.conversation-b',
-    ]));
-  });
-
-  test('clearing one draft does not affect another conversation', () async {
-    await drafts.save('conversation-a', 'Keep this');
-    await drafts.save('conversation-b', 'Remove this');
-
-    await drafts.clear('conversation-b');
-
-    expect(await drafts.read('conversation-a'), 'Keep this');
-    expect(await drafts.read('conversation-b'), isNull);
-  });
-
-  test('saving whitespace removes the stored draft', () async {
-    await drafts.save('conversation-a', 'Draft');
-    await drafts.save('conversation-a', '  \n  ');
-    expect(await drafts.read('conversation-a'), isNull);
-  });
-
-  test('rejects oversized drafts and invalid conversation identifiers', () async {
-    await expectLater(
-      drafts.save('conversation-a', 'x' * 4001),
-      throwsArgumentError,
-    );
-    expect(() => drafts.read('  '), throwsArgumentError);
-    expect(storage.values, isEmpty);
   });
 }
