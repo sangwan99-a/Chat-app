@@ -324,3 +324,23 @@ class MlsRelayEvent {
     }
   }
 }
+
+
+/// One bounded page from the MLS control-event relay. The cursor is opaque;
+/// callers should pass it unchanged to the next request.
+class MlsRelayEventPage {
+  MlsRelayEventPage({
+    required List<MlsRelayEvent> events,
+    required this.nextCursor,
+  }) : events = List.unmodifiable(events) {
+    if (nextCursor != null && !_isSafeMlsId(nextCursor)) {
+      throw ArgumentError.value(nextCursor, 'nextCursor', 'Invalid relay cursor.');
+    }
+    if (this.events.length > 50) {
+      throw ArgumentError('An MLS relay page cannot contain more than 50 events.');
+    }
+  }
+
+  final List<MlsRelayEvent> events;
+  final String? nextCursor;
+}

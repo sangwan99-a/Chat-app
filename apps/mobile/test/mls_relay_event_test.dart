@@ -25,6 +25,22 @@ void main() {
     expect(event.payload, bytes);
   });
 
+  test('relay page preserves an opaque cursor and immutable event list', () {
+    final page = MlsRelayEventPage(
+      events: const [],
+      nextCursor: 'cursor_123',
+    );
+    expect(page.events, isEmpty);
+    expect(page.nextCursor, 'cursor_123');
+  });
+
+  test('rejects an invalid relay page cursor', () {
+    expect(() => MlsRelayEventPage(
+      events: const [],
+      nextCursor: 'cursor with spaces',
+    ), throwsArgumentError);
+  });
+
   test('rejects a relay payload with a mismatched digest', () {
     expect(() => MlsRelayEvent(
       id: 'event-uuid-000000000000000000000000',
