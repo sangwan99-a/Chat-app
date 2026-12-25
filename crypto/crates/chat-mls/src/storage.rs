@@ -157,6 +157,12 @@ mod tests {
     }
 
     #[test]
+    fn accepts_group_id_at_exact_size_limit() {
+        let id = MlsGroupId::new(vec![1; MAX_GROUP_ID_BYTES]).unwrap();
+        assert_eq!(id.as_bytes().len(), MAX_GROUP_ID_BYTES);
+    }
+
+    #[test]
     fn rejects_empty_and_oversized_group_ids() {
         assert_eq!(MlsGroupId::new(vec![]), Err(StoreError::InvalidGroupId));
         assert_eq!(MlsGroupId::new(vec![1; MAX_GROUP_ID_BYTES + 1]), Err(StoreError::InvalidGroupId));
