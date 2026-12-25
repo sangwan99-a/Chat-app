@@ -62,12 +62,19 @@ pub enum StoreCommitResult { Committed, RevisionConflict, AlreadyProcessed }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StoreError {
+    /// Group identifiers must be non-empty and within the protocol boundary.
     InvalidGroupId,
+    /// Replay identifiers must be non-empty and bounded.
     InvalidEnvelopeId,
+    /// Serialized MLS state is empty or exceeds the configured bound.
     InvalidStateSize,
+    /// The monotonic revision cannot be incremented safely.
     RevisionOverflow,
+    /// The backing store is unavailable or its synchronization failed.
     BackendUnavailable,
+    /// Stored state failed its authenticated integrity check.
     IntegrityFailure,
+    /// The store detected an attempt to restore an older committed revision.
     RollbackDetected,
 }
 
