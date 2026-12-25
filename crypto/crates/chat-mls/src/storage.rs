@@ -212,6 +212,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_revision_overflow_without_writing_state_or_replay_marker() {
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![11]).unwrap();
+        assert_eq!(store.commit_group_state(&id, u64::MAX, b"state", b"env-overflow").unwrap(), StoreCommitResult::RevisionConflict);
+        assert!(store.load_group(&id).unwrap().is_none());
+        assert!(!store.has_processed_envelope(&id, b"env-overflow").unwrap());
+    }
+
+    #[test]
     fn deleting_group_also_deletes_replay_markers() {
         let store = MemoryStore::default();
         let id = MlsGroupId::new(vec![10]).unwrap();
