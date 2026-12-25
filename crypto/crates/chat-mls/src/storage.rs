@@ -445,4 +445,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); assert!(!store.has_processed_envelope(&id,b"unseen").unwrap());
     }
 
+    #[test]
+    fn delete_removes_group_snapshot() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![44]).unwrap(); store.commit_group_state(&id,0,b"state",b"event").unwrap(); store.delete_group(&id).unwrap(); assert!(store.load_group(&id).unwrap().is_none());
+    }
+
 }
