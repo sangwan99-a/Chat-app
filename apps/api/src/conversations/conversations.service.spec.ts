@@ -47,14 +47,21 @@ describe('ConversationsService group management', () => {
       { id: 'conversation-b', type: ConversationType.GROUP, title: 'Team', createdAt: timestamp, updatedAt: timestamp, memberships: [], messages: [] },
     ]);
     prisma.membership.findMany.mockResolvedValue([]);
-    prisma.$queryRaw.mockResolvedValue([
-      { conversationId: 'conversation-a', unreadCount: 4n },
-    ]);
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-owner' }, { id: 'membership-owner-2' }])
+      .mockResolvedValueOnce([{ conversationId: 'conversation-a', unreadCount: 4n }]);
 
     const result = await service.listMine(ownerId);
 
     expect(result.conversations.map((item: any) => item.unreadCount)).toEqual([4, 0]);
     expect(prisma.$queryRaw).toHaveBeenCalled();
+  });
+
+  it('does not list conversations after all active memberships have ended', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.listMine(ownerId)).resolves.toEqual({ conversations: [] });
+    expect(prisma.conversation.findMany).not.toHaveBeenCalled();
+    expect(prisma.membership.findMany).not.toHaveBeenCalled();
   });
 
   it('updates archive and mute preferences only for the caller active membership', async () => {

@@ -80,7 +80,13 @@ export class ConversationsService {
   }
 
   async listMine(userId: string) {
-    const conversations = await this.prisma.conversation.findMany({
+    return this.prisma.$transaction(async (tx) => {
+      // Keep every active membership stable until the conversation list,
+      // participant previews, preferences and unread counts are assembled.
+      const activeMemberships = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "userId" = ${userId}::uuid AND "leftAt" IS NULL FOR SHARE`;
+      if (activeMemberships.length === 0) return { conversations: [] };
+    const conversations = await tx.conversation.findMany({
       where: { memberships: { some: { userId, leftAt: null } } },
       orderBy: { updatedAt: 'desc' },
       select: {
@@ -95,13 +101,13 @@ export class ConversationsService {
     });
     const conversationIds = conversations.map((item: any) => item.id);
     const [preferences, unreadRows] = await Promise.all([
-      this.prisma.membership.findMany({
+      tx.membership.findMany({
         where: { userId, leftAt: null, conversationId: { in: conversationIds } },
         select: { conversationId: true, role: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
       }),
       conversationIds.length === 0
         ? Promise.resolve([] as Array<{ conversationId: string; unreadCount: bigint }>)
-        : this.prisma.$queryRaw<Array<{ conversationId: string; unreadCount: bigint }>>`
+        : tx.$queryRaw<Array<{ conversationId: string; unreadCount: bigint }>>`
           SELECT m."conversationId" AS "conversationId", COUNT(*)::bigint AS "unreadCount"
           FROM "Message" m
           INNER JOIN "Membership" member
@@ -137,6 +143,7 @@ export class ConversationsService {
       return bPinned - aPinned || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
     return { conversations: result };
+    });
   }
 
   async updatePreferences(userId: string, conversationId: string, archived?: boolean, mutedUntil?: string | null, pinned?: boolean) {
