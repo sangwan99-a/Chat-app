@@ -64,3 +64,8 @@ E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachm
 - The private-material vault now accepts 1 byte through 1 MiB per record, rejects oversized writes before encoding, and rejects oversized/non-canonical persisted Base64 before returning bytes.
 - Added boundary regression coverage for 256 KiB application/control messages, 24 KiB KeyPackages, 16 MiB group snapshots, credential expiry, relay UUIDs/epochs/timestamps/cursors, and vault storage corruption/size/scope behavior.
 - These are client-side input and storage-boundary improvements only. They do not implement an OpenMLS runtime, server credential attestation, or production key custody.
+
+
+## Shared OpenMLS operation core
+
+The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS implementation. It provides real local BasicCredential/signing-key creation, serialized KeyPackage generation, group creation, Welcome-based group join (with ratchet tree), member addition with serialized Welcome/Commit output, explicit pending-Commit merge, and MLS application-message protect/unprotect. The API is deliberately Rust-only and is not wired to Flutter or any production transport. BasicCredential identities are not server-attested; group state is not persisted by this layer. Treat the core as an implementation milestone, not production E2EE readiness.

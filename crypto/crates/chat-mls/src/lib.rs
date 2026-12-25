@@ -80,9 +80,11 @@ pub enum EnvelopeError {
 pub enum TargetPlatform { Android, Ios, Web, Windows, Macos, Linux }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineStatus { NotIntegrated }
+pub enum EngineStatus { RustCoreAvailableNotProductionReady }
 
-pub const fn engine_status() -> EngineStatus { EngineStatus::NotIntegrated }
+/// The shared Rust OpenMLS operations exist, but platform bindings, durable
+/// storage, identity attestation and release verification are still absent.
+pub const fn engine_status() -> EngineStatus { EngineStatus::RustCoreAvailableNotProductionReady }
 
 #[cfg(test)]
 mod tests {
@@ -183,8 +185,8 @@ mod tests {
     }
 
     #[test]
-    fn engine_does_not_claim_production_readiness() {
-        assert_eq!(engine_status(), EngineStatus::NotIntegrated);
+    fn engine_reports_rust_core_without_claiming_production_readiness() {
+        assert_eq!(engine_status(), EngineStatus::RustCoreAvailableNotProductionReady);
     }
 
     #[test]
