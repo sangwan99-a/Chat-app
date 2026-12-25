@@ -241,18 +241,22 @@ class ChatApi {
     if (normalized.isEmpty || normalized.length > 4000) {
       throw const ChatApiException('Message must contain 1 to 4000 characters.');
     }
-    // Callers should retain this ID with a pending message and pass it again
-    // when retrying after a timeout or lost response. The server deduplicates
-    // by sender, conversation, and this stable client-generated identifier.
+    // Retain this ID with a pending message and reuse it after uncertain sends.
     final idempotencyId = clientMessageId ?? _newUuidV4();
-    if (!RegExp(r'^[A-Za-z0-9_-]{8,64}
+    if (!RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(idempotencyId)) {
+      throw const ChatApiException('Message retry ID must contain 8 to 64 safe characters.');
+    }
+    final result = await _request('POST', _messagePath(conversationId), body: {
+      'clientMessageId': idempotencyId,
+      'kind': kind,
+      'content': normalized,
+    });
     final message = result['message'];
     if (message is! Map<String, dynamic>) {
       throw const ChatApiException('The server returned an invalid message.');
     }
     return message;
   }
-
   Future<Map<String, dynamic>> editMessage({required String conversationId,
     required String messageId, required String content}) async {
     final normalized = content.trim();
