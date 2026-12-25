@@ -13,10 +13,15 @@ pub const MAX_KEY_PACKAGE_BYTES: usize = 24 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentityError {
+    /// The supplied opaque account/device identity is empty or too large.
     InvalidIdentity,
+    /// OpenMLS could not create the required Ed25519 signing key.
     KeyGenerationFailed,
+    /// The provider rejected storage of the newly created signing key.
     KeyStorageFailed,
+    /// OpenMLS could not initialize a local MLS group.
     GroupCreationFailed,
+    /// Serialized KeyPackage bytes violate the shared relay boundary.
     InvalidKeyPackageSize,
 }
 
