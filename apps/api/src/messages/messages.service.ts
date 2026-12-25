@@ -98,7 +98,7 @@ export class MessagesService {
     // the block row while the locks are held until this write commits.
     await tx.$queryRaw`SELECT "id" FROM "User"
       WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-      ORDER BY "id" FOR UPDATE`;
+      ORDER BY "id" FOR SHARE`;
     const block = await tx.userBlock.findFirst({
       where: { OR: [
         { blockerId: userId, blockedId: peer.userId },
@@ -172,10 +172,10 @@ export class MessagesService {
         if (peer) {
           await tx.$queryRaw`SELECT "id" FROM "User"
             WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-            ORDER BY "id" FOR UPDATE`;
+            ORDER BY "id" FOR SHARE`;
         } else {
           await tx.$queryRaw`SELECT "id" FROM "User"
-            WHERE "id" = ${userId}::uuid FOR UPDATE`;
+            WHERE "id" = ${userId}::uuid FOR SHARE`;
         }
 
         const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
@@ -271,10 +271,10 @@ export class MessagesService {
           if (peer) {
             await tx.$queryRaw`SELECT "id" FROM "User"
               WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-              ORDER BY "id" FOR UPDATE`;
+              ORDER BY "id" FOR SHARE`;
           } else {
             await tx.$queryRaw`SELECT "id" FROM "User"
-              WHERE "id" = ${userId}::uuid FOR UPDATE`;
+              WHERE "id" = ${userId}::uuid FOR SHARE`;
           }
           const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
             WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
