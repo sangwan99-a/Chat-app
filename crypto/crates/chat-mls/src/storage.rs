@@ -95,7 +95,7 @@ pub fn validate_envelope_id(envelope_id: &[u8]) -> Result<(), StoreError> {
 mod tests {
     use super::*;
     use std::collections::{HashMap, HashSet};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     #[derive(Default)]
     struct MemoryStore {
@@ -209,6 +209,22 @@ mod tests {
         assert_eq!(snapshot.revision(), 1);
         assert_eq!(snapshot.serialized_state(), b"first");
         assert!(!store.has_processed_envelope(&id, b"env-b").unwrap());
+    }
+
+    #[test]
+    fn concurrent_initial_commits_allow_only_one_winner() {
+        let store = Arc::new(MemoryStore::default());
+        let id = MlsGroupId::new(vec![13]).unwrap();
+        let a_store = Arc::clone(&store);
+        let a_id = id.clone();
+        let a = std::thread::spawn(move || a_store.commit_group_state(&a_id, 0, b"state-a", b"env-a").unwrap());
+        let b_store = Arc::clone(&store);
+        let b_id = id.clone();
+        let b = std::thread::spawn(move || b_store.commit_group_state(&b_id, 0, b"state-b", b"env-b").unwrap());
+        let results = [a.join().unwrap(), b.join().unwrap()];
+        assert_eq!(results.iter().filter(|r| **r == StoreCommitResult::Committed).count(), 1);
+        assert_eq!(results.iter().filter(|r| **r == StoreCommitResult::RevisionConflict).count(), 1);
+        assert_eq!(store.load_group(&id).unwrap().unwrap().revision(), 1);
     }
 
     #[test]
