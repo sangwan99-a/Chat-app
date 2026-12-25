@@ -9,7 +9,7 @@
 
 ## One-command local setup
 
-The setup scripts generate the internal JWT signing secret locally, create ignored `.env` files, start the local containers, install dependencies, apply migrations, build and test the API, and run Flutter analysis/tests. They do not create external accounts or require API keys.
+The setup scripts generate the internal JWT signing secret locally, create ignored `.env` files, start PostgreSQL, Redis and MinIO (without starting the optional API container), install dependencies, apply migrations, build and test the API, and run Flutter analysis/tests. They do not create external accounts or require API keys.
 
 Windows PowerShell:
 
@@ -37,7 +37,7 @@ npm install
 npm run start:dev
 ```
 
-Liveness check: `GET http://localhost:3000/api/v1/health`. Readiness check: `GET http://localhost:3000/api/v1/health/ready`; it returns HTTP 503 unless both PostgreSQL and Redis are reachable.
+Liveness check: `GET http://localhost:3000/api/v1/health`. Readiness check: `GET http://localhost:3000/api/v1/health/ready`; it returns HTTP 503 unless both PostgreSQL and Redis are reachable. For a fully containerized API instead of the local Node process, use the [Docker deployment guide](DOCKER-DEPLOYMENT.md) and `docker compose up --build -d`.
 
 Before running the API, generate the Prisma client and apply migrations after the schema is finalized:
 

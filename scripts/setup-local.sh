@@ -36,7 +36,7 @@ fi
 cp .env apps/api/.env
 
 # Wait for PostgreSQL and Redis health checks before Prisma or API work starts.
-docker compose up -d --wait --wait-timeout 120
+docker compose up -d --wait --wait-timeout 120 postgres redis minio minio-init
 
 (
   cd apps/api

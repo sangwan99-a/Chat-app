@@ -37,7 +37,7 @@ The project follows a zero-cost, no-new-account rule: no paid services, required
 
 ## Getting started
 
-The local setup scripts generate the missing Flutter platform runners and wait for healthy local services before migrations/tests. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The file-transfer setup and behavior are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
+The local setup scripts generate the missing Flutter platform runners and wait for healthy local services before migrations/tests. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, [docs/DOCKER-DEPLOYMENT.md](docs/DOCKER-DEPLOYMENT.md) for the full containerized backend, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The file-transfer setup and behavior are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md).
 
 ## Security
 
