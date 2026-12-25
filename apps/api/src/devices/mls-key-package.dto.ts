@@ -10,3 +10,11 @@ export class PublishMlsKeyPackagesDto {
   @MaxLength(32768, { each: true })
   keyPackages!: string[];
 }
+
+
+export class ClaimMlsKeyPackageDto {
+  @IsString()
+  @Length(8, 64)
+  @Matches(/^[A-Za-z0-9_-]+$/)
+  claimId!: string;
+}

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { PublishMlsKeyPackagesDto } from './mls-key-package.dto';
 
@@ -50,46 +51,72 @@ export class MlsKeyPackagesService {
     });
   }
 
-  async claimForUser(username: string) {
+  async claimForUser(username: string, requesterUserId: string, claimId: string) {
     const user = await this.prisma.user.findUnique({ where: { username }, select: { id: true } });
     if (!user) throw new NotFoundException('User not found');
 
-    // Claim is a conditional update inside a transaction: concurrent callers
-    // cannot consume the same one-time KeyPackage successfully.
-    return this.prisma.$transaction(async (tx) => {
-      const candidate = await tx.mlsKeyPackage.findFirst({
-        where: {
-          consumedAt: null,
-          expiresAt: { gt: new Date() },
-          device: {
-            userId: user.id,
-            revokedAt: null,
-            installation: { is: { revokedAt: null } },
-          },
-        },
-        orderBy: { createdAt: 'asc' },
-        select: { id: true, deviceId: true, serializedPackage: true, packageHash: true },
-      });
-      if (!candidate) throw new NotFoundException('No available MLS KeyPackage for this user');
-
-      const claimed = await tx.mlsKeyPackage.updateMany({
-        where: {
-          id: candidate.id,
-          consumedAt: null,
-          expiresAt: { gt: new Date() },
-          device: { is: { revokedAt: null, installation: { is: { revokedAt: null } } } },
-        },
-        data: { consumedAt: new Date() },
-      });
-      if (claimed.count !== 1) throw new ConflictException('MLS KeyPackage was claimed concurrently; retry');
-      return {
-        deviceId: candidate.deviceId,
-        packageId: candidate.id,
-        packageHash: candidate.packageHash,
-        keyPackage: Buffer.from(candidate.serializedPackage).toString('base64'),
-      };
+    const readExisting = async (client: typeof this.prisma) => client.mlsKeyPackage.findFirst({
+      where: { claimedByUserId: requesterUserId, claimId },
+      select: {
+        id: true, deviceId: true, packageHash: true, serializedPackage: true,
+        device: { select: { userId: true } },
+      },
     });
+    const toResult = (record: NonNullable<Awaited<ReturnType<typeof readExisting>>>) => ({
+      deviceId: record.deviceId,
+      packageId: record.id,
+      packageHash: record.packageHash,
+      keyPackage: Buffer.from(record.serializedPackage).toString('base64'),
+    });
+    const recover = async () => {
+      const prior = await readExisting(this.prisma);
+      if (!prior) return null;
+      if (prior.device.userId !== user.id) {
+        throw new ConflictException('This claim ID has already been used for another recipient.');
+      }
+      return toResult(prior);
+    };
+
+    const prior = await recover();
+    if (prior) return prior;
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const candidate = await tx.mlsKeyPackage.findFirst({
+          where: {
+            consumedAt: null,
+            expiresAt: { gt: new Date() },
+            device: { userId: user.id, revokedAt: null, installation: { is: { revokedAt: null } } },
+          },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, deviceId: true, serializedPackage: true, packageHash: true },
+        });
+        if (!candidate) throw new NotFoundException('No available MLS KeyPackage for this user');
+
+        const claimed = await tx.mlsKeyPackage.updateMany({
+          where: {
+            id: candidate.id, consumedAt: null, expiresAt: { gt: new Date() },
+            device: { is: { revokedAt: null, installation: { is: { revokedAt: null } } } },
+          },
+          data: { consumedAt: new Date(), claimedByUserId: requesterUserId, claimId },
+        });
+        if (claimed.count !== 1) {
+          throw new ConflictException('MLS KeyPackage was claimed concurrently; retry with the same claim ID.');
+        }
+        return {
+          deviceId: candidate.deviceId, packageId: candidate.id, packageHash: candidate.packageHash,
+          keyPackage: Buffer.from(candidate.serializedPackage).toString('base64'),
+        };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const recovered = await recover();
+        if (recovered) return recovered;
+      }
+      throw error;
+    }
   }
+
   @Cron(CronExpression.EVERY_HOUR)
   async purgeExpiredPackages(): Promise<void> {
     const now = new Date();
