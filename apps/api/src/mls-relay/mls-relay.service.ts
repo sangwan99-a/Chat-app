@@ -125,38 +125,43 @@ export class MlsRelayService {
 
   async list(userId: string, conversationId: string, after?: string) {
     this.assertEnabled();
-    const membership = await this.prisma.membership.findFirst({
-      where: { conversationId, userId, leftAt: null },
-      select: { id: true },
-    });
-    if (!membership) throw new ForbiddenException('You are not an active member of this conversation.');
+    return this.prisma.$transaction(async (tx) => {
+      // Keep membership active for the entire page read. A concurrent leave
+      // or removal must wait until this bounded read completes.
+      const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (membership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation.');
+      }
 
-    let cursor: { id: string } | undefined;
-    if (after) {
-      const found = await this.prisma.mlsRelayEvent.findFirst({
-        where: { id: after, conversationId },
-        select: { id: true },
+      let cursor: { id: string } | undefined;
+      if (after) {
+        const found = await tx.mlsRelayEvent.findFirst({
+          where: { id: after, conversationId },
+          select: { id: true },
+        });
+        if (!found) throw new NotFoundException('MLS relay cursor was not found.');
+        cursor = { id: found.id };
+      }
+      const rows = await tx.mlsRelayEvent.findMany({
+        where: { conversationId },
+        ...(cursor ? { cursor, skip: 1 } : {}),
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        take: 51,
+        select: {
+          id: true, conversationId: true, senderId: true, senderDeviceId: true,
+          clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
+          payload: true, createdAt: true,
+        },
       });
-      if (!found) throw new NotFoundException('MLS relay cursor was not found.');
-      cursor = { id: found.id };
-    }
-    const rows = await this.prisma.mlsRelayEvent.findMany({
-      where: { conversationId },
-      ...(cursor ? { cursor, skip: 1 } : {}),
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: 51,
-      select: {
-        id: true, conversationId: true, senderId: true, senderDeviceId: true,
-        clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
-        payload: true, createdAt: true,
-      },
+      const hasMore = rows.length > 50;
+      const page = hasMore ? rows.slice(0, 50) : rows;
+      return {
+        events: page.map((row) => this.toWireEvent(row)),
+        nextCursor: hasMore ? page[page.length - 1].id : null,
+      };
     });
-    const hasMore = rows.length > 50;
-    const page = hasMore ? rows.slice(0, 50) : rows;
-    return {
-      events: page.map((row) => this.toWireEvent(row)),
-      nextCursor: hasMore ? page[page.length - 1].id : null,
-    };
   }
 
   private matchesPublish(
