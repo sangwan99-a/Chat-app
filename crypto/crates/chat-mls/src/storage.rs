@@ -465,4 +465,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let id=MlsGroupId::new(b"opaque-id".to_vec()).unwrap(); let snapshot=MlsGroupSnapshot::new(id,7,b"private-state-bytes".to_vec()).unwrap(); let rendered=format!("{snapshot:?}"); assert!(!rendered.contains("private-state-bytes")); assert!(rendered.contains("[opaque]"));
     }
 
+    #[test]
+    fn snapshot_accessors_preserve_revision_and_state() {
+        let id=MlsGroupId::new(vec![46]).unwrap(); let snapshot=MlsGroupSnapshot::new(id.clone(),9,b"opaque".to_vec()).unwrap(); assert_eq!(snapshot.group_id(),&id); assert_eq!(snapshot.revision(),9); assert_eq!(snapshot.serialized_state(),b"opaque");
+    }
+
 }
