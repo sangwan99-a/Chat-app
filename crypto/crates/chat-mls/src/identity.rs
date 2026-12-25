@@ -77,6 +77,13 @@ mod tests {
     }
 
     #[test]
+    fn accepts_identity_at_exact_size_limit() {
+        let provider = OpenMlsRustCrypto::default();
+        let (credential, _signer) = create_basic_credential(&provider, &vec![b'x'; MAX_IDENTITY_BYTES]).unwrap();
+        assert!(!credential.signature_key.as_slice().is_empty());
+    }
+
+    #[test]
     fn rejects_empty_and_oversized_serialized_key_packages() {
         assert_eq!(validate_key_package_bytes(&[]), Err(IdentityError::InvalidKeyPackageSize));
         assert_eq!(validate_key_package_bytes(&vec![0; MAX_KEY_PACKAGE_BYTES + 1]), Err(IdentityError::InvalidKeyPackageSize));
