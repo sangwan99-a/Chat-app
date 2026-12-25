@@ -35,14 +35,14 @@ describe('UsersService', () => {
     expect(result.memberships[0].pinnedAt).toEqual(new Date(1));
     expect(result).not.toHaveProperty('refreshSessions');
     expect(result.messages.map((message: any) => message.id)).toEqual(['older', 'newest']);
-    expect(result.formatVersion).toBe(2);
+    expect(result.formatVersion).toBe(3);
     expect(result.attachments).toEqual([{ id: 'file-1', conversationId: 'conversation-1', uploaderId: 'me', sizeBytes: 1024, state: 'READY', createdAt: new Date(2) }]);
     expect(result.limits.attachmentsIncluded).toBe(1);
     expect(result.attachments[0]).not.toHaveProperty('objectKey');
     expect(result.messages[1].content).toBe('Hello from Chat');
     expect(result.messages[0].legacyPayloadBase64).toBe(Buffer.from('older-ciphertext').toString('base64'));
     expect(result.messages[1]).not.toHaveProperty('ciphertext');
-    expect(result.limits).toEqual({ messagesIncluded: 2, messageLimit: 10000, messagesTruncated: false });
+    expect(result.limits).toEqual({ messagesIncluded: 2, messageLimit: 10000, messagesTruncated: false, attachmentsIncluded: 1, attachmentLimit: 10000, attachmentsTruncated: false });
     expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10001,
       where: { conversation: { memberships: { some: { userId: 'me' } } } },

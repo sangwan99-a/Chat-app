@@ -38,7 +38,7 @@ export class UsersService {
           : {}),
       };
     });
-    return { exportedAt: new Date().toISOString(), formatVersion: 2, limits: { messagesIncluded: exportedMessages.length, messageLimit: 10000, messagesTruncated: truncated, attachmentsIncluded: exportedAttachments.length, attachmentLimit: 10000, attachmentsTruncated }, account: user, memberships, messages: exportedMessages, attachments: exportedAttachments, blocks, installations, publicKeyDevices: devices, exclusions: ['Password hashes, access tokens, refresh-token digests and server secrets are never exported.', 'Private identity keys and local E2EE session material are stored only on client devices and are not available to the server export.', 'Current MVP message content is server-readable and included in the export. Older encrypted payloads, if present, are included as opaque legacy bytes.'] };
+    return { exportedAt: new Date().toISOString(), formatVersion: 3, limits: { messagesIncluded: exportedMessages.length, messageLimit: 10000, messagesTruncated: truncated, attachmentsIncluded: exportedAttachments.length, attachmentLimit: 10000, attachmentsTruncated }, account: user, memberships, messages: exportedMessages, attachments: exportedAttachments, blocks, installations, publicKeyDevices: devices, exclusions: ['Password hashes, access tokens, refresh-token digests and server secrets are never exported.', 'Private identity keys and local E2EE session material are stored only on client devices and are not available to the server export.', 'Current MVP message content is server-readable and included in the export. Older encrypted payloads, if present, are included as opaque legacy bytes.'] };
   }
 
   async updateProfile(userId: string, rawDisplayName: string) {
