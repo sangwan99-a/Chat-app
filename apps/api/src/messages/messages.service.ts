@@ -135,6 +135,14 @@ export class MessagesService {
     const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const contentBytes = Buffer.from(content, 'utf8');
+    if (dto.kind === 'FILE') {
+      let metadata: unknown;
+      try { metadata = JSON.parse(content); } catch { throw new BadRequestException('Invalid file message metadata.'); }
+      if (!metadata || typeof metadata !== 'object' || typeof (metadata as any).attachmentId !== 'string' ||
+          typeof (metadata as any).name !== 'string' || (metadata as any).name.length > 255) {
+        throw new BadRequestException('Invalid file message metadata.');
+      }
+    }
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -168,9 +176,18 @@ export class MessagesService {
         });
         if (existing) {
           const same = existing.conversationId === conversationId &&
-            existing.kind === 'TEXT' && Buffer.from(existing.ciphertext).equals(contentBytes);
+            existing.kind === dto.kind && Buffer.from(existing.ciphertext).equals(contentBytes);
           if (!same) throw new ConflictException('This message ID has already been used.');
           return { message: { ...existing, content }, duplicate: true };
+        }
+
+        if (dto.kind === 'FILE') {
+          const metadata = JSON.parse(content) as { attachmentId: string };
+          const attachment = await tx.attachment.findFirst({
+            where: { id: metadata.attachmentId, conversationId, uploaderId: userId, state: 'READY' },
+            select: { id: true },
+          });
+          if (!attachment) throw new BadRequestException('Upload the file before sending it.');
         }
 
         const created = await tx.message.create({
@@ -178,7 +195,7 @@ export class MessagesService {
             conversationId,
             senderId: userId,
             clientMessageId: dto.clientMessageId,
-            kind: 'TEXT',
+            kind: dto.kind,
             // Kept as Bytes in the existing schema to avoid a risky data migration;
             // these bytes are UTF-8 plaintext for the non-E2EE MVP.
             ciphertext: contentBytes,
@@ -203,7 +220,7 @@ export class MessagesService {
           select: { id: true, conversationId: true, senderId: true, kind: true, ciphertext: true, createdAt: true },
         });
         if (existing && existing.conversationId === conversationId &&
-            existing.kind === 'TEXT' && Buffer.from(existing.ciphertext).equals(contentBytes)) {
+            existing.kind === dto.kind && Buffer.from(existing.ciphertext).equals(contentBytes)) {
           return { message: { ...existing, content }, duplicate: true };
         }
         throw new ConflictException('This message ID has already been used.');

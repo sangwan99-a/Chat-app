@@ -6,8 +6,8 @@ export class SendMessageDto {
   @Matches(/^[A-Za-z0-9_-]+$/)
   clientMessageId!: string;
 
-  @IsIn(['TEXT'])
-  kind: 'TEXT' = 'TEXT';
+  @IsIn(['TEXT', 'FILE'])
+  kind: 'TEXT' | 'FILE' = 'TEXT';
 
   @IsString()
   @Length(1, 4000)

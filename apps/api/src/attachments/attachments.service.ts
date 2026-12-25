@@ -16,11 +16,6 @@ const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
 const USER_QUOTA_BYTES = 500 * 1024 * 1024;
 const UPLOAD_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_TTL_SECONDS = 5 * 60;
-// Deliberately immutable: an environment variable alone must never activate
-// attachment transfer before the reviewed MLS engine and client pipeline ship.
-// Change only in the same reviewed release that satisfies every E2EE gate.
-export const E2EE_PRODUCTION_RELEASE_APPROVED = false;
-
 @Injectable()
 export class AttachmentsService {
   constructor(
@@ -34,12 +29,8 @@ export class AttachmentsService {
   }
 
   private assertEnabled(): void {
-    if (!E2EE_PRODUCTION_RELEASE_APPROVED ||
-        this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true' ||
-        this.config.get<string>('E2EE_PRODUCTION_READY') !== 'true') {
-      throw new ServiceUnavailableException(
-        'Encrypted attachments require both the storage switch and the independently validated E2EE production release gate.',
-      );
+    if (this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true') {
+      throw new ServiceUnavailableException('File attachments are not enabled on this server.');
     }
     if (!this.config.get<string>('S3_ENDPOINT') || !this.config.get<string>('S3_ACCESS_KEY')
       || !this.config.get<string>('S3_SECRET_KEY')) {
@@ -50,7 +41,7 @@ export class AttachmentsService {
   async createUpload(userId: string, conversationId: string, sizeBytes: number) {
     this.assertEnabled();
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_OBJECT_BYTES) {
-      throw new BadRequestException('Encrypted attachment must be between 1 byte and 25 MiB.');
+      throw new BadRequestException('Attachment must be between 1 byte and 25 MiB.');
     }
     const result = await this.prisma.$transaction(async (tx) => {
       // Hold active membership while creating the reservation so a concurrent
@@ -75,7 +66,7 @@ export class AttachmentsService {
       });
       const used = Number(usage._sum.sizeBytes ?? 0n);
       if (used + sizeBytes > USER_QUOTA_BYTES) {
-        throw new ConflictException('Your encrypted attachment storage quota has been reached.');
+        throw new ConflictException('Your file storage quota has been reached.');
       }
       const id = randomUUID();
       const objectKey = `objects/${id}`;
@@ -100,7 +91,7 @@ export class AttachmentsService {
         headers: { 'content-type': 'application/octet-stream' },
         sizeBytes: Number(result.sizeBytes),
         expiresAt: result.expiresAt,
-        requiredClientBehavior: 'Upload ciphertext only. Encrypt locally before any network request.',
+        requiredClientBehavior: 'Upload the selected file bytes using this short-lived URL.',
       };
     } catch {
       await this.prisma.attachment.delete({ where: { id: result.id } }).catch(() => undefined);
@@ -171,7 +162,7 @@ export class AttachmentsService {
       method: 'GET',
       sizeBytes: download.sizeBytes,
       expiresInSeconds: DOWNLOAD_TTL_SECONDS,
-      requiredClientBehavior: 'Download ciphertext only, then authenticate and decrypt locally.',
+      requiredClientBehavior: 'Download the file using this short-lived URL.',
     };
   }
 

@@ -1,5 +1,8 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'services/chat_api.dart';
 import 'services/realtime_client.dart';
@@ -48,6 +51,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   bool _draftLoaded = false;
   bool _draftBusy = false;
   bool _sending = false;
+  bool _pickingAttachment = false;
+  PlatformFile? _selectedAttachment;
   String? _draftError;
   Timer? _draftSaveTimer;
   Future<void> _draftWriteQueue = Future<void>.value();
@@ -413,18 +418,111 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     unawaited(_markIncomingRead([message]));
   }
 
+  Future<void> _pickAttachment() async {
+    if (_pickingAttachment || _sending) return;
+    setState(() => _pickingAttachment = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: false, withData: true, type: FileType.any,
+      );
+      if (!mounted || result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      if (file.bytes == null || file.size < 1 || file.size > 25 * 1024 * 1024 ||
+          file.bytes!.length != file.size) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Choose a readable file up to 25 MiB.')),
+        );
+        return;
+      }
+      setState(() => _selectedAttachment = file);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not select file: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _pickingAttachment = false);
+    }
+  }
+
+  Future<void> _downloadAttachment(Map<String, dynamic> message) async {
+    try {
+      final metadata = jsonDecode(message['content'] as String) as Map<String, dynamic>;
+      final attachmentId = metadata['attachmentId'] as String;
+      final name = (metadata['name'] as String? ?? 'chat-file')
+          .replaceAll(RegExp(r'[/\\\\]'), '_');
+      final bytes = await widget.api.downloadAttachmentBytes(
+        conversationId: _conversationId, attachmentId: attachmentId,
+      );
+      final saved = await FilePicker.platform.saveFile(
+        dialogTitle: 'Save attachment',
+        fileName: name,
+        bytes: Uint8List.fromList(bytes),
+      );
+      if (mounted && saved != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Saved $name')),
+        );
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not download attachment: $error')),
+      );
+    }
+  }
+
+  String _messageText(Map<String, dynamic> message) {
+    final content = message['content'] as String? ?? '';
+    if (message['kind'] == 'FILE') {
+      try {
+        final metadata = jsonDecode(content) as Map<String, dynamic>;
+        return metadata['name'] as String? ?? 'Attachment';
+      } catch (_) { return 'Attachment'; }
+    }
+    return content;
+  }
+
   Future<void> _sendMessage() async {
     final content = _draftController.text.trim();
     if (_sending || content.isEmpty || content.length > 4000) return;
     setState(() => _sending = true);
     try {
-      final message = await widget.api.sendMessage(
-        conversationId: _conversationId,
-        content: content,
-      );
+      Map<String, dynamic> message;
+      final file = _selectedAttachment;
+      if (file != null) {
+        final bytes = file.bytes!;
+        final reservation = await widget.api.createAttachmentUpload(
+          conversationId: _conversationId, sizeBytes: bytes.length,
+        );
+        final headers = (reservation['headers'] as Map).map(
+          (key, value) => MapEntry(key.toString(), value.toString()),
+        );
+        await widget.api.putAttachmentBytes(
+          uploadUrl: reservation['uploadUrl'] as String,
+          headers: headers,
+          bytes: bytes,
+        );
+        final attachmentId = reservation['attachmentId'] as String;
+        await widget.api.completeAttachmentUpload(
+          conversationId: _conversationId, attachmentId: attachmentId,
+        );
+        final metadata = jsonEncode({
+          'attachmentId': attachmentId,
+          'name': file.name.length > 255 ? file.name.substring(0, 255) : file.name,
+          'sizeBytes': file.size,
+          'caption': content,
+        });
+        message = await widget.api.sendMessage(
+          conversationId: _conversationId, content: metadata, kind: 'FILE',
+        );
+      } else {
+        message = await widget.api.sendMessage(
+          conversationId: _conversationId, content: content,
+        );
+      }
       if (!mounted) return;
       _appendMessage(message);
       _draftController.clear();
+      _selectedAttachment = null;
       await _enqueueDraftWrite('');
       if (mounted) setState(() => _draftError = null);
     } catch (error) {
@@ -460,6 +558,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
     _deletionSubscription?.cancel();
@@ -826,7 +925,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                       Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(message['deletedAt'] != null ? 'Message deleted' : _kindLabel(message['kind']),
                           style: const TextStyle(fontWeight: FontWeight.w600)),
-                        if (message['deletedAt'] == null) Text('${message['content'] ?? 'Message'} · $time',
+                        if (message['deletedAt'] == null) Text('${_messageText(message)} · $time',
                           style: theme.textTheme.labelSmall),
                         if (message['pinnedAt'] != null) Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.push_pin, size: 13, color: theme.colorScheme.primary),
@@ -853,6 +952,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                           if (action == 'delete') _deleteMessage(message);
                           else if (action.startsWith('react:')) _toggleReaction(message, action.substring(6));
                           else if (action == 'pin') _togglePin(message);
+                          else if (action == 'download') _downloadAttachment(message);
                         },
                         itemBuilder: (context) => [
                           for (final emoji in _reactionEmojis) PopupMenuItem(value: 'react:$emoji', child: Text('React $emoji')),
@@ -888,6 +988,20 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                   : const Text('Save draft'),
               ),
             ]),
+            if (_selectedAttachment != null) Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(children: [
+                const Icon(Icons.attach_file_rounded, size: 18),
+                const SizedBox(width: 8),
+                Expanded(child: Text(_selectedAttachment!.name,
+                  maxLines: 1, overflow: TextOverflow.ellipsis)),
+                IconButton(
+                  tooltip: 'Remove file',
+                  onPressed: _sending ? null : () => setState(() => _selectedAttachment = null),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ]),
+            ),
             const SizedBox(height: 6),
             TextField(
               controller: _draftController,
@@ -906,6 +1020,13 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
               padding: const EdgeInsets.only(top: 4),
               child: Text(_draftError!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
             Row(children: [
+              IconButton(
+                tooltip: 'Attach file',
+                onPressed: _pickingAttachment || _sending ? null : _pickAttachment,
+                icon: _pickingAttachment
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.attach_file_rounded),
+              ),
               const Spacer(),
               FilledButton.icon(
                 onPressed: !_draftLoaded || _sending || _draftController.text.trim().isEmpty

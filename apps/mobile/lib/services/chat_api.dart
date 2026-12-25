@@ -221,6 +221,7 @@ class ChatApi {
   Future<Map<String, dynamic>> sendMessage({
     required String conversationId,
     required String content,
+    String kind = 'TEXT',
   }) async {
     final normalized = content.trim();
     if (normalized.isEmpty || normalized.length > 4000) {
@@ -228,7 +229,7 @@ class ChatApi {
     }
     final result = await _request('POST', _messagePath(conversationId), body: {
       'clientMessageId': _newUuidV4(),
-      'kind': 'TEXT',
+      'kind': kind,
       'content': normalized,
     });
     final message = result['message'];
@@ -589,18 +590,18 @@ class ChatApi {
   }
 
 
-  /// Reserves storage for bytes already encrypted by the approved local E2EE provider.
+  /// Reserves private object storage for a file shared in a conversation.
   Future<Map<String, dynamic>> createAttachmentUpload({
     required String conversationId,
-    required int ciphertextSizeBytes,
+    required int sizeBytes,
   }) async {
-    if (ciphertextSizeBytes < 1 || ciphertextSizeBytes > 25 * 1024 * 1024) {
-      throw const ChatApiException('Encrypted attachment must be between 1 byte and 25 MiB.');
+    if (sizeBytes < 1 || sizeBytes > 25 * 1024 * 1024) {
+      throw const ChatApiException('Attachment must be between 1 byte and 25 MiB.');
     }
     final result = await _request(
       'POST',
       '/conversations/${Uri.encodeComponent(conversationId)}/attachments',
-      body: {'sizeBytes': ciphertextSizeBytes},
+      body: {'sizeBytes': sizeBytes},
     );
     if (result['attachmentId'] is! String || result['uploadUrl'] is! String || result['headers'] is! Map) {
       throw const ChatApiException('The server returned an invalid attachment upload reservation.');
@@ -608,30 +609,30 @@ class ChatApi {
     return result;
   }
 
-  /// Uploads opaque ciphertext bytes only; never pass source-file/plaintext bytes.
-  Future<void> putAttachmentCiphertext({
+  /// Uploads the selected file bytes to the private object store.
+  Future<void> putAttachmentBytes({
     required String uploadUrl,
     required Map<String, String> headers,
-    required List<int> ciphertext,
+    required List<int> bytes,
   }) async {
-    if (ciphertext.isEmpty || ciphertext.length > 25 * 1024 * 1024) {
-      throw const ChatApiException('Encrypted attachment size is invalid.');
+    if (bytes.isEmpty || bytes.length > 25 * 1024 * 1024) {
+      throw const ChatApiException('Attachment size is invalid.');
     }
     final uri = Uri.tryParse(uploadUrl);
     if (uri == null || !(uri.scheme == 'https' || uri.host == 'localhost' || uri.host == 'minio')) {
       throw const ChatApiException('The attachment upload URL is not HTTPS or a local development URL.');
     }
     try {
-      final response = await _client.put(uri, headers: headers, body: ciphertext)
+      final response = await _client.put(uri, headers: headers, body: bytes)
           .timeout(const Duration(minutes: 2));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ChatApiException('Encrypted attachment upload failed (${response.statusCode}).',
+        throw ChatApiException('Attachment upload failed (${response.statusCode}).',
           retryable: response.statusCode == 429 || response.statusCode >= 500);
       }
     } on ChatApiException {
       rethrow;
     } catch (_) {
-      throw const ChatApiException('Could not upload encrypted attachment bytes.', retryable: true);
+      throw const ChatApiException('Could not upload attachment bytes.', retryable: true);
     }
   }
 
@@ -643,8 +644,8 @@ class ChatApi {
       '/conversations/${Uri.encodeComponent(conversationId)}/attachments/${Uri.encodeComponent(attachmentId)}/complete');
   }
 
-  /// Downloads opaque ciphertext. The caller must authenticate/decrypt locally before rendering.
-  Future<List<int>> downloadAttachmentCiphertext({
+  /// Downloads a file shared with the conversation.
+  Future<List<int>> downloadAttachmentBytes({
     required String conversationId,
     required String attachmentId,
   }) async {
@@ -659,17 +660,17 @@ class ChatApi {
     try {
       final response = await _client.get(uri).timeout(const Duration(minutes: 2));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw ChatApiException('Encrypted attachment download failed (${response.statusCode}).',
+        throw ChatApiException('Attachment download failed (${response.statusCode}).',
           retryable: response.statusCode == 429 || response.statusCode >= 500);
       }
       if (response.bodyBytes.isEmpty || response.bodyBytes.length > 25 * 1024 * 1024) {
-        throw const ChatApiException('Downloaded encrypted attachment has an invalid size.');
+        throw const ChatApiException('Downloaded attachment has an invalid size.');
       }
       return response.bodyBytes;
     } on ChatApiException {
       rethrow;
     } catch (_) {
-      throw const ChatApiException('Could not download encrypted attachment bytes.', retryable: true);
+      throw const ChatApiException('Could not download attachment bytes.', retryable: true);
     }
   }
 
