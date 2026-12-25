@@ -191,6 +191,6 @@ describe('MlsKeyPackagesService', () => {
   it('returns not found when the user has no unclaimed package', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
     tx.mlsKeyPackage.findFirst.mockResolvedValue(null);
-    await expect(service.claimForUser('peer')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01')).rejects.toBeInstanceOf(NotFoundException);
   });
 });
