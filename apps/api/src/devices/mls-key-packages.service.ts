@@ -55,7 +55,7 @@ export class MlsKeyPackagesService {
     const user = await this.prisma.user.findUnique({ where: { username }, select: { id: true } });
     if (!user) throw new NotFoundException('User not found');
 
-    const readExisting = async (client: typeof this.prisma) => client.mlsKeyPackage.findFirst({
+    const readExisting = async (client: PrismaService) => client.mlsKeyPackage.findFirst({
       where: { claimedByUserId: requesterUserId, claimId },
       select: {
         id: true, deviceId: true, packageHash: true, serializedPackage: true,
@@ -101,6 +101,25 @@ export class MlsKeyPackagesService {
           data: { consumedAt: new Date(), claimedByUserId: requesterUserId, claimId },
         });
         if (claimed.count !== 1) {
+          // If another identical request won, recover its committed result
+          // rather than burning the caller's retry after a lost response.
+          const concurrent = await tx.mlsKeyPackage.findFirst({
+            where: { claimedByUserId: requesterUserId, claimId },
+            select: {
+              id: true, deviceId: true, packageHash: true, serializedPackage: true,
+              device: { select: { userId: true } },
+            },
+          });
+          if (concurrent) {
+            if (concurrent.device.userId !== user.id) {
+              throw new ConflictException('This claim ID has already been used for another recipient.');
+            }
+            return {
+              deviceId: concurrent.deviceId, packageId: concurrent.id,
+              packageHash: concurrent.packageHash,
+              keyPackage: Buffer.from(concurrent.serializedPackage).toString('base64'),
+            };
+          }
           throw new ConflictException('MLS KeyPackage was claimed concurrently; retry with the same claim ID.');
         }
         return {
