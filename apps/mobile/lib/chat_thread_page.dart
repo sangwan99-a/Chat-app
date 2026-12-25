@@ -952,7 +952,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             Icon(Icons.shield_outlined, color: theme.colorScheme.onSecondaryContainer),
             const SizedBox(width: 10),
             Expanded(child: Text(
-              'This client hides message content until this device has verified encryption keys. The API cannot verify that submitted payloads are encrypted.',
+              'Message content stays hidden because production MLS encryption is not enabled yet. Fingerprint comparison does not enable encryption, and the API cannot prove that payloads are ciphertext.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSecondaryContainer))),
           ]),
