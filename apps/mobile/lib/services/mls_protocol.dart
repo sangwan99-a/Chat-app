@@ -155,6 +155,66 @@ abstract interface class MlsEngine {
   });
 }
 
+
+/// A one-time public MLS KeyPackage claimed from the server relay.
+/// It is not a verified identity: the OpenMLS engine must validate it.
+class MlsKeyPackageClaim {
+  MlsKeyPackageClaim({
+    required this.deviceId,
+    required this.packageId,
+    required this.packageHash,
+    required Uint8List serializedPackage,
+  }) : _serializedPackage = Uint8List.fromList(serializedPackage);
+
+  final String deviceId;
+  final String packageId;
+  final String packageHash;
+  final Uint8List _serializedPackage;
+  Uint8List get serializedPackage => Uint8List.fromList(_serializedPackage);
+
+  factory MlsKeyPackageClaim.fromJson(Map<String, dynamic> json) {
+    final deviceId = json['deviceId'];
+    final packageId = json['packageId'];
+    final packageHash = json['packageHash'];
+    final encoded = json['keyPackage'];
+    if (deviceId is! String || !_isSafeMlsId(deviceId) ||
+        packageId is! String || !_isSafeMlsId(packageId) ||
+        packageHash is! String ||
+        !RegExp(r'^[a-f0-9]{64}
+  if (value.isEmpty ||
+      value.length > 128 ||
+      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
+  }
+}
+).hasMatch(packageHash) ||
+        encoded is! String || encoded.isEmpty || encoded.length > 32768) {
+      throw const FormatException('Malformed MLS KeyPackage claim.');
+    }
+    final bytes = base64Decode(encoded);
+    if (bytes.isEmpty || bytes.length > 24 * 1024 || base64Encode(bytes) != encoded) {
+      throw const FormatException('Malformed MLS KeyPackage bytes.');
+    }
+    return MlsKeyPackageClaim(
+      deviceId: deviceId,
+      packageId: packageId,
+      packageHash: packageHash,
+      serializedPackage: bytes,
+    );
+  }
+}
+
+bool _isSafeMlsId(String value) =>
+    value.isNotEmpty && value.length <= 128 &&
+    RegExp(r'^[A-Za-z0-9_-]+
+  if (value.isEmpty ||
+      value.length > 128 ||
+      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
+  }
+}
+).hasMatch(value);
+
 void _requireId(String value, String name) {
   if (value.isEmpty ||
       value.length > 128 ||
