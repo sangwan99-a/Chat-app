@@ -7,6 +7,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+class BlockingReadTokenStore extends MemoryTokenStore {
+  final readStarted = Completer<void>();
+  final releaseRead = Completer<void>();
+  bool blockNextRead = true;
+
+  @override
+  Future<String?> read() async {
+    if (blockNextRead) {
+      blockNextRead = false;
+      readStarted.complete();
+      await releaseRead.future;
+    }
+    return super.read();
+  }
+}
+
 class MemoryTokenStore implements RefreshTokenStore {
   String? token;
   String? refreshToken;
@@ -1357,6 +1373,37 @@ void main() {
     expect(store.token, isNull);
     api.dispose();
   });
+  test('realtime token read cannot escape after logout begins', () async {
+    final store = BlockingReadTokenStore()
+      ..token = jwt(DateTime.now().toUtc().add(const Duration(minutes: 10)).millisecondsSinceEpoch ~/ 1000)
+      ..refreshToken = 'refresh-current';
+    final logoutStarted = Completer<void>();
+    final releaseLogout = Completer<void>();
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/logout') {
+        logoutStarted.complete();
+        await releaseLogout.future;
+        return jsonResponse(200, {'revoked': true});
+      }
+      fail('No refresh or other request should be issued.');
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final tokenFuture = api.realtimeAccessToken();
+    await store.readStarted.future;
+    final logoutFuture = api.logout();
+    await logoutStarted.future;
+    store.releaseRead.complete();
+
+    expect(await tokenFuture, isNull);
+    releaseLogout.complete();
+    await logoutFuture;
+    expect(store.token, isNull);
+    expect(store.refreshToken, isNull);
+    api.dispose();
+  });
+
   test('concurrent logout calls share one operation and wait for completion', () async {
     final store = MemoryTokenStore()
       ..token = 'access'
