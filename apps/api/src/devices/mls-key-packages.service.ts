@@ -7,6 +7,7 @@ import { PublishMlsKeyPackagesDto } from './mls-key-package.dto';
 
 const MAX_PACKAGE_BYTES = 24 * 1024;
 const PACKAGE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const CLAIM_RECOVERY_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class MlsKeyPackagesService {
@@ -139,10 +140,15 @@ export class MlsKeyPackagesService {
   @Cron(CronExpression.EVERY_HOUR)
   async purgeExpiredPackages(): Promise<void> {
     const now = new Date();
-    // Keep each run bounded, but drain a backlog over several batches.
+    const claimCutoff = new Date(now.getTime() - CLAIM_RECOVERY_RETENTION_MS);
+    // Keep consumed claim records for seven days so a client can recover a
+    // response lost in transit. Unconsumed expired packages are purged at once.
     for (let batch = 0; batch < 10; batch += 1) {
       const expired = await this.prisma.mlsKeyPackage.findMany({
-        where: { OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }] },
+        where: { OR: [
+          { expiresAt: { lte: now }, consumedAt: null },
+          { consumedAt: { lt: claimCutoff } },
+        ] },
         orderBy: { createdAt: 'asc' },
         take: 500,
         select: { id: true },
@@ -151,7 +157,10 @@ export class MlsKeyPackagesService {
       await this.prisma.mlsKeyPackage.deleteMany({
         where: {
           id: { in: expired.map((item) => item.id) },
-          OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }],
+          OR: [
+            { expiresAt: { lte: now }, consumedAt: null },
+            { consumedAt: { lt: claimCutoff } },
+          ],
         },
       });
       if (expired.length < 500) return;

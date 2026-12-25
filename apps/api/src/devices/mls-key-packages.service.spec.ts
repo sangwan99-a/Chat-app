@@ -159,6 +159,19 @@ describe('MlsKeyPackagesService', () => {
       .rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('retains recent consumed claims during cleanup for lost-response recovery', async () => {
+    const now = new Date();
+    await service.purgeExpiredPackages();
+    expect(prisma.mlsKeyPackage.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: [
+        { expiresAt: { lte: expect.any(Date) }, consumedAt: null },
+        { consumedAt: { lt: expect.any(Date) } },
+      ] },
+    }));
+    expect(prisma.mlsKeyPackage.deleteMany).not.toHaveBeenCalled();
+    expect(now).toBeInstanceOf(Date);
+  });
+
   it('returns not found when the user has no unclaimed package', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
     tx.mlsKeyPackage.findFirst.mockResolvedValue(null);

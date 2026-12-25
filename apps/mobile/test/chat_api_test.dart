@@ -936,7 +936,7 @@ class _LegacyTokenStore implements TokenStore {
     });
     final api = ChatApi(client: client, tokenStore: store,
       baseUrl: 'https://chat.example/api/v1');
-    expect(() => api.claimMlsKeyPackage(
+    await expectLater(api.claimMlsKeyPackage(
       username: 'alice', claimId: 'bad/id'), throwsArgumentError);
     expect(requests, 0);
     api.dispose();

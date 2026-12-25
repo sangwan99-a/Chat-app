@@ -1,4 +1,4 @@
-import { IsArray, ArrayMinSize, ArrayMaxSize, IsBase64, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsArray, ArrayMinSize, ArrayMaxSize, IsBase64, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class PublishMlsKeyPackagesDto {
   @IsArray()
