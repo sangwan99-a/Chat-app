@@ -35,7 +35,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [ ] Run Flutter analyze and the mobile test suite.
 - [ ] Verify registration, login, refresh rotation, logout, and remote installation revocation.
 - [ ] Verify direct and group message send, history pagination, realtime delivery, reconnect sync, and unread counts on two clients.
-- [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, and typing expiry.
+- [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, 15-minute text editing (including realtime sync and expiry), and typing expiry.
 - [ ] Verify attachment upload, exact-size completion, download authorization, quota/size boundaries, expiry cleanup, and failed-send cleanup.
 - [ ] Verify Android emulator, physical Android device, web, and desktop platform configurations that are intended for the first release.
 - [ ] Deploy behind HTTPS with non-example secrets, restricted CORS, private data services, backups, and monitoring.
