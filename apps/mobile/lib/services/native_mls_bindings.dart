@@ -71,7 +71,7 @@ class MlsBindings {
   final _JoinD _join;
   final _InputOutputD _encrypt, _decrypt;
 
-  static MlsBindings open() {
+  static Future<MlsBindings> open() async {
     final lib = Platform.isAndroid || Platform.isLinux
         ? DynamicLibrary.open('libchat_mls.so')
         : Platform.isWindows
@@ -120,7 +120,7 @@ class MlsSession {
 
   Pointer<Uint8> _input(Uint8List bytes, {int maxBytes = 256 * 1024}) {
     if (bytes.isEmpty || bytes.length > maxBytes) {
-      throw ArgumentError('MLS input must contain 1 byte to 256 KiB.');
+      throw ArgumentError('MLS input exceeds its permitted byte limit.');
     }
     final ptr = calloc<Uint8>(bytes.length);
     ptr.asTypedList(bytes.length).setAll(0, bytes);
@@ -176,12 +176,15 @@ class MlsSession {
   void joinWelcome(Uint8List welcome, Uint8List ratchetTree) {
     _ensureOpen();
     final w = _input(welcome);
-    final t = _input(ratchetTree, maxBytes: 16 * 1024 * 1024);
     try {
-      _check(_api._join(_handle, w, welcome.length, t, ratchetTree.length));
+      final t = _input(ratchetTree, maxBytes: 16 * 1024 * 1024);
+      try {
+        _check(_api._join(_handle, w, welcome.length, t, ratchetTree.length));
+      } finally {
+        calloc.free(t);
+      }
     } finally {
       calloc.free(w);
-      calloc.free(t);
     }
   }
 

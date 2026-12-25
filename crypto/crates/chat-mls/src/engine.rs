@@ -107,6 +107,11 @@ impl MlsEngine {
             .map_err(|_| EngineError::WelcomeSerialization)?;
         let commit_tls = commit.tls_serialize_detached()
             .map_err(|_| EngineError::CommitSerialization)?;
+        if welcome_tls.is_empty() || commit_tls.is_empty()
+            || welcome_tls.len() > MAX_APPLICATION_MESSAGE_BYTES
+            || commit_tls.len() > MAX_APPLICATION_MESSAGE_BYTES {
+            return Err(EngineError::MessageTooLarge);
+        }
         Ok(MembershipMessages { welcome_tls, commit_tls })
     }
 
@@ -133,6 +138,10 @@ impl MlsEngine {
         welcome_tls: &[u8],
         ratchet_tree_tls: &[u8],
     ) -> Result<MlsGroup, EngineError> {
+        if welcome_tls.is_empty() || welcome_tls.len() > MAX_APPLICATION_MESSAGE_BYTES
+            || ratchet_tree_tls.is_empty() || ratchet_tree_tls.len() > crate::MAX_MLS_STATE_BYTES {
+            return Err(EngineError::InvalidWelcome);
+        }
         let incoming = MlsMessageIn::tls_deserialize_exact(welcome_tls)
             .map_err(|_| EngineError::InvalidWelcome)?;
         let welcome = match incoming.extract() {

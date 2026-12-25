@@ -12,8 +12,8 @@ Run scripts/build-mls-native.sh with the Rust target triple. The Rust target and
 platform linker/toolchain must be installed. Android builds require the Android
 NDK linker configuration; Apple targets require Xcode; Windows MSVC targets
 require the Visual Studio C++ toolchain. Copy/package the resulting cdylib in
-the platform runner so DynamicLibrary can load it. iOS must link the static
-library/object into the app binary so DynamicLibrary.process() can resolve the
+the platform runner so DynamicLibrary can load it. iOS must link the generated libchat_mls.a static
+library into the app binary so DynamicLibrary.process() can resolve the
 symbols. This repository does not yet automate those runner-specific packaging
 steps.
 
@@ -33,8 +33,9 @@ Install wasm-pack and run:
     wasm-pack build --release --target web --features wasm --out-dir ../../../apps/mobile/web/pkg
 
 The generated WebAssembly module uses the same OpenMLS engine and ciphersuite.
-The Dart Web JS-interop wrapper and generated package still need to be wired
-into the Flutter Web runner.
+The Dart Web JS-interop wrapper is in apps/mobile/lib/services/web_mls_bindings.dart;
+the loader is in apps/mobile/web/mls_bridge.js and is loaded by the Flutter Web
+entrypoint. The generated wasm-pack package must be built before the Web app runs.
 
 ## Security limitations
 
