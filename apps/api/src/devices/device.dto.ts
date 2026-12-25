@@ -34,13 +34,13 @@ export class RegisterDeviceDto {
   deviceLabel?: string;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   identityKey!: string;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   signedPreKey!: string;
@@ -51,7 +51,7 @@ export class RegisterDeviceDto {
   signedPreKeyId!: number;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   signedPreKeySignature!: string;
@@ -66,7 +66,7 @@ export class RegisterDeviceDto {
 
 export class RotateSignedPreKeyDto {
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   expectedIdentityKey!: string;
@@ -82,13 +82,13 @@ export class RotateSignedPreKeyDto {
   signedPreKeyId!: number;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   signedPreKey!: string;
 
   @IsString()
-  @IsBase64()
+  @IsCanonicalBase64()
   @MaxLength(2048)
   @MinLength(4)
   signedPreKeySignature!: string;
