@@ -515,8 +515,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         );
         return;
       }
-      _messageScrollController.dispose();
-    _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
+      _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
       setState(() => _selectedAttachment = file);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -667,6 +666,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
 
   @override
   void dispose() {
+    _messageScrollController.dispose();
     _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
