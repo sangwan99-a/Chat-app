@@ -254,6 +254,17 @@ mod tests {
     }
 
     #[test]
+    fn replay_markers_are_scoped_to_their_group() {
+        let store = MemoryStore::default();
+        let first = MlsGroupId::new(vec![21]).unwrap();
+        let second = MlsGroupId::new(vec![22]).unwrap();
+        store.commit_group_state(&first, 0, b"state-a", b"same-envelope").unwrap();
+        assert!(store.has_processed_envelope(&first, b"same-envelope").unwrap());
+        assert!(!store.has_processed_envelope(&second, b"same-envelope").unwrap());
+        assert_eq!(store.commit_group_state(&second, 0, b"state-b", b"same-envelope").unwrap(), StoreCommitResult::Committed);
+    }
+
+    #[test]
     fn deleting_group_also_deletes_replay_markers() {
         let store = MemoryStore::default();
         let id = MlsGroupId::new(vec![10]).unwrap();
