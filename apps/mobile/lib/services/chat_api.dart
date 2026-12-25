@@ -652,12 +652,16 @@ class ChatApi {
       throw const ChatApiException('The attachment upload URL is not HTTPS or a local development URL.');
     }
     try {
-      final response = await _client.put(uri, headers: headers, body: bytes)
-          .timeout(const Duration(minutes: 2));
+      final request = http.Request('PUT', uri)
+        ..followRedirects = false
+        ..headers.addAll(headers)
+        ..bodyBytes = bytes;
+      final response = await _client.send(request).timeout(const Duration(minutes: 2));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ChatApiException('Attachment upload failed (${response.statusCode}).',
           retryable: response.statusCode == 429 || response.statusCode >= 500);
       }
+      await response.stream.drain<void>();
     } on ChatApiException {
       rethrow;
     } catch (_) {
@@ -687,15 +691,28 @@ class ChatApi {
       throw const ChatApiException('The attachment download URL is not HTTPS or a local development URL.');
     }
     try {
-      final response = await _client.get(uri).timeout(const Duration(minutes: 2));
+      final request = http.Request('GET', uri)..followRedirects = false;
+      final response = await _client.send(request).timeout(const Duration(minutes: 2));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ChatApiException('Attachment download failed (${response.statusCode}).',
           retryable: response.statusCode == 429 || response.statusCode >= 500);
       }
-      if (response.bodyBytes.isEmpty || response.bodyBytes.length > 25 * 1024 * 1024) {
+      const maxBytes = 25 * 1024 * 1024;
+      if (response.contentLength != null && response.contentLength! > maxBytes) {
+        throw const ChatApiException('Downloaded attachment exceeds the 25 MiB limit.');
+      }
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in response.stream.timeout(const Duration(minutes: 2))) {
+        if (bytes.length + chunk.length > maxBytes) {
+          throw const ChatApiException('Downloaded attachment exceeds the 25 MiB limit.');
+        }
+        bytes.add(chunk);
+      }
+      final result = bytes.takeBytes();
+      if (result.isEmpty) {
         throw const ChatApiException('Downloaded attachment has an invalid size.');
       }
-      return response.bodyBytes;
+      return result;
     } on ChatApiException {
       rethrow;
     } catch (_) {

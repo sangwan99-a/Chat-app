@@ -1209,7 +1209,79 @@ void main() {
     );
     expect(requests, 0);
     api.dispose();
+  
+  test('attachment PUT requests disable redirects before sending private file bytes', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      expect(request.method, 'PUT');
+      expect(request.followRedirects, isFalse);
+      expect(request.url.host, 'storage.example');
+      return http.Response('', 302, headers: {'location': 'https://attacker.example/collect'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(
+      api.putAttachmentBytes(
+        uploadUrl: 'https://storage.example/upload',
+        headers: {'content-type': 'application/octet-stream'},
+        bytes: [1, 2, 3],
+      ),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(requests, 1);
+    api.dispose();
   });
+
+  test('attachment GET requests disable redirects and reject redirect responses', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      expect(request.method, 'GET');
+      expect(request.followRedirects, isFalse);
+      return http.Response('', 302, headers: {'location': 'https://attacker.example/file'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(
+      api.downloadAttachmentBytes(
+        conversationId: 'conversation-1',
+        attachmentId: 'attachment-1',
+      ),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(requests, 1);
+    api.dispose();
+  });
+
+  test('attachment downloads enforce the 25 MiB limit while streaming', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/attachments/attachment-1/download')) {
+        return jsonResponse(200, {'downloadUrl': 'https://storage.example/file'});
+      }
+      if (request.url.host == 'storage.example') {
+        return http.Response.bytes(List<int>.filled(25 * 1024 * 1024 + 1, 7), 200);
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(
+      api.downloadAttachmentBytes(
+        conversationId: 'conversation-1',
+        attachmentId: 'attachment-1',
+      ),
+      throwsA(isA<ChatApiException>()),
+    );
+    api.dispose();
+  });
+});
 
 }
 

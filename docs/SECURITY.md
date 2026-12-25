@@ -77,3 +77,8 @@ Account export authorization is bounded to each recorded membership interval: me
 ## Production object-storage requirements
 
 When attachments are enabled in production, configure unique non-default S3 credentials and HTTPS for both the API-to-storage endpoint and the client-visible signed-URL endpoint. The API rejects production startup when either endpoint is missing, malformed, or not HTTPS, or when the well-known local MinIO credentials are configured. Local HTTP endpoints and default MinIO credentials are development-only. If production file transfer is not configured, disable it explicitly with `ATTACHMENTS_ENABLED=false`.
+
+
+## Client-side attachment transfer safeguards
+
+The Flutter client disables HTTP redirects for signed object-storage PUT and GET requests so a redirect cannot forward selected file bytes or a signed URL to another host. Downloads are streamed and stopped once the 25 MiB per-object limit is exceeded, including when the response omits or misstates Content-Length.
