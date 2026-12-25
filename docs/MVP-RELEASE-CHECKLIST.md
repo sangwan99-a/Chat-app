@@ -16,7 +16,9 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Blocking and privacy controls, including membership-window-bounded account exports.
 - [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, UUID route validation, and recoverable expired-upload cleanup.
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
+- [x] API container uses a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and a bounded temporary filesystem.
 - [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
+- [x] API DTOs reject whitespace-only message content, message edits, profile names, and search queries.
 
 ## Explicitly not in this MVP
 
@@ -42,6 +44,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [ ] Deploy behind HTTPS with non-example secrets, restricted CORS, private data services, backups, and monitoring.
 - [ ] If attachments are enabled in production, verify both internal and client-facing S3 endpoints use HTTPS and non-default storage credentials.
 - [ ] Confirm the user-facing privacy notice clearly states that message and file contents are server-readable.
+- [ ] Verify the API container starts and completes Prisma migrations with its non-root user, read-only filesystem, and dropped capabilities.
 
 ## Release rule
 
