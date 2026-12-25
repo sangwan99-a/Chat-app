@@ -301,6 +301,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       // Disconnect may happen during any awaited membership/presence lookup.
       // Do not rejoin a room or emit a snapshot for a dead socket.
       if (client.data.disconnected === true) return { ok: false, error: 'Session expired' };
+      if (this.cancelledRoomJoins.get(client.id)?.has(room)) {
+        return { ok: false, error: 'Conversation join cancelled' };
+      }
       await client.join(room);
       // A leave request can arrive while membership/presence lookups or the
       // adapter join are pending. Never let that older join win the race.
