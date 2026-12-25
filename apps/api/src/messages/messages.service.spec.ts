@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MessagesService } from './messages.service';
 
 describe('MessagesService', () => {
@@ -245,6 +245,9 @@ describe('MessagesService', () => {
       conversationId,
       createdAt: new Date('2026-11-30T10:00:00.000Z'),
       kind: 'TEXT',
+      senderDeviceId: dto.senderDeviceId,
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
     };
     prisma.message.findUnique.mockResolvedValue(existing);
 
@@ -254,6 +257,39 @@ describe('MessagesService', () => {
     expect(prisma.device.findFirst).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+
+  it('rejects reuse of a client message ID with different ciphertext', async () => {
+    prisma.message.findUnique.mockResolvedValue({
+      id: 'message-existing',
+      conversationId,
+      createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      kind: 'TEXT',
+      senderDeviceId: dto.senderDeviceId,
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from('different-envelope'),
+    });
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.device.findFirst).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects reuse of a client message ID from a different sender device', async () => {
+    prisma.message.findUnique.mockResolvedValue({
+      id: 'message-existing',
+      conversationId,
+      createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      kind: 'TEXT',
+      senderDeviceId: 'another-device',
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+    });
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ConflictException);
   });
 
   describe('deleteMessage', () => {
