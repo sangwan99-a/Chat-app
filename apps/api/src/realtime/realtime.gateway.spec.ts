@@ -730,6 +730,54 @@ describe('RealtimeGateway', () => {
       expect(gateway.publishReceipt(conversationId, {})).toBe(false);
     });
 
+    it('cancels a pending join when leave arrives during membership lookup', async () => {
+      const client = socket('join-leave-race');
+      client.data.userId = userId;
+      client.data.disconnected = false;
+      let releaseMembership: ((value: { id: string; conversation: { type: string } }) => void) | undefined;
+      prisma.membership.findFirst.mockImplementationOnce(() => new Promise((resolve) => {
+        releaseMembership = resolve;
+      }));
+
+      const joining = gateway.joinConversation(client, { conversationId });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await expect(gateway.leaveConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: true, conversationId });
+      releaseMembership!({ id: 'membership-1', conversation: { type: 'GROUP' } });
+
+      await expect(joining).resolves.toEqual({
+        ok: false, error: 'Conversation join cancelled',
+      });
+      expect(client.join).not.toHaveBeenCalled();
+      expect(client.emit).not.toHaveBeenCalledWith('presence:snapshot',
+        expect.objectContaining({ conversationId }));
+      expect(gateway['pendingRoomJoins'].has(client.id)).toBe(false);
+      expect(gateway['cancelledRoomJoins'].has(client.id)).toBe(false);
+    });
+
+    it('removes a room if leave races the asynchronous adapter join', async () => {
+      const client = socket('adapter-join-leave-race');
+      client.data.userId = userId;
+      client.data.disconnected = false;
+      let releaseJoin: (() => void) | undefined;
+      client.join.mockImplementationOnce(() => new Promise<void>((resolve) => {
+        releaseJoin = resolve;
+      }));
+
+      const joining = gateway.joinConversation(client, { conversationId });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      await expect(gateway.leaveConversation(client, { conversationId }))
+        .resolves.toEqual({ ok: true, conversationId });
+      releaseJoin!();
+
+      await expect(joining).resolves.toEqual({
+        ok: false, error: 'Conversation join cancelled',
+      });
+      expect(client.leave).toHaveBeenCalledWith(`conversation:${conversationId}`);
+      expect(client.emit).not.toHaveBeenCalledWith('presence:snapshot',
+        expect.objectContaining({ conversationId }));
+    });
+
     it('leaves a valid conversation room', async () => {
       const client = socket();
       await expect(gateway.leaveConversation(client, { conversationId }))

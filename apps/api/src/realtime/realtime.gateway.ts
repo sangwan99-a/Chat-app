@@ -38,6 +38,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   private readonly presenceTimers = new Map<string, NodeJS.Timeout>();
   private readonly sessionChecksInFlight = new Set<string>();
   private readonly pendingRoomJoins = new Map<string, Set<string>>();
+  private readonly cancelledRoomJoins = new Map<string, Set<string>>();
   private readonly typingTimers = new Map<string, NodeJS.Timeout>();
   private readonly typingConversationBySocket = new Map<string, string>();
   private readonly typingLastAt = new Map<string, number>();
@@ -167,6 +168,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     // A disconnected socket must not retain room reservations while an
     // outstanding database/Redis operation is still resolving.
     this.pendingRoomJoins.delete(client.id);
+    this.cancelledRoomJoins.delete(client.id);
     this.clearTypingState(client);
 
     const userId = client.data.userId as string | undefined;
@@ -253,6 +255,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
 
     pending.add(room);
     this.pendingRoomJoins.set(client.id, pending);
+    const cancelled = this.cancelledRoomJoins.get(client.id) ?? new Set<string>();
+    cancelled.delete(room);
+    this.cancelledRoomJoins.set(client.id, cancelled);
     try {
       try {
         if (!(await this.redis.allowSocketConversationJoin(userId))) {
@@ -297,12 +302,25 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       // Do not rejoin a room or emit a snapshot for a dead socket.
       if (client.data.disconnected === true) return { ok: false, error: 'Session expired' };
       await client.join(room);
-      if (client.data.disconnected === true) return { ok: false, error: 'Session expired' };
+      // A leave request can arrive while membership/presence lookups or the
+      // adapter join are pending. Never let that older join win the race.
+      if (client.data.disconnected === true) {
+        await client.leave(room);
+        return { ok: false, error: 'Session expired' };
+      }
+      if (this.cancelledRoomJoins.get(client.id)?.has(room)) {
+        await client.leave(room);
+        return { ok: false, error: 'Conversation join cancelled' };
+      }
       client.emit('presence:snapshot', { conversationId, onlineUserIds });
       return { ok: true, conversationId };
     } finally {
       pending.delete(room);
-      if (pending.size === 0) this.pendingRoomJoins.delete(client.id);
+      this.cancelledRoomJoins.get(client.id)?.delete(room);
+      if (pending.size === 0) {
+        this.pendingRoomJoins.delete(client.id);
+        this.cancelledRoomJoins.delete(client.id);
+      }
     }
   }
 
@@ -310,10 +328,16 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   async leaveConversation(@ConnectedSocket() client: Socket, @MessageBody() body: { conversationId?: string }) {
     const conversationId = body?.conversationId;
     if (!conversationId || !isUUID(conversationId)) return { ok: false };
+    const room = this.room(conversationId);
+    if (this.pendingRoomJoins.get(client.id)?.has(room)) {
+      const cancelled = this.cancelledRoomJoins.get(client.id) ?? new Set<string>();
+      cancelled.add(room);
+      this.cancelledRoomJoins.set(client.id, cancelled);
+    }
     if (this.typingConversationBySocket.get(client.id) === conversationId) {
       this.clearTypingState(client);
     }
-    await client.leave(this.room(conversationId));
+    await client.leave(room);
     return { ok: true, conversationId };
   }
 
