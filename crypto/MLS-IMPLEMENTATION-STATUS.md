@@ -137,3 +137,10 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Added an encrypted SQLite store factory that obtains its key from the vault, wipes the temporary key buffer after opening, and retains the fail-closed encrypted-SQLite requirement.
 - Enforced 16 MiB MLS snapshot and 128-character replay identifier limits on writes, reads and snapshot construction. Added source-level tests for key persistence, concurrency, corruption, deletion and size boundaries; tests not run.
 - This stores opaque application snapshots but does not yet serialize OpenMLS complete internal StorageProvider records. It is not yet connected to the Rust engine and does not remove the production release block.
+
+
+## Secure-key lifecycle follow-up (2026-12-25)
+
+- Database-key reads now return defensive copies so callers cannot mutate the cached key used by later opens.
+- Explicit key/device/account deletion waits for in-flight key creation before deleting stored material, preventing a creation/deletion race from leaving a newly written orphan key.
+- Restored the private-vault exact-size regression coverage and added key-copy isolation tests. Not executed.

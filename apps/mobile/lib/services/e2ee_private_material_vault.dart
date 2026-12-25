@@ -118,7 +118,7 @@ class E2eePrivateMaterialVault {
     }).catchError((Object error) {
       _databaseKeyLoads.remove(scope);
       throw error;
-    });
+    }).then((key) => Uint8List.fromList(key));
   }
 
   Future<void> write({
@@ -181,13 +181,18 @@ class E2eePrivateMaterialVault {
     _validateScope(accountId, 'accountId');
     _validateScope(deviceId, 'deviceId');
     _validateScope(recordId, 'recordId');
+    if (kind == PrivateMaterialKind.databaseEncryptionKey &&
+        recordId == 'session-database') {
+      final scope = '$accountId.$deviceId';
+      final pending = _databaseKeyLoads[scope];
+      if (pending != null) {
+        try { await pending; } catch (_) { /* Continue explicit deletion. */ }
+      }
+      _databaseKeyLoads.remove(scope);
+    }
     await _storage.delete(
       _storageKey(accountId, deviceId, kind, recordId),
     );
-    if (kind == PrivateMaterialKind.databaseEncryptionKey &&
-        recordId == 'session-database') {
-      _databaseKeyLoads.remove('$accountId.$deviceId');
-    }
   }
 
   /// Deletes all private material belonging to one device on this account.
@@ -198,6 +203,11 @@ class E2eePrivateMaterialVault {
   }) async {
     _validateScope(accountId, 'accountId');
     _validateScope(deviceId, 'deviceId');
+    final scope = '$accountId.$deviceId';
+    final pending = _databaseKeyLoads[scope];
+    if (pending != null) {
+      try { await pending; } catch (_) { /* Continue explicit deletion. */ }
+    }
     final prefix = '$_prefix.$accountId.$deviceId.';
     final keys = (await _storage.readAll()).keys
         .where((key) => key.startsWith(prefix))
@@ -212,6 +222,12 @@ class E2eePrivateMaterialVault {
   /// This is destructive and should only follow explicit account removal.
   Future<void> deleteAccount({required String accountId}) async {
     _validateScope(accountId, 'accountId');
+    final pending = _databaseKeyLoads.entries
+        .where((entry) => entry.key.startsWith('$accountId.'))
+        .map((entry) => entry.value);
+    for (final future in pending) {
+      try { await future; } catch (_) { /* Continue explicit deletion. */ }
+    }
     final prefix = '$_prefix.$accountId.';
     final keys = (await _storage.readAll()).keys
         .where((key) => key.startsWith(prefix))

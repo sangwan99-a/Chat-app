@@ -56,6 +56,44 @@ void main() {
     );
   });
 
+
+  test('database key results are defensive copies', () async {
+    final vault = E2eePrivateMaterialVault(storage: MemorySecretStorage());
+    final first = await vault.readOrCreateDatabaseKey(
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    final original = Uint8List.fromList(first);
+    first.fillRange(0, first.length, 0);
+    final restored = await vault.readOrCreateDatabaseKey(
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    expect(restored, orderedEquals(original));
+  });
+
+  test('vault accepts exactly 1 MiB and rejects larger private material', () async {
+    final storage = MemorySecretStorage();
+    final vault = E2eePrivateMaterialVault(storage: storage);
+    await vault.write(
+      accountId: 'account',
+      deviceId: 'device',
+      kind: PrivateMaterialKind.ratchetSessionState,
+      recordId: 'max',
+      bytes: Uint8List(maxPrivateMaterialBytes),
+    );
+    await expectLater(
+      vault.write(
+        accountId: 'account',
+        deviceId: 'device',
+        kind: PrivateMaterialKind.ratchetSessionState,
+        recordId: 'over',
+        bytes: Uint8List(maxPrivateMaterialBytes + 1),
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('database key creation coalesces concurrent calls', () async {
     final storage = MemorySecretStorage();
     final vault = E2eePrivateMaterialVault(storage: storage);
