@@ -10,6 +10,7 @@ use core::fmt;
 
 pub mod storage;
 pub mod identity;
+pub mod engine;
 
 pub const MLS_PROTOCOL_VERSION: u16 = 1;
 pub const MLS_CIPHERSUITE_ID: u16 = 0x0001;

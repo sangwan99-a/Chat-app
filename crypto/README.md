@@ -56,3 +56,8 @@ The Rust crate now contains a small OpenMLS-backed identity/key-package construc
 - The in-memory two-client test continues to exercise Welcome/join and authenticated application-message exchange; a focused test now covers the shared construction helpers.
 
 These functions are protocol primitives, not production identity. A BasicCredential does not prove account ownership, a KeyPackage is not trusted until its server attestation and proof-of-possession are verified, and the Rust crate is not yet connected to platform key custody or durable group state. The application must keep message sending and encrypted attachment upload disabled until every release gate in `docs/decisions/E2EE-PRODUCTION-RELEASE-GATES.md` passes.
+
+
+## OpenMLS operation layer
+
+`chat_mls::engine::MlsEngine` now wraps real OpenMLS operations for local identity creation, KeyPackage generation, group creation, authenticated Welcome join, membership addition, pending Commit merge, application-message encryption and authenticated decryption. The engine is Rust-only at this stage: native FFI/WASM adapters, authenticated device attestation, protected durable group-state storage and crash-safe commit orchestration remain release blockers. The application must not activate messaging until those adapters and persistence guarantees are implemented and verified.
