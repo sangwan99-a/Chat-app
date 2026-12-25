@@ -734,4 +734,25 @@ describe('MessagesService', () => {
     expect(prisma.message.updateMany).not.toHaveBeenCalled();
   });
 
+
+  it('searches only active server-readable text in the authorized conversation', async () => {
+    const matches = [{ id: 'match-1', content: 'hello there', protocolVersion: 0 }];
+    prisma.message.findMany.mockResolvedValue(matches);
+    await expect(service.searchMessages(userId, conversationId, '  HELLO  '))
+      .resolves.toEqual({ messages: matches, query: 'HELLO', hasMore: false });
+    expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        conversationId, kind: 'TEXT', protocolVersion: 0, deletedAt: null,
+        content: { contains: 'HELLO', mode: 'insensitive' },
+      }),
+      take: 50,
+    }));
+  });
+
+  it('rejects short message searches before querying messages', async () => {
+    await expect(service.searchMessages(userId, conversationId, ' x '))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.message.findMany).not.toHaveBeenCalled();
+  });
+
 });
