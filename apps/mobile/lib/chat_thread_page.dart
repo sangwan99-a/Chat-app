@@ -530,8 +530,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       final fingerprint = sha256.convert(file.bytes!).toString();
       final matches = saved != null && saved.fileName == file.name &&
           saved.sizeBytes == file.size && saved.sha256 == fingerprint;
-      await _discardPendingAttachment();
-      if (saved != null && !matches) await _pendingAttachmentStore.clear(_conversationId);
+      if (!matches) {
+        await _discardPendingAttachment();
+        if (saved != null) await _pendingAttachmentStore.clear(_conversationId);
+      }
       _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
       if (matches) {
         _pendingAttachmentFile = file;
