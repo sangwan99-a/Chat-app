@@ -69,3 +69,11 @@ E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachm
 ## Shared OpenMLS operation core
 
 The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS implementation. It provides real local BasicCredential/signing-key creation, serialized KeyPackage generation, group creation, Welcome-based group join (with ratchet tree), member addition with serialized Welcome/Commit output, explicit pending-Commit merge, and MLS application-message protect/unprotect. The API is deliberately Rust-only and is not wired to Flutter or any production transport. BasicCredential identities are not server-attested; group state is not persisted by this layer. Treat the core as an implementation milestone, not production E2EE readiness.
+
+
+## Engine-wrapper integration coverage (2026-12-25)
+
+- Added a two-client integration test that uses only the public `MlsEngine` wrapper for credential creation, KeyPackage generation, group creation, Welcome/Commit exchange, pending Commit merge, Welcome join, and authenticated application-message encryption/decryption.
+- The test asserts the inviter's epoch does not advance until the caller explicitly merges the staged Commit, and checks both clients reach the same epoch authenticator after the join.
+- Added fail-closed tests for empty plaintext, empty inbound data, malformed MLS application messages, and malformed KeyPackages.
+- These are source-level integration tests; they have not been executed in this environment. Platform adapters, protected durable state, device attestation, and six-platform verification remain incomplete.

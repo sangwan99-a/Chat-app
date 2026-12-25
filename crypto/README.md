@@ -61,3 +61,8 @@ These functions are protocol primitives, not production identity. A BasicCredent
 ## OpenMLS operation layer
 
 `chat_mls::engine::MlsEngine` now wraps real OpenMLS operations for local identity creation, KeyPackage generation, group creation, authenticated Welcome join, membership addition, pending Commit merge, application-message encryption and authenticated decryption. The engine is Rust-only at this stage: native FFI/WASM adapters, authenticated device attestation, protected durable group-state storage and crash-safe commit orchestration remain release blockers. The application must not activate messaging until those adapters and persistence guarantees are implemented and verified.
+
+
+## Engine-wrapper integration tests
+
+The Rust integration suite now exercises the public `MlsEngine` wrapper end-to-end with two independent OpenMLS providers: KeyPackage creation, group membership Commit/Welcome, explicit Commit merge, Welcome join with the ratchet tree, and authenticated application-message round trip. Validation tests cover empty plaintext and malformed inbound messages. These tests are source coverage only until executed on the supported Rust targets; this does not complete Flutter FFI/WASM adapters, secure persistence, or production identity attestation.

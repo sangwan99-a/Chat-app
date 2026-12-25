@@ -132,3 +132,64 @@ fn shared_group_factory_creates_epoch_zero_group() {
     let group = create_group(&provider, &signer, credential).unwrap();
     assert_eq!(group.epoch().as_u64(), 0);
 }
+
+
+/// Exercises the public engine wrapper end-to-end rather than calling OpenMLS
+/// primitives directly. This verifies the exact Welcome/Commit and
+/// application-message path that future platform adapters must expose.
+#[test]
+fn shared_engine_two_clients_join_and_exchange_an_authenticated_message() {
+    use chat_mls::engine::MlsEngine;
+
+    let alice = MlsEngine::new(b"engine-test:alice-device").unwrap();
+    let bob = MlsEngine::new(b"engine-test:bob-device").unwrap();
+
+    let bob_key_package = bob.create_key_package().unwrap();
+    let mut alice_group = alice.create_group().unwrap();
+    assert_eq!(alice_group.epoch().as_u64(), 0);
+
+    let membership = alice.add_member(&mut alice_group, &bob_key_package).unwrap();
+    // add_members stages a Commit; the caller must merge it only after the
+    // outbound control event has been durably queued.
+    assert_eq!(alice_group.epoch().as_u64(), 0);
+    alice.merge_pending_commit(&mut alice_group).unwrap();
+    assert_eq!(alice_group.epoch().as_u64(), 1);
+
+    let ratchet_tree = alice_group.export_ratchet_tree().tls_serialize_detached().unwrap();
+    let mut bob_group = bob.join_from_welcome(&membership.welcome_tls, &ratchet_tree).unwrap();
+    assert_eq!(
+        alice_group.epoch_authenticator().as_slice(),
+        bob_group.epoch_authenticator().as_slice(),
+    );
+
+    let plaintext = b"message protected by the shared MlsEngine wrapper";
+    let ciphertext = alice.encrypt(&mut alice_group, plaintext).unwrap();
+    assert_ne!(ciphertext, plaintext);
+    let received = bob.decrypt(&mut bob_group, &ciphertext).unwrap();
+    assert_eq!(received, plaintext);
+}
+
+#[test]
+fn shared_engine_rejects_empty_plaintext_and_malformed_inbound_messages() {
+    use chat_mls::engine::{EngineError, MlsEngine};
+
+    let engine = MlsEngine::new(b"engine-test:validation-device").unwrap();
+    let mut group = engine.create_group().unwrap();
+
+    assert_eq!(
+        engine.encrypt(&mut group, b""),
+        Err(EngineError::MessageTooLarge),
+    );
+    assert_eq!(
+        engine.decrypt(&mut group, b""),
+        Err(EngineError::MessageTooLarge),
+    );
+    assert_eq!(
+        engine.decrypt(&mut group, b"not-an-mls-message"),
+        Err(EngineError::InvalidMlsMessage),
+    );
+    assert_eq!(
+        engine.add_member(&mut group, b"not-a-key-package"),
+        Err(EngineError::InvalidMlsMessage),
+    );
+}
