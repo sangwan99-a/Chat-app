@@ -133,7 +133,10 @@ describe('AttachmentsService MVP transfer', () => {
   it('marks a user deletion before calling object storage and deletes the row after success', async () => {
     const order: string[] = [];
     const tx = {
-      $queryRaw: jest.fn().mockImplementation(async () => { order.push('membership'); return [{ id: 'member' }]; }),
+      $queryRaw: jest.fn()
+        .mockImplementationOnce(async () => { order.push('membership'); return [{ id: 'member' }]; })
+        .mockResolvedValueOnce([{ id: 'file-id' }])
+        .mockResolvedValueOnce([]),
       attachment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'file-id', objectKey: 'objects/file-id', state: 'READY' }),
         updateMany: jest.fn().mockImplementation(async () => { order.push('claim'); return { count: 1 }; }),
@@ -190,7 +193,10 @@ describe('AttachmentsService MVP transfer', () => {
 
   it('keeps a failed user deletion in DELETING state for the scheduled retry', async () => {
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),
+      $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: 'member' }])
+        .mockResolvedValueOnce([{ id: 'file-id' }])
+        .mockResolvedValueOnce([]),
       attachment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'file-id', objectKey: 'objects/file-id', state: 'READY' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
