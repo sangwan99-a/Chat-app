@@ -135,7 +135,7 @@ export class MessagesService {
     }
     const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
-        if (dto.kind === 'FILE') {
+    if (dto.kind === 'FILE') {
       let metadata: unknown;
       try { metadata = JSON.parse(content); } catch { throw new BadRequestException('Invalid file message metadata.'); }
       if (!metadata || typeof metadata !== 'object' ||
@@ -188,12 +188,11 @@ export class MessagesService {
         }
 
         if (dto.kind === 'FILE') {
-          const metadata = JSON.parse(content) as { attachmentId: string };
+          const metadata = JSON.parse(content) as { attachmentId: string; sizeBytes: number };
           const attachment = await tx.attachment.findFirst({
             where: { id: metadata.attachmentId, conversationId, uploaderId: userId, state: 'READY' },
             select: { id: true, sizeBytes: true },
           });
-          const metadata = JSON.parse(content) as { sizeBytes: number };
           if (!attachment || Number(attachment.sizeBytes) !== metadata.sizeBytes) {
             throw new BadRequestException('Upload the file before sending it.');
           }
@@ -226,7 +225,7 @@ export class MessagesService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const existing = await this.prisma.message.findUnique({
           where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-          select: { id: true, conversationId: true, senderId: true, kind: true, ciphertext: true, createdAt: true },
+          select: { id: true, conversationId: true, senderId: true, kind: true, content: true, createdAt: true },
         });
         if (existing && existing.conversationId === conversationId &&
             existing.kind === dto.kind && existing.content === content) {
