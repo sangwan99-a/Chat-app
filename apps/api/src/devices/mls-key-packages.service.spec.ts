@@ -13,7 +13,7 @@ describe('MlsKeyPackagesService', () => {
   };
   const prisma = {
     user: { findUnique: jest.fn() },
-    mlsKeyPackage: { findFirst: jest.fn() },
+    mlsKeyPackage: { findFirst: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn() },
     $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
   };
   let service: MlsKeyPackagesService;
@@ -25,6 +25,8 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
     tx.mlsKeyPackage.createMany.mockResolvedValue({ count: 1 });
     prisma.mlsKeyPackage.findFirst.mockResolvedValue(null);
+    prisma.mlsKeyPackage.findMany.mockResolvedValue([]);
+    prisma.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
   });
 
   it('publishes only bounded canonical public KeyPackages for an active installation', async () => {
