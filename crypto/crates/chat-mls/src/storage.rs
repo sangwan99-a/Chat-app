@@ -460,4 +460,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![45]).unwrap(); store.commit_group_state(&id,0,b"state",b"marker").unwrap(); store.delete_group(&id).unwrap(); assert!(!store.has_processed_envelope(&id,b"marker").unwrap());
     }
 
+    #[test]
+    fn state_snapshot_debug_redacts_serialized_bytes() {
+        let id=MlsGroupId::new(b"opaque-id".to_vec()).unwrap(); let snapshot=MlsGroupSnapshot::new(id,7,b"private-state-bytes".to_vec()).unwrap(); let rendered=format!("{snapshot:?}"); assert!(!rendered.contains("private-state-bytes")); assert!(rendered.contains("[opaque]"));
+    }
+
 }
