@@ -11,7 +11,9 @@ This checklist is intentionally strict: a public KeyPackage relay and protocol-s
 - The server stores and relays public KeyPackages only, with active-device checks, bounded payloads, expiry, deduplication and one-time claim semantics.
 - The Flutter KeyPackage parser validates canonical Base64 and verifies the SHA-256 digest against the received bytes.
 - Rust and Dart storage/engine interfaces describe the required atomic state and replay boundary.
-- API message submission and attachment encryption are not connected to a production MLS engine.
+- API message submission remains HTTP 503 and never calls the persistence service; the controller regression test explicitly submits Base64-encoded plaintext and confirms rejection.
+- The dormant message persistence service independently rejects non-canonical Base64, envelopes above 256 KiB and protocol versions other than 1 before database access. These checks are defense-in-depth, not evidence that a payload is valid MLS ciphertext.
+- Attachment create, complete, download and remove operations are all guarded by the immutable source-level release approval constant; environment variables cannot enable them.
 
 ## Mandatory implementation gates
 
@@ -27,6 +29,8 @@ This checklist is intentionally strict: a public KeyPackage relay and protocol-s
 ## Current activation policy
 
 - The API attachment service contains an immutable source-level `E2EE_PRODUCTION_RELEASE_APPROVED = false` guard. Setting `E2EE_PRODUCTION_READY=true` and `ATTACHMENTS_ENABLED=true` is insufficient to activate transfer. The constant may only change in a reviewed release after all gates above are satisfied.
+- The REST message-send controller always returns HTTP 503 until the reviewed client MLS provider is integrated. Base64 is an encoding, not proof of encryption.
+- The MLS KeyPackage and control-event relays are transport primitives only. They do not attest credentials, validate OpenMLS state, or make the client production-ready.
 
 - Do not enable the message composer or attachment encryption/upload.
 - Do not fall back to plaintext or the legacy Signal/Double-Ratchet interfaces.
