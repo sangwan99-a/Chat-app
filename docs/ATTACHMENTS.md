@@ -18,7 +18,7 @@ Base path: `/api/v1/conversations/:conversationId/attachments` (JWT bearer authe
 - Maximum encrypted object size: 25 MiB.
 - Per-uploader stored-byte quota: 500 MiB, checked while holding the account row lock.
 - Upload slots expire after 15 minutes. Download links expire after five minutes.
-- Upload uses `application/octet-stream` and a signed content length. The client must send the exact returned headers.
+- Upload uses `application/octet-stream`; the client sends the exact returned headers. The server verifies the stored object length during completion, which keeps the presigned request compatible with browser clients that cannot set `Content-Length` manually.
 - Object keys are random UUID-based values. No filename, claimed media type, thumbnail, content hash, private key or plaintext metadata is stored.
 - Storage bucket is private; the API uses server-only S3-compatible credentials. Signed URLs are bearer capabilities: never log or share them.
 - Every create, complete and download operation verifies current active conversation membership. Only the uploader can delete through this endpoint.

@@ -86,13 +86,12 @@ export class AttachmentsService {
         Bucket: this.bucket,
         Key: `objects/${result.id}`,
         ContentType: 'application/octet-stream',
-        ContentLength: sizeBytes,
       }), { expiresIn: UPLOAD_TTL_SECONDS });
       return {
         attachmentId: result.id,
         uploadUrl,
         method: 'PUT',
-        headers: { 'content-type': 'application/octet-stream', 'content-length': String(sizeBytes) },
+        headers: { 'content-type': 'application/octet-stream' },
         sizeBytes: Number(result.sizeBytes),
         expiresAt: result.expiresAt,
         requiredClientBehavior: 'Upload ciphertext only. Encrypt locally before any network request.',
