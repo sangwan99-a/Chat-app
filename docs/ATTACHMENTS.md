@@ -1,59 +1,52 @@
-# Encrypted attachment design
+# Encrypted attachments
 
-**Status: specification only. No attachment endpoint or client encryption is implemented.**
+**Status: ciphertext-storage API implemented; end-to-end encrypted attachment sending is still gated and not release-ready.**
 
-This design is constrained by [the zero-cost/no-new-account policy](FREE-FIRST.md) and the E2EE security boundary. The secure message composer and attachment picker must remain disabled until a supported, reviewed client cryptography implementation is integrated and tested.
+The API now has authenticated upload-intent, completion, download-link and delete endpoints backed by the repository's self-hosted MinIO service. The feature is disabled by default with `ATTACHMENTS_ENABLED=false`. Do not enable it until the E2EE client implementation and the release gates below pass. The API cannot distinguish ciphertext from plaintext and never claims to do so.
 
-## Security invariants
+## Implemented transport
 
-1. The sender's device encrypts the complete attachment before any network request. The API, MinIO, logs, administrators and other infrastructure must never receive plaintext file bytes, thumbnails, previews, filenames or private attachment keys.
-2. The attachment key and authenticated manifest are delivered only inside the recipient-specific E2EE message envelope. They must never appear in an upload URL, object key, HTTP header, database row or server log.
-3. The server treats the uploaded object as opaque bytes. It does not decrypt, transcode, inspect, index or generate previews.
-4. Use the authenticated encryption and key-wrapping mechanisms supplied by the selected audited E2EE library. Do not invent a cipher, key derivation scheme, nonce format or custom cryptographic protocol.
-5. If encryption, authentication or integrity verification fails on a receiving device, reject the attachment and show a safe error. Never silently display partial or unauthenticated content.
+Base path: `/api/v1/conversations/:conversationId/attachments` (JWT bearer authentication required).
 
-## Intended upload flow
+| Method | Path | Behavior |
+|---|---|---|
+| POST | `/` | Reserve a private object and return a 15-minute, single-object PUT URL. Body: `{"sizeBytes":12345}`. |
+| POST | `/:attachmentId/complete` | HEAD-check object existence and exact reserved size, then mark it READY. |
+| POST | `/:attachmentId/download` | Return a five-minute, object-specific download URL for READY objects. |
+| DELETE | `/:attachmentId` | Delete an object owned by the authenticated uploader. |
 
-1. The client validates the selected file locally and enforces a documented maximum encrypted object size.
-2. The client encrypts the file locally using the approved attachment-encryption design from the selected E2EE implementation. Any filename, MIME type, dimensions, duration, thumbnail and other descriptive metadata that should remain private are encrypted too.
-3. The authenticated client requests an upload slot for a conversation. The API verifies active membership, applies per-user and per-conversation quotas, and creates an unpredictable opaque object identifier.
-4. The API returns a short-lived, narrowly scoped upload URL for the local/self-hosted MinIO bucket. The URL grants access only to the one generated object and the required method. MinIO root credentials never leave the server.
-5. The client uploads ciphertext bytes directly to MinIO using that URL. The API does not proxy or buffer file content.
-6. The client sends a normal E2EE message envelope containing the opaque attachment reference and encrypted manifest/key material. The message API persists only the envelope and opaque reference.
-7. A recipient first fetches the message envelope through the authenticated API, then requests a short-lived download URL after the API verifies current conversation membership.
-8. The recipient downloads ciphertext and decrypts/verifies it locally. The server cannot validate the plaintext, filename or claimed media type.
+- Maximum encrypted object size: 25 MiB.
+- Per-uploader stored-byte quota: 500 MiB, checked while holding the account row lock.
+- Upload slots expire after 15 minutes. Download links expire after five minutes.
+- Upload uses `application/octet-stream` and a signed content length. The client must send the exact returned headers.
+- Object keys are random UUID-based values. No filename, claimed media type, thumbnail, content hash, private key or plaintext metadata is stored.
+- Storage bucket is private; the API uses server-only S3-compatible credentials. Signed URLs are bearer capabilities: never log or share them.
+- Every create, complete and download operation verifies current active conversation membership. Only the uploader can delete through this endpoint.
+- The API does not proxy file bytes, decrypt, transcode, scan, preview, index or inspect the payload.
 
-## Metadata and storage rules
+## Local setup
 
-- Use random, non-semantic object identifiers; never derive object paths from usernames, conversation titles, filenames or user IDs.
-- Keep bucket private. Disable anonymous listing and public object access.
-- Do not store original filenames, plaintext MIME types, captions, thumbnails, media duration, GPS/EXIF or plaintext hashes in server metadata.
-- Store only the minimum operational metadata needed: opaque object ID, owning conversation reference, ciphertext byte length, creation/expiry timestamps and lifecycle state.
-- Avoid logging signed URLs, authorization headers, object contents or attachment manifests. Redact query strings from request logs because signed URLs are bearer capabilities.
-- Set short upload/download URL expiries, strict maximum object sizes, quotas, upload completion checks and cleanup for abandoned uploads.
-- Verify object ownership and active conversation membership for every create, finalize, fetch and delete operation. Revoked or departed members must not gain new download authorization.
-- Use TLS for all non-local traffic. MinIO credentials and signing secrets stay in server-side environment configuration and are never committed.
+Start the local stack with `docker compose up -d`. MinIO is available at `http://localhost:9000`; its console is at `http://localhost:9001`. Configure the API using `apps/api/.env.example` values for local development, run the Prisma migration and generate the client. The MinIO bucket `chat-attachments` must exist and remain private. Do not use the example credentials outside local development.
 
-## Abuse, reliability and lifecycle
+Set `ATTACHMENTS_ENABLED=true` only in an isolated development environment after the bucket and server credentials are configured. Production must use operator-managed self-hosted storage, TLS, strong secrets, private networking and backups.
 
-- Apply rate limits and storage quotas before issuing upload URLs; enforce the maximum object size at the storage boundary as well as in the client.
-- Treat client-provided content type, filename, size claims and checksums as untrusted.
-- A successful object upload is not a delivered message. Only a committed message envelope makes the attachment reference visible in conversation history.
-- Make upload finalization idempotent. Expire incomplete uploads and garbage-collect unreferenced objects after a grace period.
-- Define deletion semantics for message deletion, conversation deletion, account/device revocation and retention before production.
-- Back up encrypted objects and database metadata consistently; test restore procedures. Losing an attachment key must not be recoverable by the server.
+## Client flow (not yet wired)
 
-## Zero-cost deployment
+1. Validate a selected file locally; encrypt the complete file and private manifest locally using the approved audited E2EE library.
+2. Request an upload slot and PUT only ciphertext bytes to the returned URL with the exact returned headers.
+3. Call completion and receive the opaque attachment ID.
+4. Include that ID, encrypted manifest and wrapped attachment key only inside the recipient-specific E2EE message envelope.
+5. The recipient obtains the opaque ID from the decrypted envelope, requests a download URL, downloads ciphertext, then authenticates/decrypts locally before rendering.
 
-Development uses the repository's local MinIO container. Production should use self-hosted MinIO or another compatible self-hosted object store on hardware the operator controls. This avoids a required cloud-storage account or API key, but does not make public hosting, bandwidth, disks, backups, electricity or domain registration free.
+The Flutter picker, encryption, upload/download integration, message-envelope reference, authenticated manifest, streaming large-file handling, integrity verification and message-deletion lifecycle are not implemented. The message composer remains disabled. Do not pass filenames or plaintext metadata to this API.
 
-## Implementation gates
+## Required before release
 
-Do not implement upload endpoints or enable the UI until all gates are satisfied:
+- Audited E2EE implementation and approved license/platform matrix for Android, iOS, Web, Windows, macOS and Linux.
+- Client-side authenticated attachment encryption, encrypted filename/MIME/thumbnail metadata, key wrapping and cross-device interoperability.
+- Client tests proving plaintext never reaches HTTP/storage paths and tampered ciphertext is rejected.
+- Garbage collection for expired PENDING uploads and unreferenced READY objects; retention and message/account deletion semantics.
+- Rate limiting, storage quota monitoring, restore testing, operational alerting and deployment-specific MinIO hardening.
+- Independent security review of URL capability leakage, object substitution, replay, membership changes and metadata leakage.
 
-- A compatible, maintained, independently reviewed E2EE library is selected for every supported target (Android, iOS, Web, Windows, macOS and Linux).
-- Attachment encryption, key delivery, authenticated manifest format, streaming/large-file behavior and integrity verification are specified against that library.
-- Threat model covers malicious uploaders, URL leakage, object substitution, replay, membership changes, storage compromise and metadata leakage.
-- API tests prove that only active members can obtain scoped URLs and that quotas, expiry and cleanup are enforced.
-- Client tests prove plaintext never enters HTTP/storage paths and tampered ciphertext is rejected.
-- Dependency license, platform support and build reproducibility pass the project's free-first review.
+No plaintext fallback is permitted. Local MinIO avoids a required third-party storage account or API key; it does not make production hosting, bandwidth, disks, backups or electricity free.

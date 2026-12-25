@@ -32,6 +32,20 @@ services:
       timeout: 3s
       retries: 10
 
+  minio-init:
+    image: minio/mc:latest
+    container_name: chat-minio-init
+    depends_on:
+      minio:
+        condition: service_started
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 minioadmin minioadmin; do sleep 2; done;
+      mc mb --ignore-existing local/chat-attachments;
+      mc anonymous set none local/chat-attachments;
+      "
+    restart: on-failure
+
   minio:
     image: minio/minio:latest
     container_name: chat-minio

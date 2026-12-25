@@ -1,0 +1,173 @@
+import {
+  BadRequestException, ConflictException, ForbiddenException, Inject,
+  Injectable, NotFoundException, ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
+} from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../database/prisma.service';
+
+export const ATTACHMENT_S3 = Symbol('ATTACHMENT_S3');
+const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
+const USER_QUOTA_BYTES = 500 * 1024 * 1024;
+const UPLOAD_TTL_SECONDS = 15 * 60;
+const DOWNLOAD_TTL_SECONDS = 5 * 60;
+
+@Injectable()
+export class AttachmentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    @Inject(ATTACHMENT_S3) private readonly s3: S3Client,
+  ) {}
+
+  private get bucket(): string {
+    return this.config.get<string>('S3_BUCKET') ?? 'chat-attachments';
+  }
+
+  private assertEnabled(): void {
+    if (this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true') {
+      throw new ServiceUnavailableException(
+        'Encrypted attachments are not enabled until the audited client encryption and release checks are complete.',
+      );
+    }
+    if (!this.config.get<string>('S3_ENDPOINT') || !this.config.get<string>('S3_ACCESS_KEY')
+      || !this.config.get<string>('S3_SECRET_KEY')) {
+      throw new ServiceUnavailableException('Private attachment storage is not configured.');
+    }
+  }
+
+  private async assertMember(userId: string, conversationId: string): Promise<void> {
+    const member = await this.prisma.membership.findFirst({
+      where: { userId, conversationId, leftAt: null },
+      select: { id: true },
+    });
+    if (!member) throw new ForbiddenException('You are not an active member of this conversation');
+  }
+
+  async createUpload(userId: string, conversationId: string, sizeBytes: number) {
+    this.assertEnabled();
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_OBJECT_BYTES) {
+      throw new BadRequestException('Encrypted attachment must be between 1 byte and 25 MiB.');
+    }
+    await this.assertMember(userId, conversationId);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Serialize quota checks for this account so concurrent upload intents
+      // cannot all pass against the same remaining allowance.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "User"
+        WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw new NotFoundException('Account not found');
+      const usage = await tx.attachment.aggregate({
+        where: { uploaderId: userId, state: { in: ['PENDING', 'READY'] } },
+        _sum: { sizeBytes: true },
+      });
+      const used = Number(usage._sum.sizeBytes ?? 0n);
+      if (used + sizeBytes > USER_QUOTA_BYTES) {
+        throw new ConflictException('Your encrypted attachment storage quota has been reached.');
+      }
+      const id = randomUUID();
+      const objectKey = `objects/${id}`;
+      const expiresAt = new Date(Date.now() + UPLOAD_TTL_SECONDS * 1000);
+      const attachment = await tx.attachment.create({
+        data: { id, conversationId, uploaderId: userId, objectKey, sizeBytes: BigInt(sizeBytes), state: 'PENDING', expiresAt },
+        select: { id: true, sizeBytes: true, expiresAt: true },
+      });
+      return attachment;
+    });
+
+    try {
+      const uploadUrl = await getSignedUrl(this.s3, new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: `objects/${result.id}`,
+        ContentType: 'application/octet-stream',
+        ContentLength: sizeBytes,
+      }), { expiresIn: UPLOAD_TTL_SECONDS });
+      return {
+        attachmentId: result.id,
+        uploadUrl,
+        method: 'PUT',
+        headers: { 'content-type': 'application/octet-stream', 'content-length': String(sizeBytes) },
+        sizeBytes: Number(result.sizeBytes),
+        expiresAt: result.expiresAt,
+        requiredClientBehavior: 'Upload ciphertext only. Encrypt locally before any network request.',
+      };
+    } catch {
+      await this.prisma.attachment.delete({ where: { id: result.id } }).catch(() => undefined);
+      throw new ServiceUnavailableException('Could not prepare private attachment storage.');
+    }
+  }
+
+  async completeUpload(userId: string, conversationId: string, attachmentId: string) {
+    this.assertEnabled();
+    await this.assertMember(userId, conversationId);
+    const attachment = await this.prisma.attachment.findFirst({
+      where: { id: attachmentId, conversationId, uploaderId: userId },
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+    if (attachment.state === 'READY') return { attachmentId, state: 'READY' as const };
+    if (attachment.expiresAt <= new Date()) {
+      await this.prisma.attachment.delete({ where: { id: attachmentId } });
+      throw new ConflictException('The upload slot expired. Create a new attachment upload.');
+    }
+    try {
+      const head = await this.s3.send(new HeadObjectCommand({
+        Bucket: this.bucket, Key: attachment.objectKey,
+      }));
+      if (Number(head.ContentLength) !== Number(attachment.sizeBytes)) {
+        throw new BadRequestException('Uploaded object size does not match its reserved size.');
+      }
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new ConflictException('The encrypted upload is not available or is incomplete.');
+    }
+    const updated = await this.prisma.attachment.updateMany({
+      where: { id: attachmentId, uploaderId: userId, conversationId, state: 'PENDING', expiresAt: { gt: new Date() } },
+      data: { state: 'READY', readyAt: new Date() },
+    });
+    if (updated.count === 0) {
+      const current = await this.prisma.attachment.findFirst({ where: { id: attachmentId, uploaderId: userId }, select: { state: true } });
+      if (current?.state !== 'READY') throw new ConflictException('Attachment upload could not be finalized.');
+    }
+    return { attachmentId, state: 'READY' as const };
+  }
+
+  async createDownload(userId: string, conversationId: string, attachmentId: string) {
+    this.assertEnabled();
+    await this.assertMember(userId, conversationId);
+    const attachment = await this.prisma.attachment.findFirst({
+      where: { id: attachmentId, conversationId, state: 'READY' },
+      select: { objectKey: true, sizeBytes: true },
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+    const downloadUrl = await getSignedUrl(this.s3, new HeadObjectCommand({
+      Bucket: this.bucket, Key: attachment.objectKey,
+    }), { expiresIn: DOWNLOAD_TTL_SECONDS });
+    return {
+      downloadUrl,
+      method: 'GET',
+      sizeBytes: Number(attachment.sizeBytes),
+      expiresInSeconds: DOWNLOAD_TTL_SECONDS,
+      requiredClientBehavior: 'Download ciphertext only, then authenticate and decrypt locally.',
+    };
+  }
+
+  async remove(userId: string, conversationId: string, attachmentId: string) {
+    this.assertEnabled();
+    const attachment = await this.prisma.attachment.findFirst({
+      where: { id: attachmentId, conversationId, uploaderId: userId },
+      select: { id: true, objectKey: true },
+    });
+    if (!attachment) throw new NotFoundException('Attachment not found');
+    try {
+      await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: attachment.objectKey }));
+    } catch {
+      throw new ServiceUnavailableException('Attachment storage is temporarily unavailable.');
+    }
+    await this.prisma.attachment.delete({ where: { id: attachment.id } });
+    return { deleted: true, attachmentId };
+  }
+}
