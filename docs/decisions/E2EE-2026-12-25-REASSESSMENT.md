@@ -1,6 +1,6 @@
 # E2EE implementation reassessment — 2026-12-25
 
-**Decision: production E2EE remains blocked. No cryptography dependency is selected or enabled.** This review updates the older candidate assessment using the currently published package documentation.
+**Historical assessment: production E2EE was not ready. Current product decision: defer E2EE and ship a server-readable MVP first.** This file preserves the earlier crypto-library assessment for a future E2EE phase; it does not describe the active MVP message path.
 
 ## Product acceptance requirements
 
@@ -41,14 +41,14 @@ Source:
 
 ## Repository integration status
 
-Already present:
-- Flutter E2EE engine and atomic session-store contracts.
-- Native encrypted SQLite session-store prototype with compare-and-swap/replay-marker semantics; it is not registered as a production store.
-- Private-material vault boundary and public device/prekey transport.
-- Peer identity roster/change observation primitives.
-- Ciphertext-only attachment transport and encrypted-attachment interface contract.
-- API message-send endpoint returns HTTP 503; the UI composer remains disabled.
-- No plaintext send fallback.
+The current MVP intentionally differs from the E2EE architecture assessed above:
+- Authenticated plain-text messages are enabled and stored server-side.
+- Private MinIO/S3-compatible file transfer is enabled by configuration and files are server-readable.
+- Flutter exposes the normal chat composer and attachment flow.
+- The API does not use the experimental MLS engine to encrypt active MVP messages.
+- E2EE, encrypted attachments, and cryptographic peer verification are deferred; users must be told that the server can read message and file content.
+
+The repository still contains experimental Flutter E2EE interfaces, a native encrypted SQLite session-store prototype, private-material vault code, public device/prekey transport, and peer identity roster primitives. These components are not connected as a production encryption path.
 
 Still missing:
 1. A production crypto provider selected for all six platforms.
@@ -60,8 +60,8 @@ Still missing:
 7. Safety-number / QR verification and key-change recovery UX.
 8. Cross-platform protocol vectors, interoperability, tamper/replay/out-of-order/concurrency/crash tests and independent security review.
 
-## Release gate
+## Future E2EE release gate
 
-Do not enable the composer, attachment upload, or message-send endpoint until every required platform has a working provider and persistent store, peer identity is authenticated, all messages and attachments are encrypted locally, and the test/security review gates pass. A package compiling on a platform is not proof of cryptographic correctness. Base64 encoding, opaque API fields, or an interface implementation are not proof that content is ciphertext.
+The current MVP composer and ordinary file transfer are enabled without E2EE. Do not label these messages or files encrypted end-to-end. If E2EE is resumed, do not enable an E2EE mode until every required platform has a working provider and persistent store, peer identity is authenticated, all messages and attachments are encrypted locally, and the test/security review gates pass. A package compiling on a platform is not proof of cryptographic correctness. Base64 encoding, opaque API fields, or an interface implementation are not proof that content is ciphertext.
 
-**Conclusion:** it would be unsafe and misleading to claim E2EE is complete today. The existing fail-closed behavior is intentional and must remain until a single implementation satisfies the six-platform requirements.
+**Conclusion:** E2EE is deferred, not complete. The MVP is a separate server-readable product scope; a future E2EE mode must satisfy the six-platform requirements before it is advertised or enabled.

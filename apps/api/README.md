@@ -48,6 +48,6 @@ Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken 
 
 The MVP stores message text and file bytes on the server. Message content is not end-to-end encrypted and may be read by the API/database operators. Baseline protections remain enabled: password hashing, expiring access tokens, rotating refresh sessions, JWT authentication, conversation membership checks, block enforcement, input validation, request throttling and private object storage. E2EE is deferred to a later release; experimental OpenMLS endpoints are not part of the MVP message path.
 
-## CI and migrations
+## Validation and migrations
 
-GitHub Actions starts PostgreSQL, applies all Prisma migrations, generates the client, builds the API and runs unit tests. Migrations are ordered under `prisma/migrations`.
+Migrations are ordered under `prisma/migrations`. Automatic GitHub Actions triggers are currently paused during MVP implementation; a push does not imply that tests or builds ran. When validation is authorized, run the API build and unit/integration tests from a clean checkout, then validate migrations against a clean PostgreSQL database. No successful build or test result is implied by this documentation.
