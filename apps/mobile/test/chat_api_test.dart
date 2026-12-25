@@ -972,15 +972,6 @@ void main() {
     api.dispose();
   });
 
-}
-class _LegacyTokenStore implements TokenStore {
-  String? token;
-  @override
-  Future<String?> read() async => token;
-  @override
-  Future<void> write(String value) async { token = value; }
-  @override
-  Future<void> clear() async { token = null; }
 
   group('MLS control-event pagination', () {
     Map<String, dynamic> eventJson(String id) {
@@ -1058,4 +1049,93 @@ class _LegacyTokenStore implements TokenStore {
     });
   });
 
+  test('uploads and downloads attachments using Android emulator MinIO URLs', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final bytes = <int>[1, 2, 3, 4];
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/attachments') && request.method == 'POST') {
+        return jsonResponse(201, {
+          'attachmentId': 'attachment-1',
+          'uploadUrl': 'http://10.0.2.2:9000/chat-attachments/objects/attachment-1',
+          'headers': {'content-type': 'application/octet-stream'},
+        });
+      }
+      if (request.method == 'PUT') {
+        expect(request.url.host, '10.0.2.2');
+        expect(request.headers['content-type'], 'application/octet-stream');
+        expect(request.bodyBytes, bytes);
+        return http.Response('', 200);
+      }
+      if (request.url.path.endsWith('/attachments/attachment-1/complete')) {
+        return jsonResponse(200, {'attachmentId': 'attachment-1', 'state': 'READY'});
+      }
+      if (request.url.path.endsWith('/attachments/attachment-1/download')) {
+        return jsonResponse(200, {
+          'downloadUrl': 'http://10.0.2.2:9000/chat-attachments/objects/attachment-1',
+        });
+      }
+      if (request.method == 'GET' && request.url.host == '10.0.2.2') {
+        return http.Response.bytes(bytes, 200);
+      }
+      throw StateError('Unexpected request: ${request.method} ${request.url}');
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final reservation = await api.createAttachmentUpload(
+      conversationId: 'conversation-1', sizeBytes: bytes.length);
+    await api.putAttachmentBytes(
+      uploadUrl: reservation['uploadUrl'] as String,
+      headers: {'content-type': 'application/octet-stream'},
+      bytes: bytes,
+    );
+    await api.completeAttachmentUpload(
+      conversationId: 'conversation-1', attachmentId: 'attachment-1');
+    final downloaded = await api.downloadAttachmentBytes(
+      conversationId: 'conversation-1', attachmentId: 'attachment-1');
+
+    expect(downloaded, bytes);
+    api.dispose();
+  });
+
+  test('rejects public insecure HTTP attachment URLs before uploading', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var putRequests = 0;
+    final client = MockClient((request) async {
+      if (request.method == 'POST') {
+        return jsonResponse(201, {
+          'attachmentId': 'attachment-1',
+          'uploadUrl': 'http://attacker.example/upload',
+          'headers': {'content-type': 'application/octet-stream'},
+        });
+      }
+      if (request.method == 'PUT') putRequests++;
+      return http.Response('', 200);
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    final reservation = await api.createAttachmentUpload(
+      conversationId: 'conversation-1', sizeBytes: 4);
+
+    await expectLater(
+      api.putAttachmentBytes(
+        uploadUrl: reservation['uploadUrl'] as String,
+        headers: {'content-type': 'application/octet-stream'},
+        bytes: [1, 2, 3, 4],
+      ),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(putRequests, 0);
+    api.dispose();
+  });
+
 }
+
+class _LegacyTokenStore implements TokenStore {
+  String? token;
+  @override
+  Future<String?> read() async => token;
+  @override
+  Future<void> write(String value) async { token = value; }
+  @override
+  Future<void> clear() async { token = null; }

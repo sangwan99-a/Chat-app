@@ -654,7 +654,7 @@ class ChatApi {
     final url = result['downloadUrl'];
     if (url is! String) throw const ChatApiException('The server returned an invalid attachment download URL.');
     final uri = Uri.tryParse(url);
-    if (uri == null || !(uri.scheme == 'https' || uri.host == 'localhost' || uri.host == 'minio')) {
+    if (uri == null || !_isAllowedAttachmentUrl(uri)) {
       throw const ChatApiException('The attachment download URL is not HTTPS or a local development URL.');
     }
     try {

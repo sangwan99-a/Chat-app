@@ -117,7 +117,7 @@ export class AttachmentsService {
       }
     } catch (error) {
       if (error instanceof BadRequestException) throw error;
-      throw new ConflictException('The encrypted upload is not available or is incomplete.');
+      throw new ConflictException('The uploaded file is not available or is incomplete.');
     }
     await this.prisma.$transaction(async (tx) => {
       const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
