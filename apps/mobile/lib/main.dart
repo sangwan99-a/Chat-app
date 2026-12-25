@@ -325,7 +325,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
         title: const Text('Export account data'),
         content: const Text(
           'Chat will prepare a JSON export of your profile, conversation metadata, '
-          'message content, privacy preferences, blocks and installations. '
+          'message content, attachment metadata, privacy preferences, blocks and installations. '
           'Message content is included in this export and can be read by the Chat server. '
           'The export may contain sensitive information; copy it only to a trusted location.'),
         actions: [
@@ -349,6 +349,10 @@ class _ConversationsPageState extends State<ConversationsPage> {
           title: const Text('Your export is ready'),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('${limits['messagesIncluded'] ?? 0} messages included'),
+            Text('${limits['attachmentsIncluded'] ?? 0} attachment records included'),
+            if (limits['attachmentsTruncated'] == true)
+              const Padding(padding: EdgeInsets.only(top: 8),
+                child: Text('The export reached the 10,000-attachment limit. Some older attachment records are not included.')),
             if (limits['messagesTruncated'] == true)
               const Padding(padding: EdgeInsets.only(top: 8),
                 child: Text('The export reached the 10,000-message limit. Some older messages are not included.')),

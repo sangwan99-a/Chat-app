@@ -8,6 +8,7 @@ describe('UsersService', () => {
     prisma = { user: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn(), update: jest.fn() },
       membership: { findMany: jest.fn().mockResolvedValue([]) },
       message: { findMany: jest.fn().mockResolvedValue([]) },
+      attachment: { findMany: jest.fn().mockResolvedValue([]) },
       clientInstallation: { findMany: jest.fn().mockResolvedValue([]) },
       device: { findMany: jest.fn().mockResolvedValue([]) },
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) },
@@ -34,6 +35,9 @@ describe('UsersService', () => {
     expect(result).not.toHaveProperty('refreshSessions');
     expect(result.messages.map((message: any) => message.id)).toEqual(['older', 'newest']);
     expect(result.formatVersion).toBe(2);
+    expect(result.attachments).toEqual([{ id: 'file-1', conversationId: 'conversation-1', uploaderId: 'me', sizeBytes: 1024, state: 'READY', createdAt: new Date(2) }]);
+    expect(result.limits.attachmentsIncluded).toBe(1);
+    expect(result.attachments[0]).not.toHaveProperty('objectKey');
     expect(result.messages[1].content).toBe('Hello from Chat');
     expect(result.messages[0].legacyPayloadBase64).toBe(Buffer.from('older-ciphertext').toString('base64'));
     expect(result.messages[1]).not.toHaveProperty('ciphertext');
