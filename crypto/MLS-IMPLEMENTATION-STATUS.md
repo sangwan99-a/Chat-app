@@ -117,3 +117,8 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Added explicit size limits to Welcome, Commit and ratchet-tree handling at the shared Rust engine boundary, not only in Dart wrappers.
 - Added staticlib output so iOS can link the Rust engine into the application binary.
 - Platform packaging and compilation remain unverified; no production release gate is waived.
+
+
+## Web bootstrap ordering (2026-12-25)
+
+- The Flutter Web entrypoint now awaits the MLS JavaScript module loader before loading Flutter's bootstrap script, preventing a startup race where Dart could call the WebAssembly bridge before the global bridge is installed.
