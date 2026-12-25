@@ -65,6 +65,24 @@ export class MlsRelayService {
           throw new ForbiddenException('An active device linked to this installation is required.');
         }
 
+        // Client-generated IDs make retries safe when the server committed an
+        // event but the response was lost. A reused ID with different content
+        // or a different sender is a hard conflict, never an overwrite.
+        const prior = await tx.mlsRelayEvent.findFirst({
+          where: { conversationId, clientEventId: dto.clientEventId },
+          select: {
+            id: true, conversationId: true, senderId: true, senderDeviceId: true,
+            clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
+            payload: true, createdAt: true,
+          },
+        });
+        if (prior) {
+          if (this.matchesPublish(prior, userId, dto.senderDeviceId, dto, digest, payload)) {
+            return this.toWireEvent(prior);
+          }
+          throw new ConflictException('This MLS client event ID has already been used for different content.');
+        }
+
         const event = await tx.mlsRelayEvent.create({
           data: {
             conversationId,
@@ -86,7 +104,20 @@ export class MlsRelayService {
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('This MLS client event ID has already been used.');
+        // Another request may have won the unique-key race after our precheck.
+        // Recover only if it is byte-for-byte the same logical event.
+        const prior = await this.prisma.mlsRelayEvent.findFirst({
+          where: { conversationId, clientEventId: dto.clientEventId },
+          select: {
+            id: true, conversationId: true, senderId: true, senderDeviceId: true,
+            clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
+            payload: true, createdAt: true,
+          },
+        });
+        if (prior && this.matchesPublish(prior, userId, dto.senderDeviceId, dto, digest, payload)) {
+          return this.toWireEvent(prior);
+        }
+        throw new ConflictException('This MLS client event ID has already been used for different content.');
       }
       throw error;
     }
@@ -124,6 +155,26 @@ export class MlsRelayService {
       events: rows.map((row) => this.toWireEvent(row)),
       nextCursor: rows.length === 50 ? rows[rows.length - 1].id : null,
     };
+  }
+
+  private matchesPublish(
+    event: {
+      senderId: string; senderDeviceId: string; clientEventId: string;
+      eventType: string; epoch: number; payloadSha256: string; payload: Uint8Array;
+    },
+    userId: string,
+    senderDeviceId: string,
+    dto: PublishMlsRelayEventDto,
+    digest: string,
+    payload: Buffer,
+  ): boolean {
+    return event.senderId === userId &&
+      event.senderDeviceId === senderDeviceId &&
+      event.clientEventId === dto.clientEventId &&
+      event.eventType === dto.eventType &&
+      event.epoch === dto.epoch &&
+      event.payloadSha256.trim() === digest &&
+      Buffer.from(event.payload).equals(payload);
   }
 
   private toWireEvent(event: {

@@ -5,7 +5,7 @@ import { MlsRelayService } from './mls-relay.service';
 describe('MlsRelayService', () => {
   const tx = {
     $queryRaw: jest.fn(),
-    mlsRelayEvent: { create: jest.fn() },
+    mlsRelayEvent: { create: jest.fn(), findFirst: jest.fn() },
   };
   const prisma = {
     $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
@@ -33,6 +33,7 @@ describe('MlsRelayService', () => {
       .mockResolvedValueOnce([{ id: 'membership-1' }])
       .mockResolvedValueOnce([{ id: 'installation-1' }])
       .mockResolvedValueOnce([{ id: 'device-1' }]);
+    tx.mlsRelayEvent.findFirst.mockResolvedValue(null);
     tx.mlsRelayEvent.create.mockResolvedValue({
       id: '00000000-0000-4000-8000-000000000010',
       conversationId: '00000000-0000-4000-8000-000000000020',
@@ -86,6 +87,41 @@ describe('MlsRelayService', () => {
       }),
     }));
     expect(result.payload).toBe(bytes.toString('base64'));
+  });
+
+  it('returns the original event for an identical client-event retry', async () => {
+    const original = {
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: '00000000-0000-4000-8000-000000000020',
+      senderId: 'user-1',
+      senderDeviceId: dto.senderDeviceId,
+      clientEventId: dto.clientEventId,
+      eventType: dto.eventType,
+      epoch: dto.epoch,
+      payloadSha256: dto.payloadSha256,
+      payload: bytes,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    };
+    tx.mlsRelayEvent.findFirst.mockResolvedValueOnce(original);
+    const result = await service.publish(
+      'user-1', 'installation-1', original.conversationId, dto,
+    );
+    expect(result.id).toBe(original.id);
+    expect(tx.mlsRelayEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects reuse of a client-event ID with different bytes', async () => {
+    tx.mlsRelayEvent.findFirst.mockResolvedValueOnce({
+      id: 'event-1', senderId: 'user-1', senderDeviceId: dto.senderDeviceId,
+      clientEventId: dto.clientEventId, eventType: dto.eventType, epoch: dto.epoch,
+      payloadSha256: 'a'.repeat(64), payload: Buffer.from('different'),
+      conversationId: '00000000-0000-4000-8000-000000000020',
+      createdAt: new Date(),
+    });
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
+    )).rejects.toMatchObject({ status: 409 });
+    expect(tx.mlsRelayEvent.create).not.toHaveBeenCalled();
   });
 
   it('rejects a sender who is not an active conversation member', async () => {
