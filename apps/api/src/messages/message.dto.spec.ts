@@ -30,4 +30,14 @@ describe('SendMessageDto validation', () => {
     const dto = valid(); dto.ciphertext = 'AQI';
     expect((await validate(dto)).map(e => e.property)).toContain('ciphertext');
   });
+
+  it('accepts exactly 256 KiB and rejects the next byte', async () => {
+    const exact = valid();
+    exact.ciphertext = Buffer.alloc(256 * 1024, 0x5a).toString('base64');
+    expect(await validate(exact)).toHaveLength(0);
+
+    const oversized = valid();
+    oversized.ciphertext = Buffer.alloc(256 * 1024 + 1, 0x5a).toString('base64');
+    expect((await validate(oversized)).map(e => e.property)).toContain('ciphertext');
+  });
 });

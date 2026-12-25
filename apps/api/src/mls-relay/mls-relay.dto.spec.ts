@@ -35,4 +35,14 @@ describe('MLS relay DTO validation', () => {
     const payload = valid(); payload.payload = 'AQI';
     expect((await validate(payload)).map(e => e.property)).toContain('payload');
   });
+
+  it('accepts exactly 256 KiB and rejects the next byte', async () => {
+    const exact = valid();
+    exact.payload = Buffer.alloc(256 * 1024, 0x5a).toString('base64');
+    expect(await validate(exact)).toHaveLength(0);
+
+    const oversized = valid();
+    oversized.payload = Buffer.alloc(256 * 1024 + 1, 0x5a).toString('base64');
+    expect((await validate(oversized)).map(e => e.property)).toContain('payload');
+  });
 });
