@@ -45,6 +45,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _sending = false;
   bool _pickingAttachment = false;
   PlatformFile? _selectedAttachment;
+  PlatformFile? _pendingAttachmentFile;
+  Map<String, dynamic>? _pendingAttachmentReservation;
+  String? _pendingAttachmentClientMessageId;
+  String? _pendingAttachmentCaption;
+  bool _pendingAttachmentUploaded = false;
+  bool _pendingAttachmentSubmissionStarted = false;
   String? _draftError;
   Timer? _draftSaveTimer;
   Timer? _typingTimer;
@@ -516,6 +522,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         );
         return;
       }
+      await _discardPendingAttachment();
       _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
       setState(() => _selectedAttachment = file);
     } catch (error) {
@@ -566,10 +573,30 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     return content;
   }
 
-  void _clearSelectedAttachment() {
+  Future<void> _discardPendingAttachment() async {
+    final reservation = _pendingAttachmentReservation;
+    final canDelete = !_pendingAttachmentSubmissionStarted;
+    _pendingAttachmentFile = null;
+    _pendingAttachmentReservation = null;
+    _pendingAttachmentClientMessageId = null;
+    _pendingAttachmentCaption = null;
+    _pendingAttachmentUploaded = false;
+    _pendingAttachmentSubmissionStarted = false;
+    final id = reservation?['attachmentId'];
+    if (canDelete && id is String) {
+      try {
+        await widget.api.deleteAttachment(conversationId: _conversationId, attachmentId: id);
+      } catch (_) {
+        // Server-side expiry cleanup remains the fallback.
+      }
+    }
+  }
+
+  Future<void> _clearSelectedAttachment() async {
+    await _discardPendingAttachment();
     final bytes = _selectedAttachment?.bytes;
     if (bytes != null) bytes.fillRange(0, bytes.length, 0);
-    setState(() => _selectedAttachment = null);
+    if (mounted) setState(() => _selectedAttachment = null);
   }
 
   Future<void> _sendMessage() async {
@@ -579,37 +606,64 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     if (_sending || (content.isEmpty && file == null) || content.length > 4000 ||
         (file != null && content.length > 3500)) return;
     setState(() => _sending = true);
-    String? reservedAttachmentId;
     try {
       Map<String, dynamic> message;
       if (file != null) {
-        final bytes = file.bytes!;
-        final reservation = await widget.api.createAttachmentUpload(
-          conversationId: _conversationId, sizeBytes: bytes.length,
-        );
-        reservedAttachmentId = reservation['attachmentId'] as String;
-        final headers = (reservation['headers'] as Map).map(
-          (key, value) => MapEntry(key.toString(), value.toString()),
-        );
-        await widget.api.putAttachmentBytes(
-          uploadUrl: reservation['uploadUrl'] as String,
-          headers: headers,
-          bytes: bytes,
-        );
-        await widget.api.completeAttachmentUpload(
-          conversationId: _conversationId, attachmentId: reservedAttachmentId,
-        );
+        if (!identical(_pendingAttachmentFile, file)) {
+          await _discardPendingAttachment();
+          _pendingAttachmentFile = file;
+          _pendingAttachmentClientMessageId = widget.api.newClientMessageId();
+          _pendingAttachmentCaption = content;
+        } else if (_pendingAttachmentSubmissionStarted &&
+            _pendingAttachmentCaption != content) {
+          throw const ChatApiException(
+            'This file send is awaiting confirmation. Keep its caption unchanged and retry, or remove the file to start over.',
+          );
+        } else {
+          _pendingAttachmentCaption = content;
+        }
+
+        var reservation = _pendingAttachmentReservation;
+        if (reservation == null) {
+          reservation = await widget.api.createAttachmentUpload(
+            conversationId: _conversationId, sizeBytes: file.bytes!.length,
+          );
+          _pendingAttachmentReservation = reservation;
+        }
+        final attachmentId = reservation['attachmentId'] as String;
+        if (!_pendingAttachmentUploaded) {
+          final headers = (reservation['headers'] as Map).map(
+            (key, value) => MapEntry(key.toString(), value.toString()),
+          );
+          await widget.api.putAttachmentBytes(
+            uploadUrl: reservation['uploadUrl'] as String,
+            headers: headers,
+            bytes: file.bytes!,
+          );
+          await widget.api.completeAttachmentUpload(
+            conversationId: _conversationId, attachmentId: attachmentId,
+          );
+          _pendingAttachmentUploaded = true;
+        }
         final metadata = jsonEncode({
-          'attachmentId': reservedAttachmentId,
+          'attachmentId': attachmentId,
           'name': file.name.length > 255 ? file.name.substring(0, 255) : file.name,
           'sizeBytes': file.size,
-          'caption': content,
+          'caption': _pendingAttachmentCaption,
         });
+        _pendingAttachmentSubmissionStarted = true;
         message = await widget.api.sendMessage(
-          conversationId: _conversationId, content: metadata, kind: 'FILE',
+          conversationId: _conversationId,
+          content: metadata,
+          kind: 'FILE',
+          clientMessageId: _pendingAttachmentClientMessageId,
         );
-        // The file is now referenced by a durable message; do not clean it up.
-        reservedAttachmentId = null;
+        _pendingAttachmentFile = null;
+        _pendingAttachmentReservation = null;
+        _pendingAttachmentClientMessageId = null;
+        _pendingAttachmentCaption = null;
+        _pendingAttachmentUploaded = false;
+        _pendingAttachmentSubmissionStarted = false;
       } else {
         final retryId = await _pendingMessageStore.getOrCreate(
           _conversationId, content,
@@ -630,18 +684,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       await _enqueueDraftWrite('');
       if (mounted) setState(() => _draftError = null);
     } catch (error) {
-      // A failed send must not leave an unreferenced READY object consuming
-      // the user's quota. This also removes an incomplete pending reservation.
-      final orphanId = reservedAttachmentId;
-      if (orphanId != null) {
-        try {
-          await widget.api.deleteAttachment(
-            conversationId: _conversationId, attachmentId: orphanId,
-          );
-        } catch (_) {
-          // The server's expired-upload cleanup remains the fallback.
-        }
-      }
+      // Preserve reservation and idempotency identity after uncertain failures:
+      // the server may have committed the FILE message before its response was lost.
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Message could not be sent: $error')),
       );

@@ -97,3 +97,8 @@ The Flutter chat thread stores a text message retry ID in platform secure storag
 ## Concurrent client retry metadata
 
 Pending text-message retry identity reads, creates, and clears are serialized per conversation inside the Flutter process. This prevents two simultaneously active thread views from creating competing idempotency IDs for the same conversation and payload. Stored payload fingerprints are base64url-encoded and remain in platform secure storage; they are reversible fingerprints, not encryption, and are not intended to be treated as a cryptographic hash.
+
+
+## Attachment message retry behavior
+
+The Flutter thread retains an attachment reservation, uploaded-state marker, and stable client message ID while the thread remains open after an uncertain upload or FILE-message response. It retries an incomplete upload against the same reservation and retries a possibly committed FILE message with the same idempotency ID and exact metadata. It does not delete the reservation after an ambiguous message-send failure, because the server may already have committed a message referencing that object. Raw attachment bytes remain in the selected file's in-memory buffer and are not copied into secure key-value storage. If the app process is terminated, the selected file must be chosen again; durable cross-restart attachment recovery is not yet implemented. Abandoned READY objects after an ambiguous send still need a reconciliation/cleanup mechanism.

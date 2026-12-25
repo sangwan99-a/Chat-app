@@ -231,6 +231,8 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
+  String newClientMessageId() => _newUuidV4();
+
   Future<Map<String, dynamic>> sendMessage({
     required String conversationId,
     required String content,
