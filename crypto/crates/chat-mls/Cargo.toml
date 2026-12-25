@@ -12,10 +12,11 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
-wasm = ["openmls/js"]
+wasm = ["openmls/js", "dep:wasm-bindgen"]
 
 [dependencies]
 openmls.workspace = true
 openmls_basic_credential.workspace = true
 openmls_rust_crypto.workspace = true
 openmls_traits.workspace = true
+wasm-bindgen = { version = "0.2", optional = true }

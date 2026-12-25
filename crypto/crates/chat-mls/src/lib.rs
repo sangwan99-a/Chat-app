@@ -4,13 +4,16 @@
 //! clients. Production messaging remains disabled until identity, durable
 //! storage, group lifecycle and application message handling are validated.
 
-#![forbid(unsafe_code)]
+#![deny(unsafe_op_in_unsafe_fn)]
 
 use core::fmt;
 
 pub mod storage;
 pub mod identity;
 pub mod engine;
+pub mod ffi;
+#[cfg(feature = "wasm")]
+pub mod wasm;
 
 pub const MLS_PROTOCOL_VERSION: u16 = 1;
 pub const MLS_CIPHERSUITE_ID: u16 = 0x0001;
