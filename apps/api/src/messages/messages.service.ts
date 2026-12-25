@@ -245,12 +245,36 @@ export class MessagesService {
       return { message, duplicate: false };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const duplicate = await this.prisma.message.findUnique({
-          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-          select: {
-            id: true, conversationId: true, createdAt: true, kind: true,
-            senderDeviceId: true, protocolVersion: true, ciphertext: true,
-          },
+        const duplicate = await this.prisma.$transaction(async (tx) => {
+          // The competing insert may have committed after our first device
+          // check. Re-authorize this recovery under the same locks as a send
+          // before returning the winner's stored ciphertext.
+          const activeMembership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+            WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+              AND "leftAt" IS NULL FOR SHARE`;
+          if (activeMembership.length === 0) {
+            throw new ForbiddenException('You are not an active member of this conversation');
+          }
+          const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
+            WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
+              AND "revokedAt" IS NULL FOR SHARE`;
+          if (activeInstallation.length === 0) {
+            throw new ForbiddenException('An active client installation is required');
+          }
+          const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
+            WHERE "id" = ${dto.senderDeviceId}::uuid AND "userId" = ${userId}::uuid
+              AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
+            FOR SHARE`;
+          if (activeDevice.length === 0) {
+            throw new ForbiddenException('An active device linked to this installation is required');
+          }
+          return tx.message.findUnique({
+            where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+            select: {
+              id: true, conversationId: true, createdAt: true, kind: true,
+              senderDeviceId: true, protocolVersion: true, ciphertext: true,
+            },
+          });
         });
         if (duplicate &&
             duplicate.conversationId === conversationId &&

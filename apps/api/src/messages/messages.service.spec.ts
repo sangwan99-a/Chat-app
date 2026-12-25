@@ -305,7 +305,7 @@ describe('MessagesService', () => {
 
 
 
-  it('recovers an identical message after a concurrent unique-key insert wins', async () => {
+  it('recovers an identical message after a concurrent unique-key insert only after transactional reauthorization', async () => {
     const saved = {
       id: 'message-race-winner',
       conversationId,
@@ -325,6 +325,35 @@ describe('MessagesService', () => {
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .resolves.toEqual({ message: saved, duplicate: true });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not recover a concurrent message after the sender device is revoked', async () => {
+    const saved = {
+      id: 'message-race-winner',
+      conversationId,
+      createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      kind: dto.kind,
+      senderDeviceId: dto.senderDeviceId,
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+    };
+    prisma.message.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(saved);
+    prisma.$transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed',
+      { code: 'P2002', clientVersion: 'test' },
+    ));
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([]);
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
   });
 
   it('rejects reuse of a client message ID with different ciphertext', async () => {
