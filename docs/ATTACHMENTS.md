@@ -24,7 +24,7 @@ Base path: `/api/v1/conversations/:conversationId/attachments` (JWT bearer authe
 
 ## Local development
 
-Run `docker compose up -d`. MinIO is available at `http://localhost:9000` and its console at `http://localhost:9001`. The development environment enables attachments and uses local example credentials. For Android emulator or physical-device transfers, configure `S3_PUBLIC_ENDPOINT` to an address reachable from the device. Use `http://10.0.2.2:9000` for an Android emulator or the development machine's LAN IP for a physical phone. Keep `S3_ENDPOINT=http://minio:9000` for API-to-MinIO traffic inside Docker; the Docker-only hostname `minio` is not reachable from the phone. These credentials are only for local development and must not be reused in a shared deployment.
+Run `docker compose up -d`. MinIO is available at `http://localhost:9000` and its console at `http://localhost:9001`. The development environment enables attachments and uses local example credentials. For Android emulator or physical-device transfers, configure `S3_PUBLIC_ENDPOINT` to an address reachable from the device and restart the API after changing it. Use `http://10.0.2.2:9000` for an Android emulator or the development machine's LAN IP for a physical phone. Keep `S3_ENDPOINT=http://minio:9000` for API-to-MinIO traffic inside Docker; the Docker-only hostname `minio` is not reachable from the phone. These credentials are only for local development and must not be reused in a shared deployment.
 
 For a real deployment, use HTTPS, strong operator-managed S3 credentials, private buckets/networking, backups and storage monitoring. No third-party account or user-supplied API key is required for the local stack.
 

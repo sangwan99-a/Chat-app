@@ -2,9 +2,11 @@
 
 ## Start the complete backend
 
-From the repository root:
+From the repository root, optionally copy the example environment file and replace the example JWT secret before starting:
 
 ```bash
+cp .env.example .env
+# Set JWT_ACCESS_SECRET to a long random value.
 docker compose up --build -d
 ```
 
@@ -15,7 +17,7 @@ Compose starts PostgreSQL, Redis, private MinIO storage, initializes the attachm
 - Readiness: `http://localhost:3000/api/v1/health/ready`
 - MinIO console: `http://localhost:9001`
 
-The API container uses `http://minio:9000` for internal storage operations. Signed upload/download URLs use `S3_PUBLIC_ENDPOINT`, which must be reachable by the client:
+The API container uses `http://minio:9000` for internal storage operations. Signed upload/download URLs use `S3_PUBLIC_ENDPOINT`, which must be reachable by the client. Set it in the root `.env` before Compose starts:
 - Android emulator: set `S3_PUBLIC_ENDPOINT=http://10.0.2.2:9000` in the root `.env` file before starting Compose.
 - Physical phone: set it to the development computer's LAN IP, e.g. `http://192.168.x.x:9000`.
 - Web/desktop on the same computer: `http://localhost:9000`.
