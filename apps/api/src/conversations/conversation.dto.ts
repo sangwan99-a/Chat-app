@@ -8,6 +8,7 @@ export class CreateConversationDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
+  @Matches(/\S/, { message: 'title must contain a non-whitespace character' })
   title?: string;
 
   @IsArray()
@@ -22,6 +23,7 @@ export class UpdateGroupDto {
   @IsString()
   @IsNotEmpty()
   @MaxLength(100)
+  @Matches(/\S/, { message: 'title must contain a non-whitespace character' })
   title!: string;
 }
 
@@ -38,7 +40,6 @@ export class AddGroupMembersDto {
   @Matches(/^[a-zA-Z0-9_]{3,32}$/, { each: true })
   usernames!: string[];
 }
-
 
 export class UpdateConversationPreferencesDto {
   @IsOptional()

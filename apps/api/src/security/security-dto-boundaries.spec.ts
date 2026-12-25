@@ -2,7 +2,7 @@ import { validate } from 'class-validator';
 import { PublishMlsKeyPackagesDto } from '../devices/mls-key-package.dto';
 import { SendMessageDto } from '../messages/message.dto';
 import { PublishMlsRelayEventDto } from '../mls-relay/mls-relay.dto';
-import { CreateConversationDto, AddGroupMembersDto, UpdateConversationPreferencesDto } from '../conversations/conversation.dto';
+import { CreateConversationDto, AddGroupMembersDto, UpdateConversationPreferencesDto, UpdateGroupDto } from '../conversations/conversation.dto';
 
 describe('security-sensitive request DTO boundaries', () => {
   it('rejects registration display names made only of whitespace', async () => {
@@ -51,6 +51,15 @@ describe('security-sensitive request DTO boundaries', () => {
     const add = Object.assign(new AddGroupMembersDto(), { usernames: ['Bob', 'bob'] });
     expect((await validate(direct)).map((error) => error.property)).toContain('participantUsernames');
     expect((await validate(add)).map((error) => error.property)).toContain('usernames');
+  });
+
+  it('rejects whitespace-only conversation and group titles', async () => {
+    const create = Object.assign(new CreateConversationDto(), {
+      type: 'GROUP', title: '   ', participantUsernames: ['alice'],
+    });
+    const update = Object.assign(new UpdateGroupDto(), { title: ' \t ' });
+    expect((await validate(create)).map((error) => error.property)).toContain('title');
+    expect((await validate(update)).map((error) => error.property)).toContain('title');
   });
 
   it('accepts null mute expiry to clear a mute but rejects invalid calendar dates', async () => {

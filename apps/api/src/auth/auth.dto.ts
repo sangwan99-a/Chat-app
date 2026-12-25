@@ -7,6 +7,7 @@ export class RegisterDto {
   @IsOptional()
   @IsString()
   @MaxLength(80)
+  @Matches(/\S/, { message: 'installationLabel must contain a non-whitespace character' })
   installationLabel?: string;
 
   @IsString()
@@ -37,11 +38,13 @@ export class LoginDto {
   @IsOptional()
   @IsString()
   @MaxLength(80)
+  @Matches(/\S/, { message: 'installationLabel must contain a non-whitespace character' })
   installationLabel?: string;
 
   @IsString()
   @MinLength(3)
   @MaxLength(254)
+  @Matches(/\S/, { message: 'identifier must contain a non-whitespace character' })
   identifier!: string;
 
   @IsString()
