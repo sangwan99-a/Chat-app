@@ -77,7 +77,7 @@ describe('JwtAuthGuard', () => {
     expect(prisma.refreshSession.findFirst).not.toHaveBeenCalled();
   });
 
-  it('rejects tokens with the wrong token type', async () =>
+  it('rejects tokens with the wrong token type', async () => {
     jwt.verifyAsync.mockResolvedValue({ sub: '00000000-0000-4000-8000-000000000123', username: 'chat_user', typ: 'refresh', sid: '00000000-0000-4000-8000-000000000456', did: '00000000-0000-4000-8000-000000000789' } as never);
     const { context } = contextFor('Bearer signed-token');
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
