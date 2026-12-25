@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
@@ -59,13 +59,16 @@ export class MlsKeyPackagesService {
     const readExisting = async (client: PrismaService | Prisma.TransactionClient) => client.mlsKeyPackage.findFirst({
       where: { claimedByUserId: requesterUserId, claimId },
       select: {
-        id: true, deviceId: true, packageHash: true, serializedPackage: true,
+        id: true, deviceId: true, packageHash: true, serializedPackage: true, expiresAt: true,
         device: { select: { userId: true, revokedAt: true, installation: { select: { revokedAt: true } } } },
       },
     });
     const toResult = (record: NonNullable<Awaited<ReturnType<typeof readExisting>>>) => {
       if (record.device.userId !== user.id) {
         throw new ConflictException('This claim ID has already been used for another recipient.');
+      }
+      if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) {
+        throw new GoneException('The claimed MLS KeyPackage has expired; request a new claim ID.');
       }
       if (record.device.revokedAt || record.device.installation?.revokedAt) {
         throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
@@ -140,23 +143,11 @@ export class MlsKeyPackagesService {
           const concurrent = await tx.mlsKeyPackage.findFirst({
             where: { claimedByUserId: requesterUserId, claimId },
             select: {
-              id: true, deviceId: true, packageHash: true, serializedPackage: true,
+              id: true, deviceId: true, packageHash: true, serializedPackage: true, expiresAt: true,
               device: { select: { userId: true, revokedAt: true, installation: { select: { revokedAt: true } } } },
             },
           });
-          if (concurrent) {
-            if (concurrent.device.userId !== user.id) {
-              throw new ConflictException('This claim ID has already been used for another recipient.');
-            }
-            if (concurrent.device.revokedAt || concurrent.device.installation?.revokedAt) {
-              throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
-            }
-            return {
-              deviceId: concurrent.deviceId, packageId: concurrent.id,
-              packageHash: concurrent.packageHash,
-              keyPackage: Buffer.from(concurrent.serializedPackage).toString('base64'),
-            };
-          }
+          if (concurrent) return toResult(concurrent);
           throw new ConflictException('MLS KeyPackage was claimed concurrently; retry with the same claim ID.');
         }
         return {
