@@ -60,6 +60,7 @@ model User {
   pinnedMessages   Message[] @relation("MessagePinnedBy")
   uploadedAttachments Attachment[]
   mlsRelayEvents MlsRelayEvent[]
+  claimedMlsKeyPackages MlsKeyPackage[] @relation("MlsKeyPackageClaimant")
   blocksMade       UserBlock[] @relation("UserBlocksMade")
   blocksReceived   UserBlock[] @relation("UserBlocksReceived")
 }
@@ -263,9 +264,13 @@ model MlsKeyPackage {
   serializedPackage  Bytes
   expiresAt          DateTime
   consumedAt         DateTime?
+  claimedByUserId    String?  @db.Uuid
+  claimId            String?  @db.VarChar(64)
   createdAt          DateTime @default(now())
   device             Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  claimedBy          User?    @relation("MlsKeyPackageClaimant", fields: [claimedByUserId], references: [id], onDelete: SetNull)
 
+  @@unique([claimedByUserId, claimId])
   @@index([deviceId, consumedAt, expiresAt])
 }
 
