@@ -268,6 +268,27 @@ export class MessagesService {
           if (activeDevice.length === 0) {
             throw new ForbiddenException('An active device linked to this installation is required');
           }
+          if (membership.conversation.type === 'DIRECT') {
+            const peer = await tx.membership.findFirst({
+              where: { conversationId, userId: { not: userId }, leftAt: null },
+              select: { userId: true },
+            });
+            if (peer) {
+              await tx.$queryRaw`SELECT "id" FROM "User"
+                WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
+                ORDER BY "id" FOR UPDATE`;
+              const block = await tx.userBlock.findFirst({
+                where: { OR: [
+                  { blockerId: userId, blockedId: peer.userId },
+                  { blockerId: peer.userId, blockedId: userId },
+                ] },
+                select: { id: true },
+              });
+              if (block) {
+                throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
+              }
+            }
+          }
           return tx.message.findUnique({
             where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
             select: {

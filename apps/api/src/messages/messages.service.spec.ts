@@ -325,7 +325,7 @@ describe('MessagesService', () => {
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .resolves.toEqual({ message: saved, duplicate: true });
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
   });
 
   it('does not recover a concurrent message after the sender device is revoked', async () => {
