@@ -87,6 +87,50 @@ class E2eeCiphertextEnvelope {
   Uint8List get ciphertext => Uint8List.fromList(_ciphertext);
 }
 
+/// Opaque output of local attachment encryption. Private metadata and the
+/// random content key must remain inside encryptedManifest/key envelopes.
+/// This is a contract only; no production provider implements it yet.
+class E2eeEncryptedAttachment {
+  E2eeEncryptedAttachment({
+    required Uint8List ciphertext,
+    required Uint8List encryptedManifest,
+    required Map<String, Uint8List> recipientKeyEnvelopes,
+  }) : _ciphertext = Uint8List.fromList(ciphertext),
+       _encryptedManifest = Uint8List.fromList(encryptedManifest),
+       _recipientKeyEnvelopes = recipientKeyEnvelopes.map(
+         (id, bytes) => MapEntry(id, Uint8List.fromList(bytes))) {
+    if (_ciphertext.isEmpty || _encryptedManifest.isEmpty) {
+      throw ArgumentError('Ciphertext and encrypted manifest are required.');
+    }
+    if (_recipientKeyEnvelopes.isEmpty || _recipientKeyEnvelopes.values.any((v) => v.isEmpty)) {
+      throw ArgumentError('At least one non-empty recipient key envelope is required.');
+    }
+    for (final id in _recipientKeyEnvelopes.keys) { _requireIdentifier(id, 'recipient deviceId'); }
+  }
+  final Uint8List _ciphertext;
+  final Uint8List _encryptedManifest;
+  final Map<String, Uint8List> _recipientKeyEnvelopes;
+  Uint8List get ciphertext => Uint8List.fromList(_ciphertext);
+  Uint8List get encryptedManifest => Uint8List.fromList(_encryptedManifest);
+  Map<String, Uint8List> get recipientKeyEnvelopes => _recipientKeyEnvelopes.map((id, v) => MapEntry(id, Uint8List.fromList(v)));
+}
+
+/// Result returned only after the crypto provider authenticates and decrypts
+/// both the file and its private manifest.
+class E2eeDecryptedAttachment {
+  E2eeDecryptedAttachment({required Uint8List plaintext, required this.fileName, required this.mediaType})
+      : _plaintext = Uint8List.fromList(plaintext) {
+    if (_plaintext.isEmpty) throw ArgumentError('Decrypted attachment cannot be empty.');
+    if (fileName.isEmpty || fileName.length > 255 || fileName.contains('/') || fileName.contains(r'\')) {
+      throw ArgumentError.value(fileName, 'fileName', 'Invalid display filename.');
+    }
+    if (mediaType.isEmpty || mediaType.length > 127) throw ArgumentError.value(mediaType, 'mediaType');
+  }
+  final Uint8List _plaintext;
+  final String fileName;
+  final String mediaType;
+  Uint8List get plaintext => Uint8List.fromList(_plaintext);
+}
 /// A snapshot of opaque ratchet/session state. It must only be interpreted by
 /// the crypto implementation that created it.
 class E2eeSessionSnapshot {
@@ -170,6 +214,26 @@ abstract interface class E2eeEngine {
     required E2eeSessionStore sessionStore,
   });
 
+  /// Encrypt file bytes and private manifest locally; wrap the random content
+  /// key for every intended recipient device. Must fail for untrusted/missing
+  /// recipient sessions and authenticate the manifest against the ciphertext.
+  Future<E2eeEncryptedAttachment> encryptAttachment({
+    required Uint8List plaintext,
+    required String fileName,
+    required String mediaType,
+    required List<String> recipientSessionIds,
+    required E2eeSessionStore sessionStore,
+  });
+
+  /// Authenticate/decrypt the file and manifest. Reject tampering, unsupported
+  /// versions and a key envelope not intended for this recipient session.
+  Future<E2eeDecryptedAttachment> decryptAttachment({
+    required Uint8List ciphertext,
+    required Uint8List encryptedManifest,
+    required Uint8List recipientKeyEnvelope,
+    required String sessionId,
+    required E2eeSessionStore sessionStore,
+  });
   Future<String> identityFingerprint({
     required String accountId,
     required String deviceId,

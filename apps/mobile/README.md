@@ -22,7 +22,7 @@ For the Android emulator use `http://10.0.2.2:3000/api/v1`. For a physical devic
 
 ## Security status
 
-Signal Protocol, device identity/prekey generation, peer identity verification, encrypted message composition/decryption and encrypted attachments are not implemented yet. The current conversation list is metadata-only. Do not send plaintext through the ciphertext message endpoint or describe this client as E2EE-ready until the audited cryptography milestone is completed.
+Signal Protocol, device identity/prekey generation, peer identity verification, encrypted message composition/decryption and encrypted attachment cryptography are not implemented yet. The attachment crypto interface defines ciphertext, encrypted-manifest and per-device key-envelope contracts only; no production provider implements it. The current conversation list is metadata-only. Do not send plaintext through the ciphertext message endpoint or describe this client as E2EE-ready until the audited cryptography milestone is completed.
 
 Access tokens expire after 15 minutes. The Flutter client stores both access and refresh tokens with flutter_secure_storage, rotates refresh tokens automatically after an authenticated request receives 401, retries that request once, and revokes the refresh session on sign-out. Web secure storage requires HTTPS or localhost.
 
