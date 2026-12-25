@@ -280,10 +280,32 @@ describe('MessagesService', () => {
       where: { id: dto.senderDeviceId, userId, installationId: 'installation-1', revokedAt: null },
       select: { id: true },
     });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
+
+  it('does not return an idempotent retry if revocation wins after the preflight device lookup', async () => {
+    prisma.message.findUnique.mockResolvedValue({
+      id: 'message-existing',
+      conversationId,
+      createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      kind: dto.kind,
+      senderDeviceId: dto.senderDeviceId,
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+    });
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([]);
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.message.findUnique).not.toHaveBeenCalled();
+  });
 
   it('does not disclose a prior message to a revoked sender device on retry', async () => {
     prisma.message.findUnique.mockResolvedValue({
@@ -369,8 +391,9 @@ describe('MessagesService', () => {
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.device.findFirst).not.toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.device.findFirst).toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
   it('rejects reuse of a client message ID from a different sender device', async () => {

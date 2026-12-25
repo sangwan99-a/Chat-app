@@ -148,25 +148,6 @@ export class MessagesService {
     });
     if (!device) throw new ForbiddenException('An active device linked to this installation is required');
 
-    const existing = await this.prisma.message.findUnique({
-      where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-      select: {
-        id: true, conversationId: true, createdAt: true, kind: true,
-        senderDeviceId: true, protocolVersion: true, ciphertext: true,
-      },
-    });
-    if (existing) {
-      const sameRequest = existing.conversationId === conversationId &&
-        existing.senderDeviceId === dto.senderDeviceId &&
-        existing.kind === dto.kind &&
-        existing.protocolVersion === dto.protocolVersion &&
-        Buffer.from(existing.ciphertext).equals(ciphertext);
-      if (!sameRequest) {
-        throw new ConflictException('Client message ID has already been used for different content.');
-      }
-      return { message: existing, duplicate: true };
-    }
-
     try {
       const message = await this.prisma.$transaction(async (tx) => {
         // Hold a shared lock on this sender's active membership until the
@@ -220,6 +201,25 @@ export class MessagesService {
           }
         }
 
+        const existing = await tx.message.findUnique({
+          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+          select: {
+            id: true, conversationId: true, createdAt: true, kind: true,
+            senderDeviceId: true, protocolVersion: true, ciphertext: true,
+          },
+        });
+        if (existing) {
+          const sameRequest = existing.conversationId === conversationId &&
+            existing.senderDeviceId === dto.senderDeviceId &&
+            existing.kind === dto.kind &&
+            existing.protocolVersion === dto.protocolVersion &&
+            Buffer.from(existing.ciphertext).equals(ciphertext);
+          if (!sameRequest) {
+            throw new ConflictException('Client message ID has already been used for different content.');
+          }
+          return { message: existing, duplicate: true };
+        }
+
         const created = await tx.message.create({
           data: {
             conversationId,
@@ -240,9 +240,9 @@ export class MessagesService {
             payload: { ...created, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext },
           },
         });
-        return created;
+        return { message: created, duplicate: false };
       });
-      return { message, duplicate: false };
+      return message;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const duplicate = await this.prisma.$transaction(async (tx) => {
