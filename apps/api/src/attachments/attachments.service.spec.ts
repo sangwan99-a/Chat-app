@@ -1,5 +1,5 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
-import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AttachmentsService } from './attachments.service';
 
@@ -79,6 +79,23 @@ describe('AttachmentsService MVP transfer', () => {
       _sum: { sizeBytes: true },
     });
     expect(getSignedUrl).toHaveBeenCalled();
+  });
+
+  it('checks active membership before probing storage during upload completion', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      attachment: { findFirst: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await expect(service.completeUpload(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toMatchObject({ status: 403 });
+
+    expect(tx.attachment.findFirst).not.toHaveBeenCalled();
+    expect(storage.send).not.toHaveBeenCalled();
   });
 
   it('claims old READY uploads with no FILE message for orphan cleanup', async () => {

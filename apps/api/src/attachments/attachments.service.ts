@@ -105,10 +105,22 @@ export class AttachmentsService {
 
   async completeUpload(userId: string, conversationId: string, attachmentId: string) {
     this.assertEnabled();
-    const attachment = await this.prisma.attachment.findFirst({
-      where: { id: attachmentId, conversationId, uploaderId: userId },
+    // Authorize membership before probing object storage. Keep this as a
+    // short transaction; the finalization transaction below re-checks and
+    // locks membership again after the external HEAD request.
+    const attachment = await this.prisma.$transaction(async (tx) => {
+      const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (membership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      const owned = await tx.attachment.findFirst({
+        where: { id: attachmentId, conversationId, uploaderId: userId },
+      });
+      if (!owned) throw new NotFoundException('Attachment not found');
+      return owned;
     });
-    if (!attachment) throw new NotFoundException('Attachment not found');
     if (attachment.expiresAt <= new Date()) {
       throw new ConflictException('The upload slot expired. Create a new attachment upload.');
     }
