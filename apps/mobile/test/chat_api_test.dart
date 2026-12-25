@@ -535,6 +535,22 @@ void main() {
     api.dispose();
   });
 
+  test('editing a text message uses the authenticated PATCH endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'PATCH');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages/message-1');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'content': 'revised text'});
+      return jsonResponse(200, {'message': {'id': 'message-1', 'content': 'revised text'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store, baseUrl: 'https://chat.example/api/v1');
+    final result = await api.editMessage(conversationId: 'conversation-1',
+      messageId: 'message-1', content: '  revised text  ');
+    expect(result['content'], 'revised text');
+    api.dispose();
+  });
+
   test('setting a message reaction uses the authenticated endpoint', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {
