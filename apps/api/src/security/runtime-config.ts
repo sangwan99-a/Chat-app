@@ -6,7 +6,8 @@ export interface RuntimeConfig {
 /** Validate security-sensitive settings before opening the HTTP listener. */
 export function loadRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
   const secret = env.JWT_ACCESS_SECRET;
-  if (!secret || secret.length < 32 || secret.includes('replace-with')) {
+  if (!secret || secret.length < 32 || secret.includes('replace-with') ||
+    (env.NODE_ENV === 'production' && secret.includes('local-only'))) {
     throw new Error('Set JWT_ACCESS_SECRET to a unique random value of at least 32 characters.');
   }
 

@@ -74,7 +74,7 @@ services:
       minio-init:
         condition: service_completed_successfully
     environment:
-      NODE_ENV: production
+      NODE_ENV: ${NODE_ENV:-development}
       API_PORT: 3000
       DATABASE_URL: postgresql://chat:chat_dev_password@postgres:5432/chat?schema=public
       REDIS_URL: redis://redis:6379

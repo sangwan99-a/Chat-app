@@ -27,6 +27,14 @@ describe('loadRuntimeConfig', () => {
     }
   });
 
+  it('rejects local-only signing secrets in production', () => {
+    expect(() => loadRuntimeConfig({
+      ...baseEnv, NODE_ENV: 'production',
+      JWT_ACCESS_SECRET: 'local-only-access-secret-change-before-deploy-123456789',
+      CORS_ORIGINS: 'https://chat.example',
+    })).toThrow('JWT_ACCESS_SECRET');
+  });
+
   it('requires explicitly configured HTTPS origins in production', () => {
     expect(() => loadRuntimeConfig({ ...baseEnv, NODE_ENV: 'production' }))
       .toThrow('CORS_ORIGINS');

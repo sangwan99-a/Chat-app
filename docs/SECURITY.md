@@ -39,7 +39,8 @@ Do not describe the MVP as E2EE, zero-knowledge, or inaccessible to the server. 
 
 - Production deployments must terminate TLS at a trusted ingress and use HTTPS/WSS. Do not expose development HTTP endpoints to the public internet.
 - Set unique high-entropy secrets per environment; never commit .env files, production credentials, signing keys, or real user data.
-- Restrict CORS to explicitly trusted production origins.
+- Restrict CORS to explicitly trusted production origins. Startup rejects wildcard/malformed origins, requires HTTPS origins in production, validates the API port, and refuses missing/example JWT secrets (including local-only secrets in production).
+- API responses set no-store caching, MIME-sniffing, framing, referrer, and browser-permission protections; HSTS must be configured at the TLS ingress.
 - Keep PostgreSQL, Redis, and MinIO on private networks. Expose only the API and the required client-facing signed-URL endpoint.
 - Configure database backups, storage backups, monitoring, dependency/container scanning, and an incident-response process before production use.
 - The included Docker Compose stack is intended for local/self-hosted setup; it is not a hardened production deployment by itself.

@@ -10,7 +10,7 @@ cp .env.example .env
 docker compose up --build -d
 ```
 
-Compose starts PostgreSQL, Redis, private MinIO storage, initializes the attachment bucket, builds the NestJS API, applies Prisma migrations, and waits for dependencies before starting the API.
+Compose starts PostgreSQL, Redis, private MinIO storage, initializes the attachment bucket, builds the NestJS API, applies Prisma migrations, and waits for dependencies before starting the API. The local Compose default is `NODE_ENV=development` so localhost HTTP origins work on a developer machine; set `NODE_ENV=production` only with HTTPS CORS origins and unique non-example secrets.
 
 - API: `http://localhost:3000/api/v1`
 - Liveness: `http://localhost:3000/api/v1/health`
