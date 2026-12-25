@@ -118,7 +118,7 @@ class SecurePendingMessageStore {
           final record = jsonDecode(existing) as Map<String, dynamic>;
           final id = record['id'];
           if (record['payload'] == fingerprint && id is String &&
-              RegExp(r'^[A-Za-z0-9_-]{8,64}) {
+              RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id)) {
             return id;
           }
         } catch (_) {
