@@ -71,6 +71,7 @@ class ChatApi {
   final TokenStore tokenStore;
   final String baseUrl;
   Future<bool>? _refreshFuture;
+  final Map<String, Future<MlsKeyPackageClaim>> _recoverableMlsClaims = {};
 
   Future<Map<String, dynamic>> register({required String username,
     required String displayName, String? email, required String password}) async {
@@ -278,11 +279,25 @@ class ChatApi {
   /// timeouts and app restarts retry the same one-time claim.
   Future<MlsKeyPackageClaim> claimMlsKeyPackageRecoverably({
     required String username,
-  }) async {
+  }) {
     final normalizedUsername = username.trim().toLowerCase();
     if (normalizedUsername.isEmpty) {
       throw ArgumentError('A peer username is required.');
     }
+    final inFlight = _recoverableMlsClaims[normalizedUsername];
+    if (inFlight != null) return inFlight;
+    final operation = _performRecoverableMlsClaim(normalizedUsername);
+    _recoverableMlsClaims[normalizedUsername] = operation;
+    return operation.whenComplete(() {
+      if (identical(_recoverableMlsClaims[normalizedUsername], operation)) {
+        _recoverableMlsClaims.remove(normalizedUsername);
+      }
+    });
+  }
+
+  Future<MlsKeyPackageClaim> _performRecoverableMlsClaim(
+    String normalizedUsername,
+  ) async {
     if (tokenStore is! SecureTokenStore) {
       throw const ChatApiException(
         'Recoverable MLS claims require platform secure storage; no transient ID fallback is allowed.',
