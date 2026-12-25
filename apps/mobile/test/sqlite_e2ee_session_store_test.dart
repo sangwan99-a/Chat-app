@@ -4,7 +4,21 @@ import 'dart:typed_data';
 
 import 'package:chat/services/e2ee_protocol.dart';
 import 'package:chat/services/sqlite_e2ee_session_store.dart';
+import 'package:chat/services/e2ee_private_material_vault.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+
+class _TestSecretStorage implements SecretStorage {
+  final values = <String, String>{};
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String value) async { values[key] = value; }
+  @override
+  Future<void> delete(String key) async { values.remove(key); }
+  @override
+  Future<Map<String, String>> readAll() async => Map.of(values);
+}
 
 void main() {
   late Directory directory;
@@ -54,6 +68,53 @@ void main() {
       isTrue,
     );
     await reopened.close();
+  });
+
+
+  test('vault-backed open persists the database key across store instances',
+      () async {
+    final vault = E2eePrivateMaterialVault(storage: _TestSecretStorage());
+    final first = await SqliteE2eeSessionStore.openWithVault(
+      path: databasePath(),
+      vault: vault,
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    await first.commit(
+      sessionId: 'mls-group-1',
+      expectedRevision: 0,
+      nextOpaqueState: Uint8List.fromList([4, 5, 6]),
+      processedEnvelopeId: 'message-1',
+    );
+    await first.close();
+
+    final second = await SqliteE2eeSessionStore.openWithVault(
+      path: databasePath(),
+      vault: vault,
+      accountId: 'account',
+      deviceId: 'device',
+    );
+    expect((await second.read('mls-group-1'))?.opaqueState, [4, 5, 6]);
+    await second.close();
+  });
+
+  test('rejects oversized opaque MLS snapshots before opening a transaction',
+      () async {
+    final store = SqliteE2eeSessionStore.open(
+      path: databasePath(),
+      databaseKey: key,
+    );
+    await expectLater(
+      store.commit(
+        sessionId: 'session-1',
+        expectedRevision: 0,
+        nextOpaqueState: Uint8List(maxEncryptedMlsStateBytes + 1),
+        processedEnvelopeId: 'envelope-1',
+      ),
+      throwsArgumentError,
+    );
+    expect(await store.read('session-1'), isNull);
+    await store.close();
   });
 
   test('wrong key fails closed when opening an existing database', () async {

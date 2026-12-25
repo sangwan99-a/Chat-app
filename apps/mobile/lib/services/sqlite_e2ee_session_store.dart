@@ -3,6 +3,10 @@ import 'dart:typed_data';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'e2ee_protocol.dart';
+import 'e2ee_private_material_vault.dart';
+
+const int maxEncryptedMlsStateBytes = 16 * 1024 * 1024;
+const int maxProcessedMlsEnvelopeIdLength = 128;
 
 /// Native-only encrypted SQLite prototype for the E2EE session-store contract.
 ///
@@ -18,6 +22,27 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
 
   final Database _database;
   bool _closed = false;
+
+
+  /// Opens the encrypted store using a device-scoped key managed by the vault.
+  /// The key is wiped from this method's mutable buffer after SQLite has
+  /// accepted it; the vault remains the only durable owner of the key.
+  static Future<SqliteE2eeSessionStore> openWithVault({
+    required String path,
+    required E2eePrivateMaterialVault vault,
+    required String accountId,
+    required String deviceId,
+  }) async {
+    final key = await vault.readOrCreateDatabaseKey(
+      accountId: accountId,
+      deviceId: deviceId,
+    );
+    try {
+      return SqliteE2eeSessionStore.open(path: path, databaseKey: key);
+    } finally {
+      key.fillRange(0, key.length, 0);
+    }
+  }
 
   /// Opens an encrypted native database.
   ///
@@ -109,6 +134,9 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
     _ensureOpen();
     _validateIdentifier(sessionId, 'sessionId');
     _validateIdentifier(processedEnvelopeId, 'processedEnvelopeId');
+    if (processedEnvelopeId.length > maxProcessedMlsEnvelopeIdLength) {
+      throw ArgumentError.value(processedEnvelopeId.length, 'processedEnvelopeId', 'Must be at most 128 characters');
+    }
     if (expectedRevision < 0 || expectedRevision >= 9_223_372_036_854_775_807) {
       throw ArgumentError.value(
         expectedRevision,
@@ -116,11 +144,11 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
         'Must be non-negative and leave room for the next signed 64-bit revision',
       );
     }
-    if (nextOpaqueState.isEmpty) {
+    if (nextOpaqueState.isEmpty || nextOpaqueState.length > maxEncryptedMlsStateBytes) {
       throw ArgumentError.value(
         nextOpaqueState,
         'nextOpaqueState',
-        'Session state cannot be empty',
+        'Session state must contain 1 byte to 16 MiB',
       );
     }
 
@@ -198,6 +226,9 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
     _ensureOpen();
     _validateIdentifier(sessionId, 'sessionId');
     _validateIdentifier(envelopeId, 'envelopeId');
+    if (envelopeId.length > maxProcessedMlsEnvelopeIdLength) {
+      throw ArgumentError.value(envelopeId.length, 'envelopeId', 'Must be at most 128 characters');
+    }
     return _database
         .select(
           'SELECT 1 FROM e2ee_processed_envelopes '
