@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, GoneException, NotFoundException } from '@nestjs/common';
 import { MlsKeyPackagesService } from './mls-key-packages.service';
 
 describe('MlsKeyPackagesService', () => {
@@ -186,6 +186,21 @@ describe('MlsKeyPackagesService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+
+  it('does not return an expired KeyPackage when recovering a lost claim response', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-expired',
+      deviceId: 'peer-device',
+      packageHash: '1'.repeat(64),
+      serializedPackage: Buffer.from('expired-package'),
+      expiresAt: new Date(Date.now() - 1),
+      device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
+    });
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01'))
+      .rejects.toBeInstanceOf(GoneException);
+    expect(tx.$queryRaw).not.toHaveBeenCalled();
+  });
 
   it('does not recover a previously claimed package after its device is revoked', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
