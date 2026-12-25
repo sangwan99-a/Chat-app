@@ -45,3 +45,12 @@ E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachm
 - The API message DTO's Base64 character limit is tightened to 349,528 characters, the canonical Base64 representation of 256 KiB.
 - Added Rust exact-boundary and one-byte-over tests, plus API service tests for the same byte boundary.
 - This is transport validation only; the message controller still returns 503 until the reviewed MLS engine and production state lifecycle are integrated.
+
+
+## API request-boundary hardening (2026-12-25)
+
+- Added a reusable canonical Base64 validator. It rejects empty strings, invalid alphabet characters, whitespace, omitted padding, non-canonical pad bits, and values that do not round-trip byte-for-byte.
+- Applied canonical Base64 validation to legacy device key registration/rotation, one-time prekeys, MLS KeyPackage publication, message envelopes, and MLS control-event payloads. Existing decoded-byte limits remain enforced by their service boundaries.
+- Conversation participant and group-invite arrays now reject case-insensitive duplicate usernames at DTO validation as well as in service logic.
+- Mute-expiry input now requires a valid ISO date string; explicit null remains supported to clear a mute.
+- Added validator and DTO regression tests. These checks validate request syntax only; they do not verify cryptographic key authenticity or make the legacy key interfaces production E2EE.
