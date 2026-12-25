@@ -25,3 +25,8 @@ The API container uses `http://minio:9000` for internal storage operations. Sign
 For local development only, the compose file binds the API, database, Redis, MinIO and console to loopback by default and supplies example database, MinIO and JWT secrets. Only expose API and MinIO to a trusted LAN when testing from a physical phone; never expose database, Redis or the MinIO console. Before a shared deployment, replace every example secret, use HTTPS, restrict CORS origins, configure private persistent storage and backups, and use operator-managed credentials. Never expose the MinIO console or development credentials publicly.
 
 Stop services with `docker compose down`. Persistent database, Redis and MinIO volumes remain. Use `docker compose down -v` only when you intentionally want to erase all local data.
+
+
+## Production attachment storage requirements
+
+When `NODE_ENV=production` and `ATTACHMENTS_ENABLED=true`, startup requires unique non-default `S3_ACCESS_KEY` and `S3_SECRET_KEY` values plus valid HTTPS `S3_ENDPOINT` and `S3_PUBLIC_ENDPOINT` URLs. The internal endpoint must also use TLS; do not use the local Compose HTTP endpoint for a production deployment. For Compose, configure `S3_INTERNAL_ENDPOINT` to the private HTTPS object-store endpoint and `S3_PUBLIC_ENDPOINT` to the HTTPS address reachable by clients. If file transfer is intentionally disabled, set `ATTACHMENTS_ENABLED=false`.

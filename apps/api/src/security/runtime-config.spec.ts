@@ -52,6 +52,39 @@ describe('loadRuntimeConfig', () => {
     }
   });
 
+  it('requires private HTTPS storage and unique credentials for production attachments', () => {
+    const production = {
+      ...baseEnv,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://chat.example',
+      ATTACHMENTS_ENABLED: 'true',
+      S3_ENDPOINT: 'https://objects.internal.example',
+      S3_PUBLIC_ENDPOINT: 'https://files.example',
+      S3_ACCESS_KEY: 'production-access-key',
+      S3_SECRET_KEY: 'production-secret-key-that-is-not-default',
+    };
+    expect(loadRuntimeConfig(production).port).toBe(3000);
+
+    for (const patch of [
+      { S3_ACCESS_KEY: 'minioadmin' },
+      { S3_SECRET_KEY: 'minioadmin' },
+      { S3_PUBLIC_ENDPOINT: 'http://files.example' },
+      { S3_ENDPOINT: 'http://minio:9000' },
+      { S3_PUBLIC_ENDPOINT: undefined },
+    ]) {
+      expect(() => loadRuntimeConfig({ ...production, ...patch })).toThrow();
+    }
+  });
+
+  it('does not require storage credentials when production attachments are disabled', () => {
+    expect(loadRuntimeConfig({
+      ...baseEnv,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://chat.example',
+      ATTACHMENTS_ENABLED: 'false',
+    }).port).toBe(3000);
+  });
+
   it('validates the listening port', () => {
     expect(loadRuntimeConfig({ ...baseEnv, API_PORT: '8080' }).port).toBe(8080);
     for (const port of ['0', '65536', '3.14', 'abc']) {

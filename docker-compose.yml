@@ -84,7 +84,7 @@ services:
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-local-only-refresh-secret-change-before-deploy-987654321}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
       ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-true}
-      S3_ENDPOINT: http://minio:9000
+      S3_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-http://minio:9000}
       S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_REGION: us-east-1
       S3_BUCKET: chat-attachments

@@ -40,6 +40,32 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     throw new Error('CORS_ORIGINS contains duplicate origins.');
   }
 
+
+  // Production file transfer must never sign client URLs to a plaintext endpoint
+  // or use the well-known local MinIO credentials.
+  if (production && env.ATTACHMENTS_ENABLED === 'true') {
+    const accessKey = env.S3_ACCESS_KEY;
+    const secretKey = env.S3_SECRET_KEY;
+    if (!accessKey || !secretKey || accessKey === 'minioadmin' ||
+      secretKey === 'minioadmin' || accessKey.includes('replace-with') ||
+      secretKey.includes('replace-with')) {
+      throw new Error('Production attachments require unique S3_ACCESS_KEY and S3_SECRET_KEY values.');
+    }
+    for (const key of ['S3_ENDPOINT', 'S3_PUBLIC_ENDPOINT'] as const) {
+      const value = env[key];
+      if (!value) throw new Error(`Production attachments require ${key}.`);
+      let endpoint: URL;
+      try {
+        endpoint = new URL(value);
+      } catch {
+        throw new Error(`${key} must be a valid HTTPS URL in production.`);
+      }
+      if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
+        throw new Error(`${key} must be an HTTPS URL without embedded credentials in production.`);
+      }
+    }
+  }
+
   const rawPort = env.API_PORT ?? '3000';
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
