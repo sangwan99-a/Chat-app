@@ -182,6 +182,7 @@ model Message {
   clientMessageId String       @db.VarChar(64)
   kind            MessageKind  @default(TEXT)
   ciphertext      Bytes
+  content         String?      @db.Text
   protocolVersion Int          @default(1)
   createdAt       DateTime     @default(now())
   editedAt        DateTime?

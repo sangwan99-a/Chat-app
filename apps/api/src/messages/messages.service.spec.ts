@@ -37,7 +37,7 @@ describe('MessagesService', () => {
     });
     expect(result).toMatchObject({ duplicate: false, message: { id: 'message-1', content: 'Hello there' } });
     expect(prisma.message.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ ciphertext: Buffer.from('Hello there'), protocolVersion: 0 }),
+      data: expect.objectContaining({ ciphertext: Buffer.alloc(0), content: 'Hello there', protocolVersion: 0 }),
     }));
     expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ eventType: 'message:new', payload: expect.objectContaining({ content: 'Hello there' }) }),
@@ -185,7 +185,7 @@ describe('MessagesService', () => {
       });
       expect(tx.message.updateMany).toHaveBeenCalledWith({
         where: { id: 'message-1', conversationId, senderId: userId, deletedAt: null },
-        data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
+        data: { deletedAt: expect.any(Date), ciphertext: Buffer.alloc(0), content: null, pinnedAt: null, pinnedById: null },
       });
       expect(tx.messageReceipt.deleteMany).toHaveBeenCalledWith({
         where: { messageId: 'message-1' },
@@ -398,7 +398,7 @@ describe('MessagesService', () => {
   describe('list pagination', () => {
     const makeMessage = (id: string, createdAt: Date) => ({
       id, senderId: 'sender-1', senderDeviceId: 'device-1', clientMessageId: 'client-12345',
-      kind: 'TEXT', ciphertext: Buffer.from('opaque'), protocolVersion: 0,
+      kind: 'TEXT', ciphertext: Buffer.alloc(0), content: 'opaque', protocolVersion: 0,
       createdAt, editedAt: null, deletedAt: null, pinnedAt: null, pinnedById: null,
       receipts: [], reactions: [],
     });
@@ -459,6 +459,7 @@ describe('MessagesService', () => {
       prisma.message.findMany.mockResolvedValue([{
         ...makeMessage('message-deleted', new Date('2026-12-01T10:00:00.000Z')),
         ciphertext: Buffer.from('legacy-plaintext-or-ciphertext'),
+        content: 'old content that must be hidden',
         deletedAt,
         pinnedAt: new Date('2026-12-01T10:30:00.000Z'),
         pinnedById: 'user-pin',

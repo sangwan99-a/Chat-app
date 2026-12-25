@@ -135,8 +135,7 @@ export class MessagesService {
     }
     const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
-    const contentBytes = Buffer.from(content, 'utf8');
-    if (dto.kind === 'FILE') {
+        if (dto.kind === 'FILE') {
       let metadata: unknown;
       try { metadata = JSON.parse(content); } catch { throw new BadRequestException('Invalid file message metadata.'); }
       if (!metadata || typeof metadata !== 'object' ||
@@ -179,11 +178,11 @@ export class MessagesService {
 
         const existing = await tx.message.findUnique({
           where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-          select: { id: true, conversationId: true, senderId: true, kind: true, ciphertext: true, createdAt: true },
+          select: { id: true, conversationId: true, senderId: true, kind: true, content: true, createdAt: true },
         });
         if (existing) {
           const same = existing.conversationId === conversationId &&
-            existing.kind === dto.kind && Buffer.from(existing.ciphertext).equals(contentBytes);
+            existing.kind === dto.kind && existing.content === content;
           if (!same) throw new ConflictException('This message ID has already been used.');
           return { message: { ...existing, content }, duplicate: true };
         }
@@ -206,9 +205,9 @@ export class MessagesService {
             senderId: userId,
             clientMessageId: dto.clientMessageId,
             kind: dto.kind,
-            // Kept as Bytes in the existing schema to avoid a risky data migration;
-            // these bytes are UTF-8 plaintext for the non-E2EE MVP.
-            ciphertext: contentBytes,
+            // New MVP messages use the explicit server-readable content column.
+            ciphertext: Buffer.alloc(0),
+            content,
             protocolVersion: 0,
           },
           select: { id: true, conversationId: true, senderId: true, kind: true, createdAt: true },
@@ -230,7 +229,7 @@ export class MessagesService {
           select: { id: true, conversationId: true, senderId: true, kind: true, ciphertext: true, createdAt: true },
         });
         if (existing && existing.conversationId === conversationId &&
-            existing.kind === dto.kind && Buffer.from(existing.ciphertext).equals(contentBytes)) {
+            existing.kind === dto.kind && existing.content === content) {
           return { message: { ...existing, content }, duplicate: true };
         }
         throw new ConflictException('This message ID has already been used.');
@@ -267,7 +266,7 @@ export class MessagesService {
 
       const result = await tx.message.updateMany({
         where: { id: messageId, conversationId, senderId: userId, deletedAt: null },
-        data: { deletedAt, ciphertext: Buffer.alloc(0), pinnedAt: null, pinnedById: null },
+        data: { deletedAt, ciphertext: Buffer.alloc(0), content: null, pinnedAt: null, pinnedById: null },
       });
       if (result.count === 1) {
         // A deleted message must not retain auxiliary account-level activity.
@@ -427,6 +426,7 @@ export class MessagesService {
         clientMessageId: true,
         kind: true,
         ciphertext: true,
+        content: true,
         protocolVersion: true,
         createdAt: true,
         editedAt: true,
@@ -446,13 +446,14 @@ export class MessagesService {
     const page = hasMore ? messages.slice(0, 50) : messages;
     return {
       messages: page.map((message) => {
-        const { ciphertext, ...metadata } = message;
+        const { ciphertext, content, ...metadata } = message;
         return {
           ...metadata,
-          // Never return the internal byte column or deleted message content.
-          content: message.deletedAt ? '' : message.protocolVersion === 0
-            ? Buffer.from(ciphertext).toString('utf8')
-            : '[Older encrypted message — content unavailable]',
+          // Never return the legacy byte column or deleted message content.
+          content: message.deletedAt ? '' : content ??
+            (message.protocolVersion === 0
+              ? Buffer.from(ciphertext).toString('utf8')
+              : '[Older encrypted message — content unavailable]'),
           receipts: message.deletedAt ? [] : message.receipts,
           reactions: message.deletedAt ? [] : message.reactions,
           pinnedAt: message.deletedAt ? null : message.pinnedAt,

@@ -90,7 +90,7 @@ export class ConversationsService {
           select: { role: true, user: { select: { id: true, username: true, displayName: true, avatarKey: true } } },
         },
         messages: { take: 1, orderBy: { createdAt: 'desc' },
-          select: { id: true, kind: true, senderId: true, createdAt: true, ciphertext: true, protocolVersion: true } },
+          select: { id: true, kind: true, senderId: true, createdAt: true, ciphertext: true, content: true, protocolVersion: true, deletedAt: true } },
       },
     });
     const preferences = await this.prisma.membership.findMany({
@@ -101,12 +101,11 @@ export class ConversationsService {
     const result = conversations.map((item: any) => ({
       ...item,
       messages: item.messages.map((message: any) => {
-        const { ciphertext, ...metadata } = message;
+        const { ciphertext, content, ...metadata } = message;
         return {
           ...metadata,
-          content: message.protocolVersion === 0
-            ? Buffer.from(ciphertext).toString('utf8')
-            : '',
+          content: message.deletedAt ? '' : content ??
+            (message.protocolVersion === 0 ? Buffer.from(ciphertext).toString('utf8') : ''),
         };
       }),
       myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
