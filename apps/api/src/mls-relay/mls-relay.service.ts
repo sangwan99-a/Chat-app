@@ -212,6 +212,14 @@ export class MlsRelayService {
     clientEventId: string; eventType: string; epoch: number; payloadSha256: string;
     payload: Uint8Array; createdAt: Date;
   }) {
+    // Database bytes are untrusted on every read, including idempotent publish
+    // recovery. Never relay corrupted or oversized persisted control events.
+    const payload = Buffer.from(event.payload);
+    const digest = createHash('sha256').update(payload).digest('hex');
+    if (payload.length === 0 || payload.length > MAX_EVENT_BYTES ||
+        event.payloadSha256.trim() !== digest) {
+      throw new ServiceUnavailableException('Stored MLS relay event failed integrity validation.');
+    }
     return {
       id: event.id,
       conversationId: event.conversationId,
@@ -221,7 +229,7 @@ export class MlsRelayService {
       eventType: event.eventType,
       epoch: event.epoch,
       payloadSha256: event.payloadSha256.trim(),
-      payload: Buffer.from(event.payload).toString('base64'),
+      payload: payload.toString('base64'),
       createdAt: event.createdAt,
     };
   }

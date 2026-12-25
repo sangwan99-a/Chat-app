@@ -215,6 +215,42 @@ describe('MlsRelayService', () => {
     expect(tx.mlsRelayEvent.findMany).not.toHaveBeenCalled();
   });
 
+  it('rejects a corrupted persisted relay payload before returning it to a member', async () => {
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([{ id: 'membership-1' }]);
+    tx.mlsRelayEvent.findMany.mockResolvedValue([{
+      id: 'event-corrupt',
+      conversationId: 'conversation-1',
+      senderId: 'user-1',
+      senderDeviceId: 'device-1',
+      clientEventId: 'client_event_corrupt',
+      eventType: 'COMMIT',
+      epoch: 4,
+      payloadSha256: 'a'.repeat(64),
+      payload: bytes,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    }]);
+    await expect(service.list('user-1', 'conversation-1'))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('rejects an oversized persisted relay payload before returning it', async () => {
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([{ id: 'membership-1' }]);
+    tx.mlsRelayEvent.findMany.mockResolvedValue([{
+      id: 'event-oversized',
+      conversationId: 'conversation-1',
+      senderId: 'user-1',
+      senderDeviceId: 'device-1',
+      clientEventId: 'client_event_oversized',
+      eventType: 'COMMIT',
+      epoch: 4,
+      payloadSha256: createHash('sha256').update(Buffer.alloc(256 * 1024 + 1)).digest('hex'),
+      payload: Buffer.alloc(256 * 1024 + 1),
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    }]);
+    await expect(service.list('user-1', 'conversation-1'))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
   it('rejects an unknown pagination cursor without querying event pages', async () => {
     tx.$queryRaw.mockReset().mockResolvedValueOnce([{ id: 'membership-1' }]);
     tx.mlsRelayEvent.findFirst.mockResolvedValueOnce(null);
