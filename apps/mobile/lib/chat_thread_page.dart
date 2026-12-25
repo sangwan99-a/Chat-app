@@ -526,25 +526,25 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         );
         return;
       }
-      await _discardPendingAttachment();
-      final fingerprint = sha256.convert(file.bytes!).toString();
       final saved = await _pendingAttachmentStore.read(_conversationId);
+      final fingerprint = sha256.convert(file.bytes!).toString();
       final matches = saved != null && saved.fileName == file.name &&
           saved.sizeBytes == file.size && saved.sha256 == fingerprint;
+      await _discardPendingAttachment();
       if (saved != null && !matches) await _pendingAttachmentStore.clear(_conversationId);
       _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
       if (matches) {
         _pendingAttachmentFile = file;
-        _pendingAttachmentClientMessageId = saved.clientMessageId;
-        _pendingAttachmentCaption = saved.caption;
-        _pendingAttachmentSubmissionStarted = saved.submissionStarted;
-        _pendingAttachmentUploaded = saved.uploaded;
-        _pendingAttachmentId = saved.attachmentId;
-        _pendingAttachmentSha256 = saved.sha256;
-        _pendingAttachmentReservation = saved.uploaded && saved.attachmentId != null
+        _pendingAttachmentClientMessageId = saved!.clientMessageId;
+        _pendingAttachmentCaption = saved!.caption;
+        _pendingAttachmentSubmissionStarted = saved!.submissionStarted;
+        _pendingAttachmentUploaded = saved!.uploaded;
+        _pendingAttachmentId = saved!.attachmentId;
+        _pendingAttachmentSha256 = saved!.sha256;
+        _pendingAttachmentReservation = saved!.uploaded && saved.attachmentId != null
             ? {'attachmentId': saved.attachmentId} : null;
         _draftBusy = true;
-        _draftController.text = saved.caption;
+        _draftController.text = saved!.caption;
         _draftBusy = false;
       }
       setState(() => _selectedAttachment = file);
@@ -676,7 +676,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         final attachmentId = _pendingAttachmentId ?? reservation?['attachmentId'] as String?;
         if (attachmentId == null) throw const ChatApiException('Choose the file again to resume its upload.');
         if (!_pendingAttachmentUploaded) {
-          final headers = (reservation['headers'] as Map).map(
+          final headers = (reservation!['headers'] as Map).map(
             (key, value) => MapEntry(key.toString(), value.toString()),
           );
           await widget.api.putAttachmentBytes(
