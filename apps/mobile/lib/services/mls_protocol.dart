@@ -1,0 +1,164 @@
+import 'dart:typed_data';
+
+/// MLS application envelope. Bytes are opaque RFC 9420 protocol data; callers
+/// must not parse, mutate, log or display them as plaintext.
+class MlsApplicationEnvelope {
+  MlsApplicationEnvelope({
+    required this.envelopeId,
+    required this.protocolVersion,
+    required Uint8List serializedMessage,
+  }) : _serializedMessage = Uint8List.fromList(serializedMessage) {
+    _requireId(envelopeId, 'envelopeId');
+    if (protocolVersion != 1) {
+      throw ArgumentError.value(protocolVersion, 'protocolVersion', 'Unsupported MLS version.');
+    }
+    if (_serializedMessage.isEmpty || _serializedMessage.length > 16 * 1024 * 1024) {
+      throw ArgumentError('MLS message must contain 1 byte to 16 MiB.');
+    }
+  }
+
+  final String envelopeId;
+  final int protocolVersion;
+  final Uint8List _serializedMessage;
+  Uint8List get serializedMessage => Uint8List.fromList(_serializedMessage);
+}
+
+/// Account/device binding material supplied by the authenticated account
+/// service. The crypto adapter must verify the attestation before use.
+/// This object does not itself prove identity or establish trust.
+class MlsDeviceCredential {
+  MlsDeviceCredential({
+    required this.accountId,
+    required this.deviceId,
+    required this.credentialVersion,
+    required Uint8List mlsCredential,
+    required Uint8List serverAttestation,
+    required this.expiresAtEpochSeconds,
+  })  : _mlsCredential = Uint8List.fromList(mlsCredential),
+        _serverAttestation = Uint8List.fromList(serverAttestation) {
+    _requireId(accountId, 'accountId');
+    _requireId(deviceId, 'deviceId');
+    if (credentialVersion != 1) {
+      throw ArgumentError.value(credentialVersion, 'credentialVersion');
+    }
+    if (_mlsCredential.isEmpty || _mlsCredential.length > 4096 ||
+        _serverAttestation.isEmpty || _serverAttestation.length > 4096) {
+      throw ArgumentError('Credential and attestation must be 1–4096 bytes.');
+    }
+    if (expiresAtEpochSeconds <= 0) {
+      throw ArgumentError.value(expiresAtEpochSeconds, 'expiresAtEpochSeconds');
+    }
+  }
+
+  final String accountId;
+  final String deviceId;
+  final int credentialVersion;
+  final Uint8List _mlsCredential;
+  final Uint8List _serverAttestation;
+  final int expiresAtEpochSeconds;
+
+  Uint8List get mlsCredential => Uint8List.fromList(_mlsCredential);
+  Uint8List get serverAttestation => Uint8List.fromList(_serverAttestation);
+}
+
+/// Opaque serialized OpenMLS group state. It must be encrypted at rest and
+/// may only be restored by the matching pinned OpenMLS version.
+class MlsGroupSnapshot {
+  MlsGroupSnapshot({
+    required Uint8List groupId,
+    required this.revision,
+    required Uint8List serializedState,
+  })  : _groupId = Uint8List.fromList(groupId),
+        _serializedState = Uint8List.fromList(serializedState) {
+    if (_groupId.isEmpty || _groupId.length > 255) {
+      throw ArgumentError('MLS group ID must be 1–255 bytes.');
+    }
+    if (revision < 0) throw ArgumentError.value(revision, 'revision');
+    if (_serializedState.isEmpty || _serializedState.length > 16 * 1024 * 1024) {
+      throw ArgumentError('Serialized MLS state must be 1 byte to 16 MiB.');
+    }
+  }
+
+  final Uint8List _groupId;
+  final int revision;
+  final Uint8List _serializedState;
+  Uint8List get groupId => Uint8List.fromList(_groupId);
+  Uint8List get serializedState => Uint8List.fromList(_serializedState);
+}
+
+enum MlsStoreCommitResult { committed, revisionConflict, alreadyProcessed }
+
+/// Required durable persistence contract. State, revision and replay marker
+/// must commit atomically. Implementations must encrypt at rest, detect
+/// rollback, serialize concurrent updates per group and fail closed.
+abstract interface class MlsStateStore {
+  Future<MlsGroupSnapshot?> readGroup(Uint8List groupId);
+
+  Future<MlsStoreCommitResult> commitGroup({
+    required Uint8List groupId,
+    required int expectedRevision,
+    required Uint8List nextSerializedState,
+    required String processedEnvelopeId,
+  });
+
+  Future<bool> hasProcessedEnvelope({
+    required Uint8List groupId,
+    required String envelopeId,
+  });
+
+  Future<void> deleteGroup(Uint8List groupId);
+}
+
+/// Platform-neutral OpenMLS adapter contract. No production implementation
+/// is registered; this contract intentionally cannot be mistaken for the
+/// previous Signal/Double-Ratchet interface.
+abstract interface class MlsEngine {
+  Future<MlsDeviceCredential> createOrLoadDeviceCredential({
+    required String accountId,
+    required String deviceId,
+  });
+
+  Future<Uint8List> createKeyPackage({
+    required MlsDeviceCredential credential,
+  });
+
+  Future<Uint8List> createGroup({
+    required MlsDeviceCredential credential,
+    required MlsStateStore store,
+  });
+
+  Future<void> joinGroup({
+    required Uint8List welcomeMessage,
+    required MlsDeviceCredential credential,
+    required MlsStateStore store,
+  });
+
+  /// Authenticated MLS application message. Implementations must persist the
+  /// advanced group state before returning the envelope.
+  Future<MlsApplicationEnvelope> encrypt({
+    required Uint8List groupId,
+    required Uint8List plaintext,
+    required MlsStateStore store,
+  });
+
+  /// Reject duplicates, stale epochs and invalid authentication. The updated
+  /// state and replay marker must commit before plaintext is returned.
+  Future<Uint8List> decrypt({
+    required Uint8List groupId,
+    required MlsApplicationEnvelope envelope,
+    required MlsStateStore store,
+  });
+
+  Future<String> identityFingerprint({
+    required String accountId,
+    required String deviceId,
+  });
+}
+
+void _requireId(String value, String name) {
+  if (value.isEmpty ||
+      value.length > 128 ||
+      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
+  }
+}
