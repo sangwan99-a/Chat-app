@@ -51,7 +51,7 @@ void main() {
 
   test('saving whitespace removes the stored draft', () async {
     await drafts.save('conversation-a', 'Draft');
-    await drafts.save('conversation-a', '  \\n  ');
+    await drafts.save('conversation-a', '  \n  ');
     expect(await drafts.read('conversation-a'), isNull);
   });
 
