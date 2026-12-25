@@ -365,4 +365,58 @@ describe('ConversationsService group management', () => {
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.membership.update).not.toHaveBeenCalled();
   });
+
+  it('allows a non-owner to leave a group under the roster lock', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({
+      id: 'member-membership', role: MemberRole.MEMBER,
+    });
+    await expect(service.leaveGroup('member-1', conversationId))
+      .resolves.toEqual({ left: true, conversationId });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.update).toHaveBeenCalledWith({
+      where: { id: 'member-membership' }, data: { leftAt: expect.any(Date) },
+    });
+  });
+
+  it('prevents a group owner from leaving before transferring ownership', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({
+      id: 'owner-membership', role: MemberRole.OWNER,
+    });
+    await expect(service.leaveGroup(ownerId, conversationId))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('transfers group ownership and demotes the previous owner to admin atomically', async () => {
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'owner-membership', role: MemberRole.OWNER })
+      .mockResolvedValueOnce({ id: 'target-membership', userId: 'user-2', role: MemberRole.MEMBER });
+    await expect(service.transferGroupOwnership(ownerId, conversationId, 'ALICE'))
+      .resolves.toEqual({ transferred: true, username: 'alice' });
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.membership.update).toHaveBeenNthCalledWith(1, {
+      where: { id: 'target-membership' }, data: { role: MemberRole.OWNER },
+    });
+    expect(prisma.membership.update).toHaveBeenNthCalledWith(2, {
+      where: { id: 'owner-membership' }, data: { role: MemberRole.ADMIN },
+    });
+  });
+
+  it('rejects ownership transfer by a non-owner', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce({
+      id: 'admin-membership', role: MemberRole.ADMIN,
+    });
+    await expect(service.transferGroupOwnership('admin-1', conversationId, 'alice'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects transferring ownership to a user who is not an active member', async () => {
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'owner-membership', role: MemberRole.OWNER })
+      .mockResolvedValueOnce(null);
+    await expect(service.transferGroupOwnership(ownerId, conversationId, 'missing'))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
 });
