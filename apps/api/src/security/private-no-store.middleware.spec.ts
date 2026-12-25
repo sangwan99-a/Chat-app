@@ -11,6 +11,10 @@ describe('privateNoStore middleware', () => {
       'Cache-Control', 'private, no-store, max-age=0');
     expect(response.setHeader).toHaveBeenNthCalledWith(2, 'Pragma', 'no-cache');
     expect(response.setHeader).toHaveBeenNthCalledWith(3, 'Expires', '0');
+    expect(response.setHeader).toHaveBeenNthCalledWith(4, 'X-Content-Type-Options', 'nosniff');
+    expect(response.setHeader).toHaveBeenNthCalledWith(5, 'X-Frame-Options', 'DENY');
+    expect(response.setHeader).toHaveBeenNthCalledWith(6, 'Referrer-Policy', 'no-referrer');
+    expect(response.setHeader).toHaveBeenNthCalledWith(7, 'Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     expect(next).toHaveBeenCalledTimes(1);
   });
 });
