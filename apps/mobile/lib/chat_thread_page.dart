@@ -6,6 +6,7 @@ import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
 import 'services/conversation_draft_store.dart';
 import 'services/message_sync.dart';
+import 'services/trusted_peer_identity_store.dart';
 
 class _PeerDeviceIdentityStatus {
   const _PeerDeviceIdentityStatus({

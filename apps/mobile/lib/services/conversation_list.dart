@@ -25,8 +25,7 @@ class ConversationList {
     }).toList();
   }
 
-  /// Preview text is deliberately derived only from message kind and time.
-  /// Ciphertext and message bodies are never searched or rendered here.
+  /// Conversation-list preview for the latest plain-text MVP message.
   static String preview(Map<String, dynamic> conversation) {
     final messages = conversation['messages'];
     if (messages is! List || messages.isEmpty || messages.first is! Map) {
@@ -34,11 +33,11 @@ class ConversationList {
     }
     final latest = messages.first as Map;
     final label = switch (latest['kind']) {
-      'IMAGE' => 'Encrypted image',
-      'VIDEO' => 'Encrypted video',
-      'AUDIO' => 'Encrypted audio',
-      'FILE' => 'Encrypted file',
-      _ => 'Encrypted message',
+      'IMAGE' => 'Image',
+      'VIDEO' => 'Video',
+      'AUDIO' => 'Audio',
+      'FILE' => 'File',
+      _ => 'Message',
     };
     final createdAt = DateTime.tryParse(latest['createdAt']?.toString() ?? '');
     if (createdAt == null) return label;

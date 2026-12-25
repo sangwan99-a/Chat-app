@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MessagesService } from './messages.service';
 
@@ -6,14 +5,6 @@ describe('MessagesService', () => {
   const userId = 'user-1';
   const conversationId = 'conversation-1';
   const deviceId = 'device-1';
-  const dto = {
-    senderDeviceId: deviceId,
-    clientMessageId: 'client-message-123',
-    kind: 'TEXT' as const,
-    ciphertext: Buffer.from('opaque-envelope').toString('base64'),
-    protocolVersion: 1,
-  };
-
   let prisma: any;
   let service: MessagesService;
 
@@ -410,7 +401,8 @@ describe('MessagesService', () => {
       expect(result.messages).toHaveLength(50);
       expect(result.messages.map((message) => message.id)).not.toContain('message-51');
       expect(result.nextCursor).toBe('message-50');
-      expect(result.messages[0].ciphertext).toBe(Buffer.from('opaque').toString('base64'));
+      expect(result.messages[0].content).toBe('opaque');
+      expect(result.messages[0]).not.toHaveProperty('ciphertext');
     });
 
     it('uses the message ID as a deterministic tie-breaker for equal timestamps', async () => {
@@ -448,7 +440,7 @@ describe('MessagesService', () => {
       expect(result.messages).toHaveLength(1);
       expect(result.messages[0]).toMatchObject({
         id: 'message-deleted',
-        ciphertext: '',
+        content: '',
         deletedAt,
         pinnedAt: null,
         pinnedById: null,
