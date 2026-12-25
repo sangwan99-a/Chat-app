@@ -194,17 +194,27 @@ export class AttachmentsService {
 
   async remove(userId: string, conversationId: string, attachmentId: string) {
     this.assertEnabled();
-    const attachment = await this.prisma.attachment.findFirst({
-      where: { id: attachmentId, conversationId, uploaderId: userId },
-      select: { id: true, objectKey: true },
+    await this.prisma.$transaction(async (tx) => {
+      // Hold membership authorization through the storage deletion and row
+      // removal so a departed uploader cannot delete conversation content.
+      const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (membership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      const attachment = await tx.attachment.findFirst({
+        where: { id: attachmentId, conversationId, uploaderId: userId },
+        select: { id: true, objectKey: true },
+      });
+      if (!attachment) throw new NotFoundException('Attachment not found');
+      try {
+        await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: attachment.objectKey }));
+      } catch {
+        throw new ServiceUnavailableException('Attachment storage is temporarily unavailable.');
+      }
+      await tx.attachment.delete({ where: { id: attachment.id } });
     });
-    if (!attachment) throw new NotFoundException('Attachment not found');
-    try {
-      await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: attachment.objectKey }));
-    } catch {
-      throw new ServiceUnavailableException('Attachment storage is temporarily unavailable.');
-    }
-    await this.prisma.attachment.delete({ where: { id: attachment.id } });
     return { deleted: true, attachmentId };
   }
 }
