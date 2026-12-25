@@ -1,0 +1,124 @@
+import { BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+import { MlsRelayService } from './mls-relay.service';
+
+describe('MlsRelayService', () => {
+  const tx = {
+    $queryRaw: jest.fn(),
+    mlsRelayEvent: { create: jest.fn() },
+  };
+  const prisma = {
+    $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+    membership: { findFirst: jest.fn() },
+    mlsRelayEvent: { findFirst: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn() },
+  };
+  const config = { get: jest.fn() };
+  let service: MlsRelayService;
+
+  const bytes = Buffer.from('opaque-serialized-mls-welcome');
+  const dto = {
+    senderDeviceId: '00000000-0000-4000-8000-000000000001',
+    clientEventId: 'client_event_01',
+    eventType: 'WELCOME' as const,
+    epoch: 0,
+    payloadSha256: createHash('sha256').update(bytes).digest('hex'),
+    payload: bytes.toString('base64'),
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    config.get.mockReturnValue('true');
+    service = new MlsRelayService(prisma as never, config as never);
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([{ id: 'device-1' }]);
+    tx.mlsRelayEvent.create.mockResolvedValue({
+      id: '00000000-0000-4000-8000-000000000010',
+      conversationId: '00000000-0000-4000-8000-000000000020',
+      senderId: '00000000-0000-4000-8000-000000000030',
+      senderDeviceId: dto.senderDeviceId,
+      clientEventId: dto.clientEventId,
+      eventType: 'WELCOME',
+      epoch: 0,
+      payloadSha256: dto.payloadSha256,
+      payload: bytes,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    });
+  });
+
+  it('is disabled unless the explicit MLS relay feature flag is enabled', async () => {
+    config.get.mockReturnValue('false');
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects non-canonical Base64 before opening a transaction', async () => {
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020',
+      { ...dto, payload: 'YQ' },
+    )).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects payload digest mismatch before opening a transaction', async () => {
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020',
+      { ...dto, payloadSha256: 'a'.repeat(64) },
+    )).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('requires active membership, installation and device before storing opaque bytes', async () => {
+    const result = await service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
+    );
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(tx.mlsRelayEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        conversationId: '00000000-0000-4000-8000-000000000020',
+        senderId: 'user-1',
+        senderDeviceId: dto.senderDeviceId,
+        payload: bytes,
+        payloadSha256: dto.payloadSha256,
+      }),
+    }));
+    expect(result.payload).toBe(bytes.toString('base64'));
+  });
+
+  it('rejects a sender who is not an active conversation member', async () => {
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([]);
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
+    )).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.mlsRelayEvent.create).not.toHaveBeenCalled();
+  });
+
+  it('lists events only for active members and returns opaque payloads', async () => {
+    prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1' });
+    prisma.mlsRelayEvent.findMany.mockResolvedValue([{
+      id: 'event-1',
+      conversationId: 'conversation-1',
+      senderId: 'user-1',
+      senderDeviceId: 'device-1',
+      clientEventId: 'client_event_01',
+      eventType: 'COMMIT',
+      epoch: 4,
+      payloadSha256: dto.payloadSha256,
+      payload: bytes,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    }]);
+    const result = await service.list('user-1', 'conversation-1');
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0].payload).toBe(bytes.toString('base64'));
+    expect(result.nextCursor).toBeNull();
+  });
+
+  it('rejects event reads for users who are no longer members', async () => {
+    prisma.membership.findFirst.mockResolvedValue(null);
+    await expect(service.list('user-1', 'conversation-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.mlsRelayEvent.findMany).not.toHaveBeenCalled();
+  });
+});
