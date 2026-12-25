@@ -192,9 +192,12 @@ export class MessagesService {
           const metadata = JSON.parse(content) as { attachmentId: string };
           const attachment = await tx.attachment.findFirst({
             where: { id: metadata.attachmentId, conversationId, uploaderId: userId, state: 'READY' },
-            select: { id: true },
+            select: { id: true, sizeBytes: true },
           });
-          if (!attachment) throw new BadRequestException('Upload the file before sending it.');
+          const metadata = JSON.parse(content) as { sizeBytes: number };
+          if (!attachment || Number(attachment.sizeBytes) !== metadata.sizeBytes) {
+            throw new BadRequestException('Upload the file before sending it.');
+          }
         }
 
         const created = await tx.message.create({

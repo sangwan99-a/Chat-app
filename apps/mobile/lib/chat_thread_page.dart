@@ -434,6 +434,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
         );
         return;
       }
+      _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
       setState(() => _selectedAttachment = file);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -483,6 +484,12 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     return content;
   }
 
+  void _clearSelectedAttachment() {
+    final bytes = _selectedAttachment?.bytes;
+    if (bytes != null) bytes.fillRange(0, bytes.length, 0);
+    setState(() => _selectedAttachment = null);
+  }
+
   Future<void> _sendMessage() async {
     final content = _draftController.text.trim();
     if (_sending || (content.isEmpty && _selectedAttachment == null) || content.length > 4000) return;
@@ -524,6 +531,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
       if (!mounted) return;
       _appendMessage(message);
       _draftController.clear();
+      final uploadedBytes = file?.bytes;
+      if (uploadedBytes != null) uploadedBytes.fillRange(0, uploadedBytes.length, 0);
       _selectedAttachment = null;
       await _enqueueDraftWrite('');
       if (mounted) setState(() => _draftError = null);
@@ -999,7 +1008,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                   maxLines: 1, overflow: TextOverflow.ellipsis)),
                 IconButton(
                   tooltip: 'Remove file',
-                  onPressed: _sending ? null : () => setState(() => _selectedAttachment = null),
+                  onPressed: _sending ? null : _clearSelectedAttachment,
                   icon: const Icon(Icons.close_rounded),
                 ),
               ]),
