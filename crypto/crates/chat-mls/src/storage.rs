@@ -356,4 +356,14 @@ mod tests {
         assert!(!store.has_processed_envelope(&id, b"large-state").unwrap());
     }
 
+
+    #[test]
+    fn rejects_empty_replay_id_before_mutation() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![35]).unwrap();
+        assert_eq!(store.commit_group_state(&id, 0, b"state", b""), Err(StoreError::InvalidEnvelopeId));
+        assert!(store.load_group(&id).unwrap().is_none());
+    }
+
 }
