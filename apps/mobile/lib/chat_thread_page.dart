@@ -25,6 +25,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   StreamSubscription<Map<String, dynamic>>? _messageSubscription;
   StreamSubscription<Map<String, dynamic>>? _receiptSubscription;
   StreamSubscription<Map<String, dynamic>>? _deletionSubscription;
+  StreamSubscription<Map<String, dynamic>>? _editSubscription;
   StreamSubscription<Map<String, dynamic>>? _reactionSubscription;
   StreamSubscription<Map<String, dynamic>>? _pinSubscription;
   StreamSubscription<bool>? _connectionSubscription;
@@ -182,6 +183,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _messageSubscription = client.messages.listen(_appendMessage);
     _receiptSubscription = client.receipts.listen(_applyReceipt);
     _deletionSubscription = client.messageDeletions.listen(_applyDeletion);
+    _editSubscription = client.messageEdits.listen(_applyEdit);
     _reactionSubscription = client.reactions.listen(_applyReaction);
     _pinSubscription = client.pins.listen(_applyPin);
     _presenceUpdateSubscription = client.presenceUpdates.listen(_applyPresenceUpdate);
@@ -321,6 +323,14 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       message['receipts'] = receipts;
       _messages[index] = message;
     });
+  }
+
+  void _applyEdit(Map<String, dynamic> event) {
+    if (event['conversationId'] != _conversationId || event['id'] is! String || !mounted) return;
+    final index = _messages.indexWhere((message) => message['id'] == event['id']);
+    if (index < 0) return;
+    setState(() => _messages[index] = {..._messages[index],
+      'content': event['content'], 'editedAt': event['editedAt']});
   }
 
   void _applyDeletion(Map<String, dynamic> event) {
@@ -658,6 +668,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _messageSubscription?.cancel();
     _receiptSubscription?.cancel();
     _deletionSubscription?.cancel();
+    _editSubscription?.cancel();
     _reactionSubscription?.cancel();
     _pinSubscription?.cancel();
     _connectionSubscription?.cancel();
@@ -884,7 +895,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(message['deletedAt'] != null ? 'Message deleted' : _kindLabel(message['kind']),
                           style: const TextStyle(fontWeight: FontWeight.w600)),
-                        if (message['deletedAt'] == null) Text('${_messageText(message)} · $time',
+                        if (message['deletedAt'] == null) Text('${_messageText(message)} · $time${message['editedAt'] != null ? ' · edited' : ''}',
                           style: theme.textTheme.labelSmall),
                         if (message['pinnedAt'] != null) Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.push_pin, size: 13, color: theme.colorScheme.primary),

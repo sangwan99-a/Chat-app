@@ -255,9 +255,8 @@ export class MessagesService {
       await this.assertNotBlockedInDirectConversation(userId, conversationId);
     }
     const updated = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
-        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
-          AND "leftAt" IS NULL FOR SHARE`;
+      await this.lockMessageWriteAuthorization(tx, userId, conversationId,
+        membership.conversation.type === 'DIRECT');
       const rows = await tx.$queryRaw<Array<{ id: string; senderId: string; kind: string; createdAt: Date; deletedAt: Date | null }>>`SELECT "id", "senderId", "kind", "createdAt", "deletedAt" FROM "Message"
         WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
           FOR UPDATE`;

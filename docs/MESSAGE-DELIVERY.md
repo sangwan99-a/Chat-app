@@ -30,3 +30,10 @@ The Flutter API client exposes the server `nextCursor` through `MessagePage`. Co
 ## Deletion cleanup
 
 Message deletion is a single database transaction: the message ciphertext is cleared, pin state is removed, associated delivery/read receipts and reactions are deleted, and a tombstone event is written to the outbox. The tombstone remains available to history pagination so clients can reconcile deletions after reconnect without retaining the deleted message's auxiliary activity records.
+
+
+## Editing text messages
+
+- A sender can edit their own text message for up to 15 minutes after it was created.
+- File/attachment messages and messages authored by other participants cannot be edited.
+- Edits are serialized with membership and message deletion, re-check direct-chat blocks, and publish a `message:edited` outbox event for connected peers.

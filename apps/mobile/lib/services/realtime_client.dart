@@ -19,6 +19,7 @@ class RealtimeClient {
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   final _receipts = StreamController<Map<String, dynamic>>.broadcast();
   final _messageDeletions = StreamController<Map<String, dynamic>>.broadcast();
+  final _messageEdits = StreamController<Map<String, dynamic>>.broadcast();
   final _reactions = StreamController<Map<String, dynamic>>.broadcast();
   final _pins = StreamController<Map<String, dynamic>>.broadcast();
   final _connection = StreamController<bool>.broadcast();
@@ -28,6 +29,7 @@ class RealtimeClient {
   Stream<Map<String, dynamic>> get messages => _messages.stream;
   Stream<Map<String, dynamic>> get receipts => _receipts.stream;
   Stream<Map<String, dynamic>> get messageDeletions => _messageDeletions.stream;
+  Stream<Map<String, dynamic>> get messageEdits => _messageEdits.stream;
   Stream<Map<String, dynamic>> get reactions => _reactions.stream;
   Stream<Map<String, dynamic>> get pins => _pins.stream;
   Stream<bool> get connectionChanges => _connection.stream;
@@ -79,6 +81,7 @@ class RealtimeClient {
         if (!_replacingSocket) _scheduleReconnect();
       });
       socket.on('message:new', (data) { if (data is Map) _messages.add(Map<String, dynamic>.from(data)); });
+      socket.on('message:edited', (data) { if (data is Map) _messageEdits.add(Map<String, dynamic>.from(data)); });
       socket.on('message:deleted', (data) { if (data is Map) _messageDeletions.add(Map<String, dynamic>.from(data)); });
       socket.on('message:reaction', (data) { if (data is Map) _reactions.add(Map<String, dynamic>.from(data)); });
       socket.on('message:pinned', (data) { if (data is Map) _pins.add(Map<String, dynamic>.from(data)); });
@@ -120,7 +123,7 @@ class RealtimeClient {
     _retryTimer?.cancel();
     _retryTimer = null;
     _replaceSocket();
-    _messages.close(); _receipts.close(); _messageDeletions.close();
+    _messages.close(); _receipts.close(); _messageDeletions.close(); _messageEdits.close();
     _reactions.close(); _pins.close(); _connection.close();
     _presenceUpdates.close(); _presenceSnapshots.close(); _typingUpdates.close();
   }

@@ -659,4 +659,65 @@ describe('MessagesService', () => {
       expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     });
   });
+
+  it('edits own text messages within the allowed window and emits a realtime event', async () => {
+    const createdAt = new Date(Date.now() - 60_000);
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId, role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT', createdAt, deletedAt: null }]);
+    prisma.message.updateMany.mockResolvedValue({ count: 1 });
+    const result = await service.editMessage(userId, conversationId, 'message-1', '  revised text  ');
+    expect(result.message).toMatchObject({ id: 'message-1', content: 'revised text' });
+    expect(prisma.message.updateMany).toHaveBeenCalledWith({
+      where: { id: 'message-1', conversationId, senderId: userId, deletedAt: null, kind: 'TEXT' },
+      data: { content: 'revised text', editedAt: expect.any(Date) },
+    });
+    expect(prisma.outboxEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ eventType: 'message:edited', aggregateId: conversationId,
+        payload: expect.objectContaining({ id: 'message-1', content: 'revised text' }) }),
+    });
+  });
+
+  it('rejects editing another users message', async () => {
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId, role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: 'someone-else', kind: 'TEXT', createdAt: new Date(), deletedAt: null }]);
+    await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects editing non-text and expired messages', async () => {
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId, role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'FILE', createdAt: new Date(), deletedAt: null }]);
+    await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT', createdAt: new Date(Date.now() - 16 * 60 * 1000), deletedAt: null }]);
+    await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects editing after the sender has left the conversation', async () => {
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId, role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
+  });
+
 });
