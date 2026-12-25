@@ -311,4 +311,14 @@ mod tests {
         assert!(store.load_group(&id).unwrap().is_none());
         assert!(!store.has_processed_envelope(&id, b"env-a").unwrap());
     }
+
+    #[test]
+    fn accepts_only_zero_as_the_initial_revision() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![31]).unwrap();
+        assert_eq!(store.commit_group_state(&id, 0, b"initial", b"first").unwrap(), StoreCommitResult::Committed);
+        assert_eq!(store.load_group(&id).unwrap().unwrap().revision(), 1);
+    }
+
 }
