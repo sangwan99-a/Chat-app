@@ -21,6 +21,7 @@ extension _WasmSessionApi on _WasmSession {
   external void joinWelcome(JSUint8Array welcome, JSUint8Array ratchetTree);
   external JSUint8Array encrypt(JSUint8Array plaintext);
   external JSUint8Array decrypt(JSUint8Array ciphertext);
+  external void close();
 }
 
 /// WebAssembly-backed implementation of the same shared MLS runtime API.
@@ -95,6 +96,8 @@ class MlsSession {
   /// Releases the Dart reference. wasm-bindgen owns the underlying JS object;
   /// it becomes collectible when no JavaScript references remain.
   void close() {
+    if (_closed) return;
     _closed = true;
+    _session.close();
   }
 }

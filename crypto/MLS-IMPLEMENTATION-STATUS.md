@@ -162,3 +162,10 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Native Rust-owned output buffers are now zeroized before their allocations are released. This includes decrypted application plaintext returned through the C ABI.
 - The Flutter FFI wrapper now clears temporary native allocations containing identities, KeyPackages, Welcome/ratchet-tree bytes, and application plaintext/ciphertext inputs before freeing them.
 - This reduces residual sensitive bytes in process memory; it does not replace protected OpenMLS persistence, secure allocator guarantees, or platform memory protections.
+
+
+## WebAssembly temporary-buffer cleanup (2026-12-25)
+
+- The Web bridge now wipes temporary JavaScript typed arrays used for MLS identities, KeyPackages, Welcome/ratchet-tree inputs, application plaintext and ciphertext after synchronous calls.
+- WebAssembly-owned output arrays are copied for the Dart caller and the temporary returned arrays are zeroed. The bridge also exposes the generated wasm-bindgen session destructor and the Dart close method invokes it exactly once.
+- JavaScript/WASM memory management and garbage collection cannot guarantee erasure of every internal copy. This is memory-lifetime hardening, not durable MLS persistence or a production security certification.
