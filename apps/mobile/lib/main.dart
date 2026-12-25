@@ -202,7 +202,7 @@ class _AuthPageState extends State<AuthPage> {
             }), child: Text(_register ? 'Already have an account? Sign in'
               : 'New to Chat? Create an account')),
             const SizedBox(height: 16),
-            Text('End-to-end encrypted messaging will be enabled after device key setup is implemented.',
+            Text('Messages sync across your devices. Message content is stored on the Chat server and is not end-to-end encrypted.',
               textAlign: TextAlign.center, style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant)),
           ]))),
@@ -325,8 +325,8 @@ class _ConversationsPageState extends State<ConversationsPage> {
         title: const Text('Export account data'),
         content: const Text(
           'Chat will prepare a JSON export of your profile, conversation metadata, '
-          'message ciphertext, privacy preferences, blocks, installations and public key registrations. '
-          'Message contents remain encrypted and cannot be read by the server. '
+          'message content, privacy preferences, blocks and installations. '
+          'Message content is included in this export and can be read by the Chat server. '
           'The export may contain sensitive information; copy it only to a trusted location.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false),

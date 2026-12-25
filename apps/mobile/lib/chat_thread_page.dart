@@ -341,7 +341,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
           for (final message in _pinnedMessages)
             ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.push_pin_outlined),
               title: Text(_kindLabel(message['kind'])),
-              subtitle: Text('Encrypted message · ${message['pinnedAt'] ?? ''}')),
+              subtitle: Text('Message · ${message['pinnedAt'] ?? ''}')),
         ]),
       )),
     );
@@ -391,7 +391,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     if (messageId is! String || message['senderId'] != _currentUserId || message['deletedAt'] != null) return;
     final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
       title: const Text('Delete message?'),
-      content: const Text('This removes the stored encrypted message for everyone in this conversation.'),
+      content: const Text('This removes the stored message for everyone in this conversation.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
         FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete for everyone')),

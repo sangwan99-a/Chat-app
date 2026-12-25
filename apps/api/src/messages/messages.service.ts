@@ -4,8 +4,6 @@ import { PrismaService } from '../database/prisma.service';
 import { SendMessageDto } from './message.dto';
 import { SetMessageReactionDto } from './reaction.dto';
 
-const MAX_MLS_APPLICATION_ENVELOPE_BYTES = 256 * 1024;
-
 @Injectable()
 export class MessagesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -425,7 +423,9 @@ export class MessagesService {
         return {
           ...metadata,
           // Never return the internal byte column or deleted message content.
-          content: message.deletedAt ? '' : Buffer.from(ciphertext).toString('utf8'),
+          content: message.deletedAt ? '' : message.protocolVersion === 0
+            ? Buffer.from(ciphertext).toString('utf8')
+            : '[Older encrypted message — content unavailable]',
           receipts: message.deletedAt ? [] : message.receipts,
           reactions: message.deletedAt ? [] : message.reactions,
           pinnedAt: message.deletedAt ? null : message.pinnedAt,
