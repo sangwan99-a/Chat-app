@@ -70,7 +70,7 @@ describe('security-sensitive request DTO boundaries', () => {
     const create = Object.assign(new CreateConversationDto(), {
       type: 'GROUP', title: '   ', participantUsernames: ['alice'],
     });
-    const update = Object.assign(new UpdateGroupDto(), { title: ' \\t ' });
+    const update = Object.assign(new UpdateGroupDto(), { title: ' \t ' });
     expect((await validate(create)).map((error) => error.property)).toContain('title');
     expect((await validate(update)).map((error) => error.property)).toContain('title');
   });
