@@ -435,4 +435,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![41]).unwrap(); store.commit_group_state(&id,0,b"winner",b"winner-id").unwrap(); assert_eq!(store.commit_group_state(&id,0,b"loser",b"loser-id").unwrap(),StoreCommitResult::RevisionConflict); assert_eq!(store.load_group(&id).unwrap().unwrap().serialized_state(),b"winner");
     }
 
+    #[test]
+    fn processed_marker_query_rejects_invalid_id() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![42]).unwrap(); assert_eq!(store.has_processed_envelope(&id,&[]),Err(StoreError::InvalidEnvelopeId));
+    }
+
 }
