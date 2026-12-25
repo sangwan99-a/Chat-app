@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MlsKeyPackagesService } from './mls-key-packages.service';
 
 describe('MlsKeyPackagesService', () => {
@@ -25,7 +25,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.createMany.mockResolvedValue({ count: 1 });
   });
 
-  it('publishes only bounded opaque public KeyPackages for an active installation', async () => {
+  it('publishes only bounded canonical public KeyPackages for an active installation', async () => {
     const result = await service.publish('user-1', 'installation-1', 'device-1', {
       keyPackages: [Buffer.from('opaque-public-package').toString('base64')],
     });
@@ -46,10 +46,17 @@ describe('MlsKeyPackagesService', () => {
     expect(result.expiresAt).toBeInstanceOf(Date);
   });
 
+  it('rejects non-canonical Base64 instead of accepting Node permissive decoding', async () => {
+    await expect(service.publish('user-1', 'installation-1', 'device-1', {
+      keyPackages: ['YQ'],
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
+  });
+
   it('rejects a package larger than the relay limit', async () => {
     await expect(service.publish('user-1', 'installation-1', 'device-1', {
       keyPackages: [Buffer.alloc(24 * 1024 + 1).toString('base64')],
-    })).rejects.toBeInstanceOf(ConflictException);
+    })).rejects.toBeInstanceOf(BadRequestException);
     expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
   });
 

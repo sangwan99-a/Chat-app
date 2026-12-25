@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { PublishMlsKeyPackagesDto } from './mls-key-package.dto';
 
@@ -11,10 +11,14 @@ export class MlsKeyPackagesService {
   constructor(private readonly prisma: PrismaService) {}
 
   async publish(userId: string, installationId: string, deviceId: string, dto: PublishMlsKeyPackagesDto) {
-    const decoded = dto.keyPackages.map((encoded) => Buffer.from(encoded, 'base64'));
-    if (decoded.some((value) => value.length === 0 || value.length > MAX_PACKAGE_BYTES)) {
-      throw new ConflictException('Each MLS KeyPackage must be between 1 byte and 24 KiB');
-    }
+    const decoded = dto.keyPackages.map((encoded) => {
+      const bytes = Buffer.from(encoded, 'base64');
+      if (bytes.length === 0 || bytes.length > MAX_PACKAGE_BYTES ||
+          bytes.toString('base64') !== encoded) {
+        throw new BadRequestException('Each MLS KeyPackage must be canonical Base64 and between 1 byte and 24 KiB');
+      }
+      return bytes;
+    });
     const hashes = decoded.map((value) => createHash('sha256').update(value).digest('hex'));
     if (new Set(hashes).size !== hashes.length) {
       throw new ConflictException('Duplicate MLS KeyPackages are not allowed in one batch');

@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 /// MLS application envelope. Bytes are opaque RFC 9420 protocol data; callers
 /// must not parse, mutate, log or display them as plaintext.
@@ -155,7 +158,6 @@ abstract interface class MlsEngine {
   });
 }
 
-
 /// A one-time public MLS KeyPackage claimed from the server relay.
 /// It is not a verified identity: the OpenMLS engine must validate it.
 class MlsKeyPackageClaim {
@@ -164,7 +166,20 @@ class MlsKeyPackageClaim {
     required this.packageId,
     required this.packageHash,
     required Uint8List serializedPackage,
-  }) : _serializedPackage = Uint8List.fromList(serializedPackage);
+  }) : _serializedPackage = Uint8List.fromList(serializedPackage) {
+    _requireId(deviceId, 'deviceId');
+    _requireId(packageId, 'packageId');
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(packageHash)) {
+      throw ArgumentError.value(packageHash, 'packageHash', 'Must be a SHA-256 hex digest.');
+    }
+    if (_serializedPackage.isEmpty || _serializedPackage.length > 24 * 1024) {
+      throw ArgumentError('MLS KeyPackage must be 1 byte to 24 KiB.');
+    }
+    final actualHash = sha256.convert(_serializedPackage).toString();
+    if (actualHash != packageHash) {
+      throw ArgumentError.value(packageHash, 'packageHash', 'Does not match package bytes.');
+    }
+  }
 
   final String deviceId;
   final String packageId;
@@ -180,20 +195,22 @@ class MlsKeyPackageClaim {
     if (deviceId is! String || !_isSafeMlsId(deviceId) ||
         packageId is! String || !_isSafeMlsId(packageId) ||
         packageHash is! String ||
-        !RegExp(r'^[a-f0-9]{64}
-  if (value.isEmpty ||
-      value.length > 128 ||
-      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
-    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
-  }
-}
-).hasMatch(packageHash) ||
+        !RegExp(r'^[a-f0-9]{64}$').hasMatch(packageHash) ||
         encoded is! String || encoded.isEmpty || encoded.length > 32768) {
       throw const FormatException('Malformed MLS KeyPackage claim.');
     }
-    final bytes = base64Decode(encoded);
+
+    late final Uint8List bytes;
+    try {
+      bytes = Uint8List.fromList(base64Decode(encoded));
+    } on FormatException {
+      throw const FormatException('Malformed MLS KeyPackage base64.');
+    }
     if (bytes.isEmpty || bytes.length > 24 * 1024 || base64Encode(bytes) != encoded) {
       throw const FormatException('Malformed MLS KeyPackage bytes.');
+    }
+    if (sha256.convert(bytes).toString() != packageHash) {
+      throw const FormatException('MLS KeyPackage hash does not match its bytes.');
     }
     return MlsKeyPackageClaim(
       deviceId: deviceId,
@@ -205,15 +222,9 @@ class MlsKeyPackageClaim {
 }
 
 bool _isSafeMlsId(String value) =>
-    value.isNotEmpty && value.length <= 128 &&
-    RegExp(r'^[A-Za-z0-9_-]+
-  if (value.isEmpty ||
-      value.length > 128 ||
-      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
-    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
-  }
-}
-).hasMatch(value);
+    value.isNotEmpty &&
+    value.length <= 128 &&
+    RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value);
 
 void _requireId(String value, String name) {
   if (value.isEmpty ||
