@@ -196,6 +196,27 @@ fn shared_engine_rejects_empty_plaintext_and_malformed_inbound_messages() {
 
 
 #[test]
+fn shared_engine_rejects_replayed_application_messages() {
+    use chat_mls::engine::{EngineError, MlsEngine};
+
+    let alice = MlsEngine::new(b"replay-test:alice").unwrap();
+    let bob = MlsEngine::new(b"replay-test:bob").unwrap();
+    let key_package = bob.create_key_package().unwrap();
+    let mut alice_group = alice.create_group().unwrap();
+    let membership = alice.add_member(&mut alice_group, &key_package).unwrap();
+    alice.merge_pending_commit(&mut alice_group).unwrap();
+    let tree = alice.export_ratchet_tree(&alice_group).unwrap();
+    let mut bob_group = bob.join_from_welcome(&membership.welcome_tls, &tree).unwrap();
+
+    let ciphertext = alice.encrypt(&mut alice_group, b"single-use message").unwrap();
+    assert_eq!(bob.decrypt(&mut bob_group, &ciphertext).unwrap(), b"single-use message");
+    assert_eq!(
+        bob.decrypt(&mut bob_group, &ciphertext),
+        Err(EngineError::MessageProcessing),
+    );
+}
+
+#[test]
 fn key_package_wire_validator_rejects_other_valid_mls_message_types() {
     let engine = chat_mls::engine::MlsEngine::new(b"validator-test:device").unwrap();
     let mut group = engine.create_group().unwrap();
