@@ -1,61 +1,93 @@
 # E2EE platform architecture decision
 
-**Status: platform-specific integration architecture selected; production provider activation is gated on license approval, implementation and security validation.**
+**Status: OpenMLS is the selected permissive-license candidate; integration and production activation remain gated on compatibility, platform testing and security review.**
 
 Date: 2026-12-25
 
-## Decision
+## License decision
 
-Use one interoperable Signal Protocol implementation family, but build a platform-native adapter and key-custody layer for each target. Do not use six unrelated protocols or six incompatible crypto engines: every client must exchange messages with every other client. Platform adapters may differ; wire format, protocol version, identity semantics, prekey formats and cryptographic behavior must not.
+The project will not adopt AGPL-3.0 dependencies for its E2EE engine. The owner wants a free/open-source implementation with a permissive license and no paid service or required external account.
 
-The leading implementation candidate is Signal's Rust `libsignal` core. It provides the Double Ratchet protocol and official product-facing Java, Swift and TypeScript APIs, but Signal explicitly states that external use is unsupported and the project is AGPL-3.0. This architecture is therefore conditional on accepting and complying with AGPL-3.0 and maintaining a reproducible, pinned fork/build where required. No dependency is activated in this commit.
+The selected candidate is **OpenMLS**, an MIT-licensed Rust implementation of the IETF Messaging Layer Security standard (RFC 9420). Do not add Signal's AGPL-3.0 libsignal or AGPL-licensed Dart Vodozemac bindings. This is a candidate selection, not a claim that E2EE is already implemented.
 
-## Platform matrix
+OpenMLS is a protocol engine, not a complete messaging product. We must implement the application-specific credential and identity model, key-package publication and validation, group lifecycle, storage provider, delivery/synchronization, device management, attachment encryption and recovery policy around it.
 
-| Platform | Crypto integration | Private-key / database custody | Required caveats |
+## Why OpenMLS
+
+- MIT license, suitable for this project's permissive open-source licensing preference.
+- Rust core with a WebAssembly build feature and Rust targets for Android, iOS, Windows, macOS and Linux.
+- Implements MLS as specified by IETF RFC 9420, giving all six clients one common protocol and interoperable wire format.
+- An independent SRLabs security assessment was published in 2026. The project maintainers report eight findings, including one High-severity issue; fixes for seven were merged into OpenMLS 8.1/7.3, while one Low-severity issue was still being addressed in the audit summary. The exact version selected for this app must be checked against the report and subsequent advisories. An audit is not a guarantee of security.
+
+References:
+- https://github.com/openmls/openmls
+- https://openmls.tech/
+- https://blog.phoenixrd.com/openmls-independent-security-audit/
+
+## Protocol decision
+
+Use one OpenMLS-based MLS protocol implementation for every platform. Do not use unrelated encryption protocols or platform-specific wire formats.
+
+MLS supports groups of two or more members, so direct conversations can be represented as two-member groups. The app must define and test its own policy for group creation, invitations, membership changes, device leaves, key-package replenishment, message ordering, delivery retries, history sharing, and multi-device membership. These policies are not supplied automatically by the cryptographic library.
+
+All six clients must agree on:
+- RFC 9420 version and selected ciphersuite;
+- credential format and account/device identity binding;
+- key-package format, lifetime, replenishment and one-time use;
+- group identifier and conversation-to-group mapping;
+- authenticated application message framing and serialization version;
+- attachment key wrapping and encrypted manifest format.
+
+Never invent a custom cryptographic primitive. Use OpenMLS and reviewed RustCrypto/provider implementations; pin all dependency versions and audit transitive dependencies.
+
+## Platform integration matrix
+
+The common Rust crypto core and protocol behavior remain identical. Only FFI/build integration and secure key custody differ.
+
+| Platform | Integration | Local secret/state custody | Required validation |
 |---|---|---|---|
-| Android | Official libsignal Android Java/JNI API behind a Flutter platform-channel adapter | Android Keystore wrapping key; encrypted SQLite session DB; hardware-backed key generation when available | Validate API level, ARMv7/ARM64/x86_64 artifacts, backup exclusion and process-death durability |
-| iOS | Official libsignal Swift API behind a Flutter plugin | Keychain device-only items; encrypted SQLite session DB; Secure Enclave only for supported key operations, not assumed to hold arbitrary Signal keys | Validate iOS deployment target, app groups, keychain access groups, backup/migration behavior and simulator/device differences |
-| Web | libsignal Rust/WASM build behind a dedicated web adapter; standard Flutter web (dart2js) until WASM compiler compatibility is proven | IndexedDB encrypted store; wrapping key derived/managed through WebCrypto; strict origin isolation and no localStorage for secrets | No server-side decrypt; XSS can access active plaintext; define tab locking, crash-safe commits, backup and browser support. The current Dart wrapper documents dart2wasm as unsupported |
-| Windows | libsignal Rust native library through a Windows-specific FFI/plugin adapter | DPAPI-protected database key; encrypted SQLite session DB | Initial supported architecture x64; protect against roaming/backup rollback and concurrent processes |
-| macOS | libsignal Rust native library through a macOS-specific FFI/plugin adapter | Keychain-protected database key; encrypted SQLite session DB | Validate Apple Silicon and Intel separately; hardened runtime, signing/notarization and keychain access policy |
-| Linux | libsignal Rust native library through a Linux-specific FFI/plugin adapter | Secret Service (GNOME Keyring/KWallet where available) protects DB key; encrypted SQLite session DB | x64 and ARM64 builds must be separately produced/tested; headless environments without a secret service must fail closed or require an explicit secure setup |
+| Android | Compile the shared Rust core for Android ABIs and expose a narrow Flutter FFI/plugin adapter | Android Keystore protects the database wrapping key; encrypted transactional local store holds MLS state | ARM64 first; test minimum Android API, process death, backup exclusion, restore and device migration |
+| iOS | Compile the same Rust core for iOS and expose it through a Flutter FFI/plugin adapter | Keychain device-only item protects the database wrapping key; encrypted transactional local store holds MLS state | Physical devices and simulator, supported deployment target, backup/migration and app reinstall behavior |
+| Web | Compile OpenMLS with its WASM feature and expose a web-specific adapter | IndexedDB for durable encrypted state; WebCrypto-managed wrapping key; no secrets in localStorage | Browser matrix, origin isolation, tab locking, worker lifecycle, transaction/crash recovery and XSS threat model |
+| Windows | Compile the same Rust core for Windows and expose a native FFI adapter | DPAPI protects the database wrapping key; encrypted transactional local store | x64 first; test concurrent processes, profile changes, backup rollback and installer upgrades |
+| macOS | Compile the same Rust core for Apple targets and expose a native FFI adapter | Keychain protects the database wrapping key; encrypted transactional local store | Apple Silicon and Intel separately; hardened runtime, signing/notarization and keychain access |
+| Linux | Compile the same Rust core for Linux architectures and expose a native FFI adapter | Secret Service/KWallet protects the database wrapping key; encrypted transactional local store | x64 first, ARM64 separately; headless/no-keyring behavior must fail closed or require explicit secure setup |
 
-The Flutter UI and transport remain shared. The platform adapters expose the same narrow `E2eeEngine` and `E2eeSessionStore` contracts. Native platform code must not invent protocol behavior or expose private keys to Dart unnecessarily.
+OpenMLS upstream currently lists these CI targets as built and tested: x86_64 Linux, x86_64 Windows, aarch64 macOS and aarch64 Linux. Android, iOS, x86_64 macOS and wasm32 are listed as built on CI but not tested by that project CI. Therefore this repository must establish and maintain its own six-platform build and runtime test matrix. Do not advertise all-platform support until that matrix passes.
 
-## Cross-platform invariants
+Flutter Rust Bridge or another MIT/BSD/Apache-compatible FFI layer may be evaluated, but its exact version, generated code and transitive licenses must be checked before adoption. Keep the Dart-facing API narrow; do not expose raw key material to widgets or logging.
 
-1. Pin the same reviewed libsignal protocol release/commit across all targets.
-2. Publish a compatibility manifest with crypto engine version, protocol version, serialization version and supported architecture.
-3. Verify public identity keys and signed-prekey signatures before session creation; key changes require explicit user verification.
-4. Persist identity/prekey/session/sender-key records transactionally. Ratchet advancement and replay marker commit atomically and durably before ciphertext/plaintext is released.
-5. Serialize all operations per remote device/session. No parallel ratchet operations for the same session.
-6. No plaintext, private key, database key or decrypted attachment metadata reaches the API, logs, analytics, crash reports or notifications.
-7. Attachments use random per-file content keys, authenticated chunked encryption, an authenticated encrypted manifest and recipient-device key wrapping.
-8. Device revocation, key rotation, multi-device fan-out, backup/restore and account recovery are part of the protocol design, not optional UI additions.
-9. The API stores opaque envelopes and public device bundles only. It cannot validate that arbitrary client bytes are actually ciphertext.
-10. Missing native library, missing secure storage, unsupported architecture, database rollback or identity mismatch must fail closed. No plaintext fallback.
+## Cross-platform security invariants
 
-## Why not six unrelated crypto libraries?
+1. Pin one reviewed OpenMLS release, Rust toolchain, crypto provider, ciphersuite and serialization format across all platforms.
+2. Bind every MLS credential to the authenticated account and device identity. Validate credential signatures and authorization before accepting commits or application messages.
+3. Define a user-verifiable identity/fingerprint process and explicit behavior when a device identity changes.
+4. Persist MLS group state and processed-message/replay markers atomically. A crash must not permit state rollback or duplicate application delivery.
+5. Serialize state-changing operations per MLS group and handle out-of-order delivery, duplicate commits, fork resolution and concurrent devices according to a documented policy.
+6. Keep private keys, plaintext, database wrapping keys and decrypted attachment metadata out of API payloads, logs, analytics, crash reports and push notifications.
+7. Encrypt attachments on the sender device with random per-file keys; authenticate chunks and an encrypted manifest; distribute file keys only inside authenticated MLS-protected application messages.
+8. Design device addition/removal, key rotation, multi-device fan-out, backup/restore and account recovery explicitly.
+9. The server stores opaque encrypted application envelopes and only the public metadata required for routing. It must not have group secrets or attachment keys.
+10. Missing native/WASM library, unavailable secure storage, unsupported architecture, invalid credentials, state rollback or identity mismatch must fail closed. No plaintext fallback.
 
-Using different protocols or serialization per platform would make Android-to-Web, iOS-to-Windows, etc. interoperability fragile or impossible and would multiply audit scope. The selected approach uses different native bindings and OS storage because those are platform-specific requirements, while preserving one common cryptographic protocol implementation and wire format.
+## Migration from the previous Signal-oriented design
 
-## Legal and release gate
+The earlier architecture document proposed Signal/libsignal and AGPL-3.0. That proposal is superseded by this decision. Existing generic E2EE interfaces and encrypted session-store prototype may be adapted, but Signal-specific concepts such as X3DH, Double Ratchet, Signal prekeys, sender keys and Signal wire envelopes must not be represented as MLS functionality. Review every existing contract before wiring it to OpenMLS.
 
-The leading libsignal candidate and the Dart wrapper are AGPL-3.0; the wrapper's app-store exception does not extend to the bundled upstream libsignal binaries. Before merging the dependency or distributing binaries, the project owner must approve AGPL-3.0 obligations and the repository must include the appropriate license, complete corresponding source, notices and build scripts. No license has been added or changed by this decision.
+No AGPL-3.0 dependency is approved by this decision. No E2EE dependency is activated in this commit.
 
-Signal upstream also describes external use as unsupported and APIs/bridge layers as subject to change. Pin versions, maintain build provenance, review upstream changes and own the platform bridge maintenance. The official platform artifacts are not a promise of support for every target architecture; compile or package missing targets from pinned source and verify them.
+## Implementation sequence and release gates
 
-## Implementation sequence
+1. Inventory current E2EE interfaces and separate protocol-neutral storage/transport from Signal-specific assumptions.
+2. Add a Rust workspace containing a minimal OpenMLS wrapper with pinned versions and a documented MIT-compatible dependency/license inventory.
+3. Prove the same RFC 9420 test vectors and two-client interoperability on Android, iOS, Web, Windows, macOS and Linux. Include architecture-specific build jobs; compile-only is not runtime support.
+4. Implement authenticated account/device credentials, key-package lifecycle, two-member direct conversations, group membership changes, encrypted application messages and persistent group state.
+5. Implement secure storage adapters and atomic state/replay commits on every platform, including IndexedDB transactions and cross-tab coordination on Web.
+6. Implement multi-device behavior, encrypted attachments, recovery and identity verification.
+7. Test tampering, replay, duplicate/out-of-order messages, concurrent commits, restart, rollback, device revocation, malicious membership changes and cross-platform pairwise interoperability.
+8. Obtain an independent review of this app's integration, threat model and protocol policy. Reconcile OpenMLS audit findings and current dependency advisories before release.
+9. Only after all gates pass may the composer and encrypted attachment transmission be enabled.
 
-1. Obtain explicit approval to distribute this app under AGPL-3.0 and to maintain a pinned libsignal integration.
-2. Create six platform adapters and platform secure-key providers; keep the shared Dart contracts.
-3. Integrate Android, iOS, desktop and Web separately with the same protocol version and serialization.
-4. Replace the native-only session-store prototype with per-platform durable stores. Add Web transactional IndexedDB storage and cross-tab locks.
-5. Implement identity/prekey lifecycle, signed bundle verification, device verification, session establishment, encryption/decryption, multi-device fan-out and encrypted attachments.
-6. Run official protocol vectors and cross-platform pairwise tests for every sender/receiver platform combination, including replay, tamper, out-of-order, concurrent sessions, crash/restart and rollback scenarios.
-7. Obtain independent security review and verify reproducible release artifacts before enabling composer or attachment transmission.
+## Current application state
 
-## Current state
-
-This is an architecture decision, not a completed E2EE implementation. Existing composer/API fail-closed behavior must remain until every release gate passes. The existing SQLite session store remains a native prototype only; it is not the Web store or a production session store.
+This is a license and architecture decision only. Production E2EE is not complete or active. Keep the composer and API fail-closed behavior. The existing native encrypted SQLite session-store prototype is not yet an MLS storage provider and is not a production session store. Local attachment selection remains local-only; attachment upload must stay disabled until ciphertext is produced and verified by the integrated MLS-based client.
