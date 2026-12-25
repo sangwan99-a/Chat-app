@@ -25,6 +25,7 @@ describe('UsersService', () => {
   it('exports readable MVP content and retains legacy payloads without authentication secrets', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil', email: null, phone: null, avatarKey: null, readReceiptsEnabled: true, showOnlineStatus: true, createdAt: new Date(0), updatedAt: new Date(0) });
     prisma.membership.findMany.mockResolvedValue([{ id: 'membership-1', pinnedAt: new Date(1), conversation: { id: 'conversation-1' } }]);
+    prisma.attachment.findMany.mockResolvedValue([{ id: 'file-1', conversationId: 'conversation-1', uploaderId: 'me', sizeBytes: 1024n, state: 'READY', createdAt: new Date(2) }]);
     prisma.message.findMany.mockResolvedValue([
       { id: 'newest', createdAt: new Date('2026-12-06T10:00:00.000Z'), ciphertext: Buffer.alloc(0), content: 'Hello from Chat', protocolVersion: 0, receipts: [], reactions: [] },
       { id: 'older', createdAt: new Date('2026-12-05T10:00:00.000Z'), ciphertext: Buffer.from('older-ciphertext'), content: null, protocolVersion: 1, receipts: [], reactions: [] },
