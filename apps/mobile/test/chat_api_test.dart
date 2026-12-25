@@ -1209,7 +1209,8 @@ void main() {
     );
     expect(requests, 0);
     api.dispose();
-  
+  });
+
   test('attachment PUT requests disable redirects before sending private file bytes', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     var requests = 0;
@@ -1281,8 +1282,6 @@ void main() {
     );
     api.dispose();
   });
-});
-
 }
 
 class _LegacyTokenStore implements TokenStore {
