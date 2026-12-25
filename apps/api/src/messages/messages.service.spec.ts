@@ -255,9 +255,31 @@ describe('MessagesService', () => {
     const result = await service.send(userId, 'installation-1', conversationId, dto);
 
     expect(result).toEqual({ message: existing, duplicate: true });
-    expect(prisma.device.findFirst).not.toHaveBeenCalled();
+    expect(prisma.device.findFirst).toHaveBeenCalledWith({
+      where: { id: dto.senderDeviceId, userId, installationId: 'installation-1', revokedAt: null },
+      select: { id: true },
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
+  });
+
+
+  it('does not disclose a prior message to a revoked sender device on retry', async () => {
+    prisma.message.findUnique.mockResolvedValue({
+      id: 'message-existing',
+      conversationId,
+      createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      kind: dto.kind,
+      senderDeviceId: dto.senderDeviceId,
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+    });
+    prisma.device.findFirst.mockResolvedValue(null);
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.device.findFirst).toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
 
