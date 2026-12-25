@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 class ConversationList {
   const ConversationList._();
 
@@ -32,13 +34,22 @@ class ConversationList {
       return 'No messages yet';
     }
     final latest = messages.first as Map;
-    final label = switch (latest['kind']) {
+    final kind = latest['kind'];
+    var label = switch (kind) {
+      'FILE' => 'File',
       'IMAGE' => 'Image',
       'VIDEO' => 'Video',
       'AUDIO' => 'Audio',
-      'FILE' => 'File',
-      _ => 'Message',
+      _ => (latest['content'] as String? ?? '').trim(),
     };
+    if (kind == 'FILE') {
+      try {
+        final metadata = jsonDecode(latest['content'] as String) as Map<String, dynamic>;
+        label = metadata['name'] as String? ?? 'File';
+      } catch (_) { label = 'File'; }
+    }
+    if (label.isEmpty) label = 'Message';
+    if (label.length > 72) label = '${label.substring(0, 69)}…';
     final createdAt = DateTime.tryParse(latest['createdAt']?.toString() ?? '');
     if (createdAt == null) return label;
     final local = createdAt.toLocal();
