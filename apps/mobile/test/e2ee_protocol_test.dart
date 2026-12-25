@@ -69,6 +69,67 @@ void main() {
     expect(envelope.ciphertext, orderedEquals([10, 11]));
   });
 
+  test('encrypted attachment defensively copies ciphertext, manifest and key wraps', () {
+    final ciphertext = Uint8List.fromList([1, 2]);
+    final manifest = Uint8List.fromList([3, 4]);
+    final keyWrap = Uint8List.fromList([5, 6]);
+    final attachment = E2eeEncryptedAttachment(
+      ciphertext: ciphertext,
+      encryptedManifest: manifest,
+      recipientKeyEnvelopes: {'device_1': keyWrap},
+    );
+    ciphertext[0] = 90;
+    manifest[0] = 90;
+    keyWrap[0] = 90;
+    attachment.ciphertext[0] = 80;
+    attachment.encryptedManifest[0] = 80;
+    attachment.recipientKeyEnvelopes['device_1']![0] = 80;
+    expect(attachment.ciphertext, [1, 2]);
+    expect(attachment.encryptedManifest, [3, 4]);
+    expect(attachment.recipientKeyEnvelopes['device_1'], [5, 6]);
+  });
+
+  test('encrypted attachment rejects missing payloads and unsafe recipient IDs', () {
+    expect(() => E2eeEncryptedAttachment(
+      ciphertext: Uint8List(0),
+      encryptedManifest: Uint8List.fromList([1]),
+      recipientKeyEnvelopes: {'device_1': Uint8List.fromList([2])},
+    ), throwsArgumentError);
+    expect(() => E2eeEncryptedAttachment(
+      ciphertext: Uint8List.fromList([1]),
+      encryptedManifest: Uint8List(0),
+      recipientKeyEnvelopes: {'device_1': Uint8List.fromList([2])},
+    ), throwsArgumentError);
+    expect(() => E2eeEncryptedAttachment(
+      ciphertext: Uint8List.fromList([1]),
+      encryptedManifest: Uint8List.fromList([2]),
+      recipientKeyEnvelopes: {},
+    ), throwsArgumentError);
+    expect(() => E2eeEncryptedAttachment(
+      ciphertext: Uint8List.fromList([1]),
+      encryptedManifest: Uint8List.fromList([2]),
+      recipientKeyEnvelopes: {'bad.device': Uint8List.fromList([3])},
+    ), throwsArgumentError);
+  });
+
+  test('decrypted attachment rejects unsafe names and empty plaintext', () {
+    expect(() => E2eeDecryptedAttachment(
+      plaintext: Uint8List.fromList([1]),
+      fileName: '../secret.txt',
+      mediaType: 'text/plain',
+    ), throwsArgumentError);
+    expect(() => E2eeDecryptedAttachment(
+      plaintext: Uint8List.fromList([1]),
+      fileName: 'folder\\\\secret.txt',
+      mediaType: 'text/plain',
+    ), throwsArgumentError);
+    expect(() => E2eeDecryptedAttachment(
+      plaintext: Uint8List(0),
+      fileName: 'safe.txt',
+      mediaType: 'text/plain',
+    ), throwsArgumentError);
+  });
+
   test('session snapshot protects opaque state from caller mutation', () {
     final input = Uint8List.fromList([20, 21]);
     final snapshot = E2eeSessionSnapshot(
