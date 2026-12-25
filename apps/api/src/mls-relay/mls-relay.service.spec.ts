@@ -5,11 +5,10 @@ import { MlsRelayService } from './mls-relay.service';
 describe('MlsRelayService', () => {
   const tx = {
     $queryRaw: jest.fn(),
-    mlsRelayEvent: { create: jest.fn(), findFirst: jest.fn() },
+    mlsRelayEvent: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
   };
   const prisma = {
     $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
-    membership: { findFirst: jest.fn() },
     mlsRelayEvent: { findFirst: jest.fn(), findMany: jest.fn(), deleteMany: jest.fn() },
   };
   const config = { get: jest.fn() };
@@ -133,8 +132,8 @@ describe('MlsRelayService', () => {
   });
 
   it('lists events only for active members and returns opaque payloads', async () => {
-    prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1' });
-    prisma.mlsRelayEvent.findMany.mockResolvedValue([{
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([{ id: 'membership-1' }]);
+    tx.mlsRelayEvent.findMany.mockResolvedValue([{
       id: 'event-1',
       conversationId: 'conversation-1',
       senderId: 'user-1',
@@ -153,7 +152,7 @@ describe('MlsRelayService', () => {
   });
 
   it('returns a cursor only when an additional event exists', async () => {
-    prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1' });
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([{ id: 'membership-1' }]);
     const rows = Array.from({ length: 51 }, (_, index) => ({
       id: `event-${index}`,
       conversationId: 'conversation-1',
@@ -166,16 +165,26 @@ describe('MlsRelayService', () => {
       payload: bytes,
       createdAt: new Date(2026, 0, index + 1),
     }));
-    prisma.mlsRelayEvent.findMany.mockResolvedValue(rows);
+    tx.mlsRelayEvent.findMany.mockResolvedValue(rows);
     const result = await service.list('user-1', 'conversation-1');
-    expect(prisma.mlsRelayEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 51 }));
+    expect(tx.mlsRelayEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 51 }));
     expect(result.events).toHaveLength(50);
     expect(result.nextCursor).toBe('event-49');
   });
 
-  it('rejects event reads for users who are no longer members', async () => {
-    prisma.membership.findFirst.mockResolvedValue(null);
+  it('rejects event reads for users who are no longer members under the transaction lock', async () => {
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([]);
     await expect(service.list('user-1', 'conversation-1')).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.mlsRelayEvent.findMany).not.toHaveBeenCalled();
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(tx.mlsRelayEvent.findMany).not.toHaveBeenCalled();
   });
+
+  it('rejects an unknown pagination cursor without querying event pages', async () => {
+    tx.$queryRaw.mockReset().mockResolvedValueOnce([{ id: 'membership-1' }]);
+    tx.mlsRelayEvent.findFirst.mockResolvedValueOnce(null);
+    await expect(service.list('user-1', 'conversation-1', 'missing-cursor'))
+      .rejects.toMatchObject({ status: 404 });
+    expect(tx.mlsRelayEvent.findMany).not.toHaveBeenCalled();
+  });
+
 });
