@@ -1,6 +1,7 @@
 use openmls::prelude::{*, tls_codec::*};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
+use chat_mls::identity::{build_key_package, create_basic_credential};
 
 fn make_credential(
     identity: &[u8],
@@ -100,4 +101,14 @@ fn two_clients_join_and_exchange_an_authenticated_mls_message() {
         }
         _ => panic!("Expected an authenticated MLS application message"),
     }
+}
+
+#[test]
+fn shared_identity_helper_builds_a_serializable_key_package() {
+    let provider = OpenMlsRustCrypto::default();
+    let (credential, signer) = create_basic_credential(&provider, b"integration-test:device").unwrap();
+    let key_package = build_key_package(&provider, &signer, credential).unwrap();
+    let bytes = key_package.key_package().tls_serialize_detached().unwrap();
+    assert!(!bytes.is_empty());
+    assert!(bytes.len() <= 24 * 1024);
 }
