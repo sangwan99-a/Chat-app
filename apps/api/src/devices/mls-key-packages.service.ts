@@ -47,6 +47,14 @@ export class MlsKeyPackagesService {
       }
 
       await tx.mlsKeyPackage.deleteMany({ where: { deviceId, expiresAt: { lte: new Date() } } });
+      // The device row lock above serializes concurrent publishers, making
+      // this per-device inventory ceiling reliable without a racy preflight.
+      const pendingCount = await tx.mlsKeyPackage.count({
+        where: { deviceId, consumedAt: null, expiresAt: { gt: new Date() } },
+      });
+      if (pendingCount + decoded.length > 100) {
+        throw new BadRequestException('At most 100 unclaimed MLS KeyPackages are allowed per device');
+      }
       const inserted = await tx.mlsKeyPackage.createMany({
         data: decoded.map((serializedPackage, index) => ({
           deviceId,
