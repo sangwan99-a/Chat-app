@@ -13,3 +13,9 @@ export class SendMessageDto {
   @Length(1, 4000)
   content!: string;
 }
+
+export class UpdateMessageDto {
+  @IsString()
+  @Length(1, 4000)
+  content!: string;
+}

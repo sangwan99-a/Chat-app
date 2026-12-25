@@ -5,7 +5,7 @@ import { AuthenticatedUser, JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { MessageReceiptDto } from './message-receipt.dto';
 import { SetMessageReactionDto } from './reaction.dto';
 import { MessagesService } from './messages.service';
-import { SendMessageDto } from './message.dto';
+import { SendMessageDto, UpdateMessageDto } from './message.dto';
 
 @Controller('conversations/:conversationId/messages')
 @UseGuards(JwtAuthGuard)
@@ -20,6 +20,15 @@ export class MessagesController {
     @Body() dto: SendMessageDto,
   ) {
     return this.messages.send(user.id, conversationId, dto);
+  }
+
+  @Patch(':messageId')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  edit(@CurrentUser() user: AuthenticatedUser,
+    @Param('conversationId', new ParseUUIDPipe()) conversationId: string,
+    @Param('messageId', new ParseUUIDPipe()) messageId: string,
+    @Body() dto: UpdateMessageDto) {
+    return this.messages.editMessage(user.id, conversationId, messageId, dto.content);
   }
 
   @Delete(':messageId')

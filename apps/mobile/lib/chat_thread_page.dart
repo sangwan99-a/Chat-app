@@ -428,6 +428,32 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not update reaction: $error')));
     }
   }
+  Future<void> _editMessage(Map<String, dynamic> message) async {
+    if (message['kind'] != 'TEXT' || message['senderId'] != _currentUserId || message['deletedAt'] != null) return;
+    final controller = TextEditingController(text: _messageText(message));
+    final content = await showDialog<String>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Edit message'),
+      content: TextField(controller: controller, autofocus: true, minLines: 1, maxLines: 5,
+        maxLength: 4000, decoration: const InputDecoration(hintText: 'Message')),
+      actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text), child: const Text('Save'))],
+    ));
+    final edited = content?.trim();
+    controller.dispose();
+    if (edited == null || edited.isEmpty || edited == _messageText(message) || !mounted) return;
+    try {
+      final result = await widget.api.editMessage(conversationId: _conversationId,
+        messageId: message['id'] as String, content: edited);
+      if (!mounted) return;
+      setState(() {
+        final index = _messages.indexWhere((item) => item['id'] == message['id']);
+        if (index >= 0) _messages[index] = {..._messages[index], ...result};
+      });
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
   Future<void> _deleteMessage(Map<String, dynamic> message) async {
     final messageId = message['id'];
     if (messageId is! String || message['senderId'] != _currentUserId || message['deletedAt'] != null) return;
@@ -882,12 +908,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       if (message['deletedAt'] == null) PopupMenuButton<String>(
                         tooltip: 'Message actions',
                         onSelected: (action) {
-                          if (action == 'delete') _deleteMessage(message);
+                          if (action == 'edit') _editMessage(message);
+                          else if (action == 'delete') _deleteMessage(message);
                           else if (action.startsWith('react:')) _toggleReaction(message, action.substring(6));
                           else if (action == 'pin') _togglePin(message);
                           else if (action == 'download') _downloadAttachment(message);
                         },
                         itemBuilder: (context) => [
+                          if (ownMessage && message['kind'] == 'TEXT' && message['deletedAt'] == null)
+                            const PopupMenuItem(value: 'edit', child: Text('Edit message')),
                           if (message['kind'] == 'FILE')
                             const PopupMenuItem(value: 'download', child: Text('Download file')),
                           for (final emoji in _reactionEmojis) PopupMenuItem(value: 'react:$emoji', child: Text('React $emoji')),

@@ -244,6 +244,45 @@ export class MessagesService {
     }
   }
 
+
+  async editMessage(userId: string, conversationId: string, messageId: string, rawContent: string) {
+    const content = rawContent.trim();
+    if (!content || content.length > 4000) {
+      throw new BadRequestException('Message must contain 1 to 4000 characters.');
+    }
+    const membership = await this.assertMember(userId, conversationId);
+    if (membership.conversation.type === 'DIRECT') {
+      await this.assertNotBlockedInDirectConversation(userId, conversationId);
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      const rows = await tx.$queryRaw<Array<{ id: string; senderId: string; kind: string; createdAt: Date; deletedAt: Date | null }>>`SELECT "id", "senderId", "kind", "createdAt", "deletedAt" FROM "Message"
+        WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
+          FOR UPDATE`;
+      const message = rows[0];
+      if (!message || message.deletedAt) throw new NotFoundException('Message not found');
+      if (message.senderId !== userId) throw new ForbiddenException('Only the message sender can edit this message');
+      if (message.kind !== 'TEXT') throw new BadRequestException('Only text messages can be edited.');
+      if (Date.now() - message.createdAt.getTime() > 15 * 60 * 1000) {
+        throw new BadRequestException('Messages can only be edited within 15 minutes of sending.');
+      }
+      const editedAt = new Date();
+      const result = await tx.message.updateMany({
+        where: { id: messageId, conversationId, senderId: userId, deletedAt: null, kind: 'TEXT' },
+        data: { content, editedAt },
+      });
+      if (result.count !== 1) throw new ConflictException('Message changed before the edit could be saved.');
+      await tx.outboxEvent.create({ data: {
+        eventType: 'message:edited', aggregateId: conversationId,
+        payload: { id: messageId, conversationId, senderId: userId, content, editedAt },
+      } });
+      return { id: messageId, conversationId, senderId: userId, content, editedAt };
+    });
+    return { message: updated };
+  }
+
   async deleteMessage(userId: string, conversationId: string, messageId: string) {
     await this.assertMember(userId, conversationId);
     const existing = await this.prisma.message.findFirst({

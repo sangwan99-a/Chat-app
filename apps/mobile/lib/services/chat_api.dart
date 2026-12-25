@@ -239,6 +239,22 @@ class ChatApi {
     return message;
   }
 
+  Future<Map<String, dynamic>> editMessage({required String conversationId,
+    required String messageId, required String content}) async {
+    final normalized = content.trim();
+    if (normalized.isEmpty || normalized.length > 4000) {
+      throw const ChatApiException('Message must contain 1 to 4000 characters.');
+    }
+    final result = await _request('PATCH',
+      '${_messagePath(conversationId)}/${Uri.encodeComponent(messageId)}',
+      body: {'content': normalized});
+    final message = result['message'];
+    if (message is! Map<String, dynamic>) {
+      throw const ChatApiException('The server returned an invalid edited message.');
+    }
+    return message;
+  }
+
   Future<List<Map<String, dynamic>>> pinnedMessages(String conversationId) async {
     final result = await _request('GET', _messagePath(conversationId, action: 'pinned'));
     final items = result['messages'];
