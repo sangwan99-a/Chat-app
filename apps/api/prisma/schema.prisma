@@ -163,6 +163,7 @@ model Membership {
   userId         String       @db.Uuid
   role           MemberRole   @default(MEMBER)
   joinedAt       DateTime     @default(now())
+  lastReadAt     DateTime?
   leftAt         DateTime?
   archivedAt     DateTime?
   mutedUntil     DateTime?

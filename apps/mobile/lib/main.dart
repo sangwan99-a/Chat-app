@@ -942,6 +942,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
                       itemBuilder: (context, i) {
                         final conversation = filtered[i];
                         final title = _title(conversation);
+                        final unreadCount = (conversation['unreadCount'] as num?)?.toInt() ?? 0;
                         return ListTile(contentPadding: const EdgeInsets.symmetric(vertical: 8),
                           leading: CircleAvatar(radius: 25, backgroundColor: theme.colorScheme.primaryContainer,
                             child: Text(title.isEmpty ? '?' : title.substring(0, 1).toUpperCase(),
@@ -954,16 +955,23 @@ class _ConversationsPageState extends State<ConversationsPage> {
                           ]),
                           subtitle: Text(ConversationList.preview(conversation)),
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (unreadCount > 0)
+                              Padding(padding: const EdgeInsets.only(right: 4),
+                                child: Badge(label: Text(unreadCount > 99 ? '99+' : '$unreadCount'),
+                                  child: const Icon(Icons.mark_chat_unread_outlined))),
                             IconButton(tooltip: 'Conversation settings', icon: const Icon(Icons.more_horiz_rounded), onPressed: () => _manageConversationPreferences(conversation)),
                             if (conversation['type'] == 'GROUP')
                               IconButton(tooltip: 'Manage group', icon: const Icon(Icons.more_vert),
                                 onPressed: () => _manageGroup(conversation)),
                             const Icon(Icons.chevron_right_rounded),
                           ]),
-                          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => ChatThreadPage(api: widget.api,
-                              conversation: {...conversation, 'title': title}),
-                          )));
+                          onTap: () async {
+                            await Navigator.of(context).push(MaterialPageRoute(
+                              builder: (_) => ChatThreadPage(api: widget.api,
+                                conversation: {...conversation, 'title': title}),
+                            ));
+                            if (mounted) await _refresh();
+                          });
                       }))),
                 ]);
               })),

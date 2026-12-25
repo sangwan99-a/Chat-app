@@ -40,6 +40,22 @@ describe('ConversationsService group management', () => {
   });
 
 
+  it('returns per-conversation unread counts for messages after the private read cursor', async () => {
+    prisma.conversation.findMany = jest.fn().mockResolvedValue([
+      { id: 'conversation-a', type: ConversationType.DIRECT, title: null, createdAt: new Date(), updatedAt: new Date(), memberships: [], messages: [] },
+      { id: 'conversation-b', type: ConversationType.GROUP, title: 'Team', createdAt: new Date(), updatedAt: new Date(), memberships: [], messages: [] },
+    ]);
+    prisma.membership.findMany.mockResolvedValue([]);
+    prisma.$queryRaw.mockResolvedValue([
+      { conversationId: 'conversation-a', unreadCount: 4n },
+    ]);
+
+    const result = await service.listMine(ownerId);
+
+    expect(result.conversations.map((item: any) => item.unreadCount)).toEqual([4, 0]);
+    expect(prisma.$queryRaw).toHaveBeenCalled();
+  });
+
   it('updates archive and mute preferences only for the caller active membership', async () => {
     prisma.membership.findFirst
       .mockResolvedValueOnce({ id: 'membership-2', archivedAt: null, mutedUntil: null, pinnedAt: null })

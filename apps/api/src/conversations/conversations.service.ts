@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConversationType, MemberRole } from '@prisma/client';
+import { ConversationType, MemberRole, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { AddGroupMembersDto, CreateConversationDto } from './conversation.dto';
 
@@ -93,10 +93,29 @@ export class ConversationsService {
           select: { id: true, kind: true, senderId: true, createdAt: true, ciphertext: true, content: true, protocolVersion: true, deletedAt: true } },
       },
     });
-    const preferences = await this.prisma.membership.findMany({
-      where: { userId, leftAt: null, conversationId: { in: conversations.map((item: any) => item.id) } },
-      select: { conversationId: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
-    });
+    const conversationIds = conversations.map((item: any) => item.id);
+    const [preferences, unreadRows] = await Promise.all([
+      this.prisma.membership.findMany({
+        where: { userId, leftAt: null, conversationId: { in: conversationIds } },
+        select: { conversationId: true, archivedAt: true, mutedUntil: true, pinnedAt: true },
+      }),
+      conversationIds.length === 0
+        ? Promise.resolve([] as Array<{ conversationId: string; unreadCount: bigint }>)
+        : this.prisma.$queryRaw<Array<{ conversationId: string; unreadCount: bigint }>>`
+          SELECT m."conversationId" AS "conversationId", COUNT(*)::bigint AS "unreadCount"
+          FROM "Message" m
+          INNER JOIN "Membership" member
+            ON member."conversationId" = m."conversationId"
+            AND member."userId" = ${userId}::uuid
+            AND member."leftAt" IS NULL
+          WHERE m."conversationId" IN (${Prisma.join(conversationIds)})
+            AND m."senderId" <> ${userId}::uuid
+            AND m."deletedAt" IS NULL
+            AND m."createdAt" > COALESCE(member."lastReadAt", member."joinedAt")
+          GROUP BY m."conversationId"
+        `,
+    ]);
+    const unreadByConversation = new Map(unreadRows.map((row) => [row.conversationId, Number(row.unreadCount)]));
     const byConversation = new Map(preferences.map((item: any) => [item.conversationId, item]));
     const result = conversations.map((item: any) => ({
       ...item,
@@ -109,6 +128,7 @@ export class ConversationsService {
         };
       }),
       myPreferences: byConversation.get(item.id) ?? { archivedAt: null, mutedUntil: null, pinnedAt: null },
+      unreadCount: unreadByConversation.get(item.id) ?? 0,
     }));
     result.sort((a: any, b: any) => {
       const aPinned = a.myPreferences.pinnedAt ? new Date(a.myPreferences.pinnedAt).getTime() : 0;

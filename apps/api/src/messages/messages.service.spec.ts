@@ -23,6 +23,7 @@ describe('MessagesService', () => {
       attachment: { findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000099', sizeBytes: 1234n }) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'message-1' }]),
+      $executeRaw: jest.fn().mockResolvedValue(1),
       $transaction: jest.fn(),
     };
     prisma.$transaction.mockImplementation((callback: (transaction: any) => unknown) => callback(prisma));
@@ -132,6 +133,19 @@ describe('MessagesService', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
 
     expect(prisma.reaction.upsert).not.toHaveBeenCalled();
+  });
+
+  it('advances the private unread cursor when a message is read', async () => {
+    const createdAt = new Date('2026-12-25T10:00:00.000Z');
+    prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'peer-1', createdAt });
+    prisma.messageReceipt.upsert.mockResolvedValue({
+      messageId: 'message-1', userId, deliveredAt: createdAt, readAt: createdAt,
+    });
+
+    await service.recordReceipt(userId, conversationId, 'message-1', 'read');
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.messageReceipt.upsert).toHaveBeenCalled();
   });
 
   it('rechecks a direct-chat block inside the receipt transaction', async () => {

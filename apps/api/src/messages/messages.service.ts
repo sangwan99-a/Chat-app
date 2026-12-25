@@ -336,7 +336,7 @@ export class MessagesService {
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const message = await this.prisma.message.findFirst({
       where: { id: messageId, conversationId, deletedAt: null },
-      select: { id: true, senderId: true },
+      select: { id: true, senderId: true, createdAt: true },
     });
     if (!message) throw new NotFoundException('Message not found');
     if (message.senderId === userId) throw new BadRequestException('You cannot receipt your own message');
@@ -356,6 +356,14 @@ export class MessagesService {
         WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
           AND "deletedAt" IS NULL FOR UPDATE`;
       if (activeMessage.length === 0) throw new NotFoundException('Message not found');
+      if (status === 'read') {
+        // Keep the private unread cursor even when the user disables read
+        // receipts; that preference controls peer-visible receipts only.
+        await tx.$executeRaw`UPDATE "Membership"
+          SET "lastReadAt" = GREATEST(COALESCE("lastReadAt", "joinedAt"), ${message.createdAt})
+          WHERE "conversationId" = ${conversationId}::uuid
+            AND "userId" = ${userId}::uuid AND "leftAt" IS NULL`;
+      }
       const previous = await tx.messageReceipt.findUnique({
         where: { messageId_userId: { messageId, userId } },
         select: { deliveredAt: true, readAt: true },
