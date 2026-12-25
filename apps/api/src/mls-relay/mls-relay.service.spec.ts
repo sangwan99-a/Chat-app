@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { MlsRelayService } from './mls-relay.service';
 
@@ -121,6 +122,41 @@ describe('MlsRelayService', () => {
       'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
     )).rejects.toMatchObject({ status: 409 });
     expect(tx.mlsRelayEvent.create).not.toHaveBeenCalled();
+  });
+
+
+  it('does not recover a concurrent event after the sender device is revoked', async () => {
+    const original = {
+      id: 'event-race-winner',
+      conversationId: '00000000-0000-4000-8000-000000000020',
+      senderId: 'user-1',
+      senderDeviceId: dto.senderDeviceId,
+      clientEventId: dto.clientEventId,
+      eventType: dto.eventType,
+      epoch: dto.epoch,
+      payloadSha256: dto.payloadSha256,
+      payload: bytes,
+      createdAt: new Date('2026-12-25T00:00:00.000Z'),
+    };
+    tx.$queryRaw.mockReset()
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([{ id: 'device-1' }])
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'installation-1' }])
+      .mockResolvedValueOnce([]);
+    tx.mlsRelayEvent.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(original);
+    tx.mlsRelayEvent.create.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed',
+      { code: 'P2002', clientVersion: 'test' },
+    ));
+
+    await expect(service.publish(
+      'user-1', 'installation-1', original.conversationId, dto,
+    )).rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(6);
   });
 
   it('rejects a sender who is not an active conversation member', async () => {
