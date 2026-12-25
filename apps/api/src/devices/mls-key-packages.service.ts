@@ -52,7 +52,26 @@ export class MlsKeyPackagesService {
     });
   }
 
+  private async lockActiveSourceDevice(
+    tx: Prisma.TransactionClient,
+    deviceId: string,
+    ownerUserId: string,
+  ): Promise<boolean> {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
+      FROM "Device" d
+      INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
+      WHERE d."id" = ${deviceId}::uuid
+        AND d."userId" = ${ownerUserId}::uuid
+        AND d."revokedAt" IS NULL
+        AND i."revokedAt" IS NULL
+      FOR SHARE OF d, i`;
+    return rows.length > 0;
+  }
+
   async claimForUser(username: string, requesterUserId: string, claimId: string) {
+    if (typeof claimId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(claimId)) {
+      throw new BadRequestException('MLS KeyPackage claim ID must contain 8 to 64 safe characters');
+    }
     const user = await this.prisma.user.findUnique({ where: { username }, select: { id: true } });
     if (!user) throw new NotFoundException('User not found');
 
@@ -86,15 +105,8 @@ export class MlsKeyPackagesService {
       // Preserve recipient-mismatch semantics before attempting a lock scoped
       // to the requested recipient's active device.
       const result = toResult(prior);
-      const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
-        FROM "Device" d
-        INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
-        WHERE d."id" = ${prior.deviceId}::uuid
-          AND d."userId" = ${user.id}::uuid
-          AND d."revokedAt" IS NULL
-          AND i."revokedAt" IS NULL
-        FOR SHARE OF d, i`;
-      if (activeDevice.length === 0) {
+      const activeDevice = await this.lockActiveSourceDevice(tx, prior.deviceId, user.id);
+      if (!activeDevice) {
         throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
       }
       return result;
@@ -118,15 +130,8 @@ export class MlsKeyPackagesService {
 
         // Hold the source device and installation active until the one-time
         // package claim commits. A concurrent revocation must wait.
-        const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
-          FROM "Device" d
-          INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
-          WHERE d."id" = ${candidate.deviceId}::uuid
-            AND d."userId" = ${user.id}::uuid
-            AND d."revokedAt" IS NULL
-            AND i."revokedAt" IS NULL
-          FOR SHARE OF d, i`;
-        if (activeDevice.length === 0) {
+        const activeDevice = await this.lockActiveSourceDevice(tx, candidate.deviceId, user.id);
+        if (!activeDevice) {
           throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
         }
 
@@ -147,7 +152,14 @@ export class MlsKeyPackagesService {
               device: { select: { userId: true, revokedAt: true, installation: { select: { revokedAt: true } } } },
             },
           });
-          if (concurrent) return toResult(concurrent);
+          if (concurrent) {
+            const result = toResult(concurrent);
+            const stillActive = await this.lockActiveSourceDevice(tx, concurrent.deviceId, user.id);
+            if (!stillActive) {
+              throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
+            }
+            return result;
+          }
           throw new ConflictException('MLS KeyPackage was claimed concurrently; retry with the same claim ID.');
         }
         return {

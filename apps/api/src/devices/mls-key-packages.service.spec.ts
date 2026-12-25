@@ -74,6 +74,58 @@ describe('MlsKeyPackagesService', () => {
     expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
   });
 
+  it('rejects malformed claim IDs before looking up the recipient', async () => {
+    await expect(service.claimForUser('peer', 'requester-1', 'bad/id'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('locks the winning device before returning a concurrently recovered claim', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'package-1', deviceId: 'peer-device',
+        packageHash: 'e'.repeat(64),
+        serializedPackage: Buffer.from('opaque-public-package'),
+      })
+      .mockResolvedValueOnce({
+        id: 'package-2', deviceId: 'other-device',
+        packageHash: 'f'.repeat(64),
+        serializedPackage: Buffer.from('opaque-public-package'),
+        expiresAt: new Date(Date.now() + 60_000),
+        device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
+      });
+    tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
+
+    const result = await service.claimForUser('peer', 'requester-1', 'claim_token_01');
+
+    expect(result.packageId).toBe('package-2');
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not return a concurrent claim if its source device cannot be locked active', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'package-1', deviceId: 'peer-device',
+        packageHash: 'e'.repeat(64),
+        serializedPackage: Buffer.from('opaque-public-package'),
+      })
+      .mockResolvedValueOnce({
+        id: 'package-2', deviceId: 'other-device',
+        packageHash: 'f'.repeat(64),
+        serializedPackage: Buffer.from('opaque-public-package'),
+        device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
+      });
+    tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
+    tx.$queryRaw.mockResolvedValueOnce([{ id: 'peer-device' }]).mockResolvedValueOnce([]);
+
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('claims an unexpired package once and returns opaque bytes', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
