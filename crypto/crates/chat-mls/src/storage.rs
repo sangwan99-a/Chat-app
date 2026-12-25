@@ -470,4 +470,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let id=MlsGroupId::new(vec![46]).unwrap(); let snapshot=MlsGroupSnapshot::new(id.clone(),9,b"opaque".to_vec()).unwrap(); assert_eq!(snapshot.group_id(),&id); assert_eq!(snapshot.revision(),9); assert_eq!(snapshot.serialized_state(),b"opaque");
     }
 
+    #[test]
+    fn replay_marker_is_not_consumed_when_group_revision_conflicts() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![47]).unwrap(); store.commit_group_state(&id,0,b"v1",b"first").unwrap(); assert_eq!(store.commit_group_state(&id,8,b"v2",b"new-marker").unwrap(),StoreCommitResult::RevisionConflict); assert!(!store.has_processed_envelope(&id,b"new-marker").unwrap());
+    }
+
 }
