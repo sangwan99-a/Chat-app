@@ -46,11 +46,13 @@ npx prisma generate
 npx prisma migrate dev
 ```
 
-## Cross-platform CI validation
+## Validation and CI status
 
-GitHub Actions runs Flutter analysis and unit/widget tests plus compile checks for Android, Web, Linux desktop, iOS, macOS and Windows on pushes and pull requests. The jobs use the corresponding hosted runner operating systems. A green build confirms that the current source compiles on those runners; it does not replace testing on physical devices, signing/release configuration, platform secure-storage verification or E2EE protocol review.
+Automatic GitHub Actions triggers are intentionally paused during the current MVP implementation phase. The workflow is retained for deliberate manual use, but do not assume that a push or pull request has run tests. No build or test result should be considered verified until the commands below (or the restored workflow) have actually completed successfully.
 
-The Flutter test suite also checks session recovery: a temporary network or server failure during token refresh must preserve the locally stored credentials and present a retry path, while a definitive invalid/revoked refresh token clears the local session.
+When validation is authorized, run API unit/integration tests and Flutter analysis/tests from a clean checkout, then perform platform compile checks for the targets being released. A green build does not replace testing on physical devices, signing/release configuration, secure-storage verification, deployment checks or an independent security review.
+
+The Flutter test suite includes session-recovery coverage: a temporary network or server failure during token refresh must preserve locally stored credentials, while a definitive invalid/revoked refresh token clears the local session. This describes authored coverage, not a claim that tests have passed.
 
 ## Flutter client
 
