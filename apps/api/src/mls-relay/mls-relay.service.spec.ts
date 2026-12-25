@@ -152,6 +152,27 @@ describe('MlsRelayService', () => {
     expect(result.nextCursor).toBeNull();
   });
 
+  it('returns a cursor only when an additional event exists', async () => {
+    prisma.membership.findFirst.mockResolvedValue({ id: 'membership-1' });
+    const rows = Array.from({ length: 51 }, (_, index) => ({
+      id: `event-${index}`,
+      conversationId: 'conversation-1',
+      senderId: 'user-1',
+      senderDeviceId: 'device-1',
+      clientEventId: `client_event_${String(index).padStart(2, '0')}`,
+      eventType: 'COMMIT',
+      epoch: index,
+      payloadSha256: dto.payloadSha256,
+      payload: bytes,
+      createdAt: new Date(2026, 0, index + 1),
+    }));
+    prisma.mlsRelayEvent.findMany.mockResolvedValue(rows);
+    const result = await service.list('user-1', 'conversation-1');
+    expect(prisma.mlsRelayEvent.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 51 }));
+    expect(result.events).toHaveLength(50);
+    expect(result.nextCursor).toBe('event-49');
+  });
+
   it('rejects event reads for users who are no longer members', async () => {
     prisma.membership.findFirst.mockResolvedValue(null);
     await expect(service.list('user-1', 'conversation-1')).rejects.toBeInstanceOf(ForbiddenException);

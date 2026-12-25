@@ -144,16 +144,18 @@ export class MlsRelayService {
       where: { conversationId },
       ...(cursor ? { cursor, skip: 1 } : {}),
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      take: 50,
+      take: 51,
       select: {
         id: true, conversationId: true, senderId: true, senderDeviceId: true,
         clientEventId: true, eventType: true, epoch: true, payloadSha256: true,
         payload: true, createdAt: true,
       },
     });
+    const hasMore = rows.length > 50;
+    const page = hasMore ? rows.slice(0, 50) : rows;
     return {
-      events: rows.map((row) => this.toWireEvent(row)),
-      nextCursor: rows.length === 50 ? rows[rows.length - 1].id : null,
+      events: page.map((row) => this.toWireEvent(row)),
+      nextCursor: hasMore ? page[page.length - 1].id : null,
     };
   }
 
