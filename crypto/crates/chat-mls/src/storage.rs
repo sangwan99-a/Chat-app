@@ -137,9 +137,17 @@ mod tests {
             }
             let next_revision = expected_revision.checked_add(1).ok_or(StoreError::RevisionOverflow)?;
             let current_revision = groups.get(group_id).map(|(revision, _)| *revision);
-            let expected_current = if current_revision.is_none() { 0 } else { expected_revision };
-            if current_revision.unwrap_or(0) != expected_current {
-                return Ok(StoreCommitResult::RevisionConflict);
+            // A missing group has exactly one valid initial precondition: revision 0.
+            // Do not collapse a missing value into 0 before validating the caller's
+            // expected revision, or an arbitrary revision could create a new group.
+            match current_revision {
+                None if expected_revision != 0 => {
+                    return Ok(StoreCommitResult::RevisionConflict);
+                }
+                Some(current) if current != expected_revision => {
+                    return Ok(StoreCommitResult::RevisionConflict);
+                }
+                _ => {}
             }
             // Both in-memory mutations are performed while both locks are held.
             // This is a test double only, not a production durable transaction.
