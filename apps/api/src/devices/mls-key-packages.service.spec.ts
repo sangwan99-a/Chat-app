@@ -39,6 +39,10 @@ describe('MlsKeyPackagesService', () => {
       keyPackages: [Buffer.from('opaque-public-package').toString('base64')],
     });
     expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const sourceLock = tx.$queryRaw.mock.calls[0][0].join(' ');
+    expect(sourceLock).toContain('FROM "Device" d');
+    expect(sourceLock).toContain('INNER JOIN "ClientInstallation" i');
+    expect(sourceLock).toContain('FOR SHARE OF d, i');
     expect(tx.$queryRaw.mock.invocationCallOrder[0])
       .toBeLessThan(tx.mlsKeyPackage.createMany.mock.invocationCallOrder[0]);
     expect(tx.mlsKeyPackage.createMany).toHaveBeenCalledWith(expect.objectContaining({
@@ -148,6 +152,12 @@ describe('MlsKeyPackagesService', () => {
 
     expect(result.packageId).toBe('package-2');
     expect(tx.$queryRaw).toHaveBeenCalledTimes(2);
+    const lockStatements = tx.$queryRaw.mock.calls.map(([parts]) => parts.join(' '));
+    expect(lockStatements.every((sql) =>
+      sql.includes('FOR SHARE OF d, i') &&
+      sql.includes('FROM "Device" d') &&
+      sql.includes('INNER JOIN "ClientInstallation" i'),
+    )).toBe(true);
   });
 
   it('does not return a concurrent claim if its source device cannot be locked active', async () => {
