@@ -4,7 +4,7 @@
 //! container. Callers must authenticate and attest the account/device binding
 //! before publishing its KeyPackages or accepting it as a trusted peer.
 
-use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle, MlsGroup, MlsGroupCreateConfig, tls_codec::Serialize};
+use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle, MlsGroup, MlsGroupCreateConfig, MlsMessageBodyIn, MlsMessageIn, tls_codec::{Deserialize, Serialize}};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 
@@ -23,6 +23,8 @@ pub enum IdentityError {
     GroupCreationFailed,
     /// Serialized KeyPackage bytes violate the shared relay boundary.
     InvalidKeyPackageSize,
+    /// Bytes are not exactly one MLS KeyPackage in TLS wire format.
+    InvalidKeyPackageEncoding,
     /// OpenMLS could not serialize the KeyPackage to TLS wire format.
     KeyPackageSerializationFailed,
 }
@@ -59,12 +61,21 @@ pub fn serialize_key_package(
     Ok(bytes)
 }
 
-/// Validates serialized KeyPackage bytes before they cross the relay boundary.
+/// Validates size and exact MLS TLS framing before bytes cross the relay boundary.
+///
+/// This is a structural parser check, not a trust decision: callers must still
+/// let OpenMLS validate the KeyPackage signature, lifetime, ciphersuite and
+/// extensions against the local provider before using it to add a member.
 pub fn validate_key_package_bytes(bytes: &[u8]) -> Result<(), IdentityError> {
     if bytes.is_empty() || bytes.len() > MAX_KEY_PACKAGE_BYTES {
         return Err(IdentityError::InvalidKeyPackageSize);
     }
-    Ok(())
+    let message = MlsMessageIn::tls_deserialize_exact(bytes)
+        .map_err(|_| IdentityError::InvalidKeyPackageEncoding)?;
+    match message.extract() {
+        MlsMessageBodyIn::KeyPackage(_) => Ok(()),
+        _ => Err(IdentityError::InvalidKeyPackageEncoding),
+    }
 }
 
 /// Builds a one-time-use KeyPackage for the shared application ciphersuite.
@@ -96,21 +107,25 @@ mod tests {
     }
 
     #[test]
-    fn accepts_key_package_at_exact_size_limit() {
-        assert!(validate_key_package_bytes(&vec![1; MAX_KEY_PACKAGE_BYTES]).is_ok());
-    }
-
-    #[test]
     fn accepts_identity_at_exact_size_limit() {
         let provider = OpenMlsRustCrypto::default();
         let (_credential, _signer) = create_basic_credential(&provider, &vec![b'x'; MAX_IDENTITY_BYTES]).unwrap();
     }
 
     #[test]
-    fn rejects_empty_and_oversized_serialized_key_packages() {
+    fn rejects_empty_oversized_and_malformed_serialized_key_packages() {
         assert_eq!(validate_key_package_bytes(&[]), Err(IdentityError::InvalidKeyPackageSize));
         assert_eq!(validate_key_package_bytes(&vec![0; MAX_KEY_PACKAGE_BYTES + 1]), Err(IdentityError::InvalidKeyPackageSize));
-        assert!(validate_key_package_bytes(&[1, 2, 3]).is_ok());
+        assert_eq!(validate_key_package_bytes(&[1, 2, 3]), Err(IdentityError::InvalidKeyPackageEncoding));
+    }
+
+    #[test]
+    fn accepts_a_real_openmls_key_package_in_tls_wire_format() {
+        let provider = OpenMlsRustCrypto::default();
+        let (credential, signer) = create_basic_credential(&provider, b"test-account:device").unwrap();
+        let bundle = build_key_package(&provider, &signer, credential).unwrap();
+        let bytes = bundle.key_package().tls_serialize_detached().unwrap();
+        assert!(validate_key_package_bytes(&bytes).is_ok());
     }
 
     #[test]
