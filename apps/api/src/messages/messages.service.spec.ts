@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MessagesService } from './messages.service';
 
@@ -259,6 +260,29 @@ describe('MessagesService', () => {
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
+
+
+  it('recovers an identical message after a concurrent unique-key insert wins', async () => {
+    const saved = {
+      id: 'message-race-winner',
+      conversationId,
+      createdAt: new Date('2026-11-30T10:00:00.000Z'),
+      kind: dto.kind,
+      senderDeviceId: dto.senderDeviceId,
+      protocolVersion: dto.protocolVersion,
+      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+    };
+    prisma.message.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(saved);
+    prisma.$transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
+      'Unique constraint failed',
+      { code: 'P2002', clientVersion: 'test' },
+    ));
+
+    await expect(service.send(userId, 'installation-1', conversationId, dto))
+      .resolves.toEqual({ message: saved, duplicate: true });
+  });
 
   it('rejects reuse of a client message ID with different ciphertext', async () => {
     prisma.message.findUnique.mockResolvedValue({
