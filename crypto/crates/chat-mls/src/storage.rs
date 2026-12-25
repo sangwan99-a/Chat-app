@@ -94,6 +94,67 @@ pub fn validate_envelope_id(envelope_id: &[u8]) -> Result<(), StoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::{HashMap, HashSet};
+    use std::sync::Mutex;
+
+    #[derive(Default)]
+    struct MemoryStore {
+        groups: Mutex<HashMap<MlsGroupId, (u64, Vec<u8>)>>,
+        processed: Mutex<HashSet<(MlsGroupId, Vec<u8>)>>,
+    }
+
+    impl MlsStateStore for MemoryStore {
+        fn load_group(&self, group_id: &MlsGroupId) -> Result<Option<MlsGroupSnapshot>, StoreError> {
+            let groups = self.groups.lock().map_err(|_| StoreError::BackendUnavailable)?;
+            groups.get(group_id).map(|(revision, state)| {
+                MlsGroupSnapshot::new(group_id.clone(), *revision, state.clone())
+            }).transpose()
+        }
+
+        fn commit_group_state(
+            &self,
+            group_id: &MlsGroupId,
+            expected_revision: u64,
+            next_state: &[u8],
+            processed_envelope_id: &[u8],
+        ) -> Result<StoreCommitResult, StoreError> {
+            validate_envelope_id(processed_envelope_id)?;
+            if next_state.is_empty() || next_state.len() > MAX_GROUP_STATE_BYTES {
+                return Err(StoreError::InvalidStateSize);
+            }
+            let mut groups = self.groups.lock().map_err(|_| StoreError::BackendUnavailable)?;
+            let mut processed = self.processed.lock().map_err(|_| StoreError::BackendUnavailable)?;
+            let marker = (group_id.clone(), processed_envelope_id.to_vec());
+            if processed.contains(&marker) {
+                return Ok(StoreCommitResult::AlreadyProcessed);
+            }
+            let current_revision = groups.get(group_id).map(|(revision, _)| *revision);
+            let expected_current = if current_revision.is_none() { 0 } else { expected_revision };
+            if current_revision.unwrap_or(0) != expected_current {
+                return Ok(StoreCommitResult::RevisionConflict);
+            }
+            let next_revision = expected_revision.checked_add(1).ok_or(StoreError::RevisionOverflow)?;
+            // Both in-memory mutations are performed while both locks are held.
+            // This is a test double only, not a production durable transaction.
+            groups.insert(group_id.clone(), (next_revision, next_state.to_vec()));
+            processed.insert(marker);
+            Ok(StoreCommitResult::Committed)
+        }
+
+        fn has_processed_envelope(&self, group_id: &MlsGroupId, envelope_id: &[u8]) -> Result<bool, StoreError> {
+            validate_envelope_id(envelope_id)?;
+            let processed = self.processed.lock().map_err(|_| StoreError::BackendUnavailable)?;
+            Ok(processed.contains(&(group_id.clone(), envelope_id.to_vec())))
+        }
+
+        fn delete_group(&self, group_id: &MlsGroupId) -> Result<(), StoreError> {
+            let mut groups = self.groups.lock().map_err(|_| StoreError::BackendUnavailable)?;
+            groups.remove(group_id);
+            let mut processed = self.processed.lock().map_err(|_| StoreError::BackendUnavailable)?;
+            processed.retain(|(id, _)| id != group_id);
+            Ok(())
+        }
+    }
 
     #[test]
     fn rejects_empty_and_oversized_group_ids() {
@@ -123,5 +184,40 @@ mod tests {
         assert!(!debug.contains("secret-group-id"));
         assert!(!debug.contains("secret-state"));
         assert!(debug.contains("[opaque]"));
+    }
+
+    #[test]
+    fn state_and_replay_marker_commit_together_and_reject_duplicates() {
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![7, 8]).unwrap();
+        assert_eq!(store.commit_group_state(&id, 0, b"state-v1", b"envelope-1").unwrap(), StoreCommitResult::Committed);
+        assert_eq!(store.load_group(&id).unwrap().unwrap().revision(), 1);
+        assert!(store.has_processed_envelope(&id, b"envelope-1").unwrap());
+        assert_eq!(store.commit_group_state(&id, 1, b"state-v2", b"envelope-1").unwrap(), StoreCommitResult::AlreadyProcessed);
+        let snapshot = store.load_group(&id).unwrap().unwrap();
+        assert_eq!(snapshot.revision(), 1);
+        assert_eq!(snapshot.serialized_state(), b"state-v1");
+    }
+
+    #[test]
+    fn compare_and_swap_rejects_stale_revision_without_mutation() {
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![9]).unwrap();
+        assert_eq!(store.commit_group_state(&id, 0, b"first", b"env-a").unwrap(), StoreCommitResult::Committed);
+        assert_eq!(store.commit_group_state(&id, 0, b"stale", b"env-b").unwrap(), StoreCommitResult::RevisionConflict);
+        let snapshot = store.load_group(&id).unwrap().unwrap();
+        assert_eq!(snapshot.revision(), 1);
+        assert_eq!(snapshot.serialized_state(), b"first");
+        assert!(!store.has_processed_envelope(&id, b"env-b").unwrap());
+    }
+
+    #[test]
+    fn deleting_group_also_deletes_replay_markers() {
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![10]).unwrap();
+        store.commit_group_state(&id, 0, b"state", b"env-a").unwrap();
+        store.delete_group(&id).unwrap();
+        assert!(store.load_group(&id).unwrap().is_none());
+        assert!(!store.has_processed_envelope(&id, b"env-a").unwrap());
     }
 }
