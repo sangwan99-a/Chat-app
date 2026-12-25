@@ -151,6 +151,34 @@ describe('RealtimeGateway', () => {
       });
     });
 
+
+    it('prevents an older delayed typing-on update from overriding a newer typing-off update', async () => {
+      const client = socket('typing-order-race') as any;
+      client.data.userId = userId;
+      client.data.username = 'alice';
+      client.data.sessionFamilyId = '00000000-0000-4000-8000-000000000002';
+      client.data.installationId = '00000000-0000-4000-8000-000000000003';
+      client.data.disconnected = false;
+      client.rooms.add(`conversation:${conversationId}`);
+      const emit = jest.fn();
+      client.to.mockReturnValue({ emit });
+      let releaseFirstLookup: ((value: any) => void) | undefined;
+      prisma.membership.findFirst.mockImplementationOnce(() => new Promise((resolve) => {
+        releaseFirstLookup = resolve;
+      }));
+
+      const olderTypingOn = gateway.updateTyping(client, { conversationId, typing: true });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const newerTypingOff = gateway.updateTyping(client, { conversationId, typing: false });
+      await expect(newerTypingOff).resolves.toMatchObject({ ok: true, typing: false });
+      releaseFirstLookup!({ conversation: { type: 'GROUP', memberships: [] } });
+      await expect(olderTypingOn).resolves.toEqual({ ok: false, error: 'Typing update superseded' });
+      expect(emit).toHaveBeenCalledTimes(1);
+      expect(emit).toHaveBeenCalledWith('typing:update', {
+        conversationId, userId, username: 'alice', typing: false,
+      });
+    });
+
     it('uses a shared account-level typing limit across sockets', async () => {
       redis.allowSocketTyping.mockResolvedValue(false);
       const client = socket('typing-rate-limited') as any;

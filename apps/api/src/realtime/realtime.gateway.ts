@@ -42,6 +42,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   private readonly typingTimers = new Map<string, NodeJS.Timeout>();
   private readonly typingConversationBySocket = new Map<string, string>();
   private readonly typingLastAt = new Map<string, number>();
+  private readonly typingUpdateVersions = new Map<string, number>();
 
   constructor(
     private readonly jwt: JwtService,
@@ -170,6 +171,7 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     this.pendingRoomJoins.delete(client.id);
     this.cancelledRoomJoins.delete(client.id);
     this.clearTypingState(client);
+    this.typingUpdateVersions.delete(client.id);
 
     const userId = client.data.userId as string | undefined;
     if (!userId) return;
@@ -337,6 +339,8 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
       cancelled.add(room);
       this.cancelledRoomJoins.set(client.id, cancelled);
     }
+    // Invalidate any typing update still waiting on session, Redis or DB work.
+    this.typingUpdateVersions.set(client.id, (this.typingUpdateVersions.get(client.id) ?? 0) + 1);
     if (this.typingConversationBySocket.get(client.id) === conversationId) {
       this.clearTypingState(client);
     }
@@ -358,9 +362,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     }
     const room = this.room(conversationId);
     if (!client.rooms?.has(room)) return { ok: false, error: 'Join the conversation first' };
+    const updateVersion = (this.typingUpdateVersions.get(client.id) ?? 0) + 1;
+    this.typingUpdateVersions.set(client.id, updateVersion);
     if (!(await this.validateActiveSocketSession(client))) {
       this.clearTypingState(client);
       return { ok: false, error: 'Session expired' };
+    }
+    if (!this.isCurrentTypingUpdate(client, updateVersion, room)) {
+      return { ok: false, error: 'Typing update superseded' };
     }
 
     const typing = body!.typing!;
@@ -379,6 +388,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         return { ok: false, error: 'Realtime temporarily unavailable' };
       }
     }
+    if (!this.isCurrentTypingUpdate(client, updateVersion, room)) {
+      return { ok: false, error: 'Typing update superseded' };
+    }
     const membership = await this.prisma.membership.findFirst({
       where: { userId, conversationId, leftAt: null },
       select: { conversation: { select: {
@@ -386,6 +398,9 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         memberships: { where: { leftAt: null, userId: { not: userId } }, select: { userId: true } },
       } } },
     });
+    if (!this.isCurrentTypingUpdate(client, updateVersion, room)) {
+      return { ok: false, error: 'Typing update superseded' };
+    }
     if (!membership) {
       this.clearTypingState(client);
       return { ok: false, error: 'Not a conversation member' };
@@ -400,11 +415,17 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
           ] },
           select: { id: true },
         });
+        if (!this.isCurrentTypingUpdate(client, updateVersion, room)) {
+          return { ok: false, error: 'Typing update superseded' };
+        }
         if (blocked) {
           this.clearTypingState(client);
           return { ok: false, error: 'Typing updates are unavailable' };
         }
       }
+    }
+    if (!this.isCurrentTypingUpdate(client, updateVersion, room)) {
+      return { ok: false, error: 'Typing update superseded' };
     }
     if (client.data.disconnected === true || !client.rooms?.has(room)) {
       this.clearTypingState(client);
@@ -438,6 +459,12 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     timer.unref();
     this.typingTimers.set(client.id, timer);
     return { ok: true, conversationId, typing: true };
+  }
+
+  private isCurrentTypingUpdate(client: Socket, version: number, room: string): boolean {
+    return client.data.disconnected !== true &&
+      this.typingUpdateVersions.get(client.id) === version &&
+      (client.rooms?.has(room) ?? false);
   }
 
   private clearTypingState(client: Socket) {
