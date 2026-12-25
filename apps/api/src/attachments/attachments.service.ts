@@ -109,9 +109,7 @@ export class AttachmentsService {
       where: { id: attachmentId, conversationId, uploaderId: userId },
     });
     if (!attachment) throw new NotFoundException('Attachment not found');
-    if (attachment.state === 'READY') return { attachmentId, state: 'READY' as const };
     if (attachment.expiresAt <= new Date()) {
-      await this.prisma.attachment.delete({ where: { id: attachmentId } });
       throw new ConflictException('The upload slot expired. Create a new attachment upload.');
     }
     try {
