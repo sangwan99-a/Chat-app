@@ -1,7 +1,7 @@
 use openmls::prelude::{*, tls_codec::*};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use chat_mls::identity::{build_key_package, create_basic_credential};
+use chat_mls::identity::{build_key_package, create_basic_credential, MAX_KEY_PACKAGE_BYTES};
 
 fn make_credential(
     identity: &[u8],
@@ -110,5 +110,5 @@ fn shared_identity_helper_builds_a_serializable_key_package() {
     let key_package = build_key_package(&provider, &signer, credential).unwrap();
     let bytes = key_package.key_package().tls_serialize_detached().unwrap();
     assert!(!bytes.is_empty());
-    assert!(bytes.len() <= 24 * 1024);
+    assert!(bytes.len() <= MAX_KEY_PACKAGE_BYTES);
 }

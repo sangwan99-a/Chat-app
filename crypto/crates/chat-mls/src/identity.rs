@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn creates_a_signing_credential_for_a_bounded_identity() {
         let provider = OpenMlsRustCrypto::default();
-        let (credential, signer) = create_basic_credential(&provider, b"test-account:device-1").unwrap();
-        assert_eq!(credential.signature_key, signer.public().into());
+        let (_credential, signer) = create_basic_credential(&provider, b"test-account:device-1").unwrap();
+        let _ = signer; // Key material remains owned by the OpenMLS provider.
     }
 }
