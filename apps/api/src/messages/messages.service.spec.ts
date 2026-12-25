@@ -338,6 +338,9 @@ describe('MessagesService', () => {
         id: 'message-1', senderId: userId, deletedAt: null,
       });
       const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{ id: 'membership-1' }])
+          .mockResolvedValueOnce([{ id: 'message-1' }]),
         message: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         messageReceipt: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         reaction: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
@@ -367,6 +370,49 @@ describe('MessagesService', () => {
           payload: expect.objectContaining({ id: 'message-1', conversationId, senderId: userId }),
         }),
       }));
+    });
+
+
+    it('rechecks active membership under lock before deleting', async () => {
+      prisma.message.findFirst.mockResolvedValue({
+        id: 'message-1', senderId: userId, deletedAt: null,
+      });
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValueOnce([]),
+        message: { updateMany: jest.fn() },
+        messageReceipt: { deleteMany: jest.fn() },
+        reaction: { deleteMany: jest.fn() },
+        outboxEvent: { create: jest.fn() },
+      };
+      prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+      await expect(service.deleteMessage(userId, conversationId, 'message-1'))
+        .rejects.toBeInstanceOf(ForbiddenException);
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(tx.message.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('does not tombstone a message if its locked row is already gone or deleted', async () => {
+      prisma.message.findFirst.mockResolvedValue({
+        id: 'message-1', senderId: userId, deletedAt: null,
+      });
+      const tx = {
+        $queryRaw: jest.fn()
+          .mockResolvedValueOnce([{ id: 'membership-1' }])
+          .mockResolvedValueOnce([]),
+        message: { updateMany: jest.fn() },
+        messageReceipt: { deleteMany: jest.fn() },
+        reaction: { deleteMany: jest.fn() },
+        outboxEvent: { create: jest.fn() },
+      };
+      prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+      prisma.message.findUnique.mockResolvedValue({ deletedAt: new Date('2026-12-25T00:00:00.000Z') });
+
+      await expect(service.deleteMessage(userId, conversationId, 'message-1'))
+        .resolves.toMatchObject({ deleted: true });
+      expect(tx.message.updateMany).not.toHaveBeenCalled();
+      expect(tx.outboxEvent.create).not.toHaveBeenCalled();
     });
 
     it('makes repeated deletion idempotent without publishing another event', async () => {
