@@ -245,6 +245,7 @@ describe('MessagesService', () => {
     const lockStatements = tx.$queryRaw.mock.calls.map(([parts]: [TemplateStringsArray]) => parts.join(' '));
     expect(lockStatements[0]).toContain('"Membership"');
     expect(lockStatements[1]).toContain('"User"');
+    expect(lockStatements[1]).toContain('FOR SHARE');
     expect(lockStatements[2]).toContain('"ClientInstallation"');
     expect(lockStatements[3]).toContain('"Device"');
     expect(tx.message.create).toHaveBeenCalledWith(expect.objectContaining({
