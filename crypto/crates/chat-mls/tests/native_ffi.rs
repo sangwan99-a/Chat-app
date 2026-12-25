@@ -102,3 +102,29 @@ fn native_abi_rejects_oversized_lengths_before_dereferencing_input() {
     };
     assert!(invalid.is_null());
 }
+
+
+#[test]
+fn native_abi_rejects_oversized_decrypt_input_before_dereferencing() {
+    let id = b"ffi-test:decrypt-bounds";
+    // SAFETY: input slice remains alive for the call.
+    let session = unsafe { chat_mls_session_new(id.as_ptr(), id.len()) };
+    assert!(!session.is_null());
+
+    let one_byte = [b'x'];
+    let mut output = empty_buffer();
+    // SAFETY: the FFI must reject the declared size before constructing a
+    // slice, so the one-byte allocation is intentionally insufficient.
+    let status = unsafe {
+        chat_mls_session_decrypt(
+            session,
+            one_byte.as_ptr(),
+            chat_mls::MAX_APPLICATION_MESSAGE_BYTES + 1,
+            &mut output,
+        )
+    };
+    assert_eq!(status, 1);
+
+    // SAFETY: session is a live handle and is freed exactly once.
+    unsafe { chat_mls_session_free(session); }
+}
