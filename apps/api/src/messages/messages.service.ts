@@ -165,6 +165,13 @@ export class MessagesService {
             select: { userId: true },
           });
           if (peer) {
+            // Match block/unblock's deterministic account-row lock order.
+            // The lock makes this authorization decision linearizable with a
+            // concurrent block mutation; without it a send could slip between
+            // the block preflight and the message insert.
+            await tx.$queryRaw`SELECT "id" FROM "User"
+              WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
+              ORDER BY "id" FOR SHARE`;
             const block = await tx.userBlock.findFirst({
               where: { OR: [
                 { blockerId: userId, blockedId: peer.userId },

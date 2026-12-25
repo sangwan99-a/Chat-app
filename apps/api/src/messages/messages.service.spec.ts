@@ -92,6 +92,21 @@ describe('MessagesService', () => {
     expect(prisma.message.create).not.toHaveBeenCalled();
   });
 
+  it('serializes direct message authorization with a concurrent block', async () => {
+    prisma.userBlock.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'block-created-before-send-lock' });
+
+    await expect(service.send(userId, conversationId, {
+      clientMessageId: 'client-message-456', kind: 'TEXT', content: 'Hello',
+    })).rejects.toBeInstanceOf(ForbiddenException);
+
+    // One lock is the membership row; the next locks both accounts in a
+    // deterministic order before the transactional block recheck.
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.message.create).not.toHaveBeenCalled();
+  });
+
   it('rejects new reactions in a direct conversation after either participant blocks the other', async () => {
     prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
 
