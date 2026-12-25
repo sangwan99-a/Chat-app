@@ -35,14 +35,14 @@ class ConversationList {
     }
     final latest = messages.first as Map;
     final kind = latest['kind'];
-    var label = switch (kind) {
+    var label = latest['deletedAt'] != null ? 'Message deleted' : switch (kind) {
       'FILE' => 'File',
       'IMAGE' => 'Image',
       'VIDEO' => 'Video',
       'AUDIO' => 'Audio',
       _ => (latest['content'] as String? ?? '').trim(),
     };
-    if (kind == 'FILE') {
+    if (kind == 'FILE' && latest['deletedAt'] == null) {
       try {
         final metadata = jsonDecode(latest['content'] as String) as Map<String, dynamic>;
         label = metadata['name'] as String? ?? 'File';

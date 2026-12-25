@@ -33,6 +33,7 @@ describe('UsersService', () => {
     expect(result.memberships[0].pinnedAt).toEqual(new Date(1));
     expect(result).not.toHaveProperty('refreshSessions');
     expect(result.messages.map((message: any) => message.id)).toEqual(['older', 'newest']);
+    expect(result.formatVersion).toBe(2);
     expect(result.messages[1].content).toBe('Hello from Chat');
     expect(result.messages[0].legacyPayloadBase64).toBe(Buffer.from('older-ciphertext').toString('base64'));
     expect(result.messages[1]).not.toHaveProperty('ciphertext');
