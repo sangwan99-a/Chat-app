@@ -11,7 +11,9 @@ The relay stores only opaque serialized MLS Welcome and Commit control messages.
 - Both routes require a valid authenticated session and active conversation membership.
 - Publishing additionally requires the sender device to belong to the authenticated active installation.
 - Event payloads are canonical Base64, limited to 256 KiB, and checked against a SHA-256 digest.
-- A unique client event ID per conversation prevents duplicate submissions.
+- A unique client event ID per conversation prevents duplicate submissions. Identical retries return the original event; reusing an ID with different sender/content is rejected.
+- Reads fetch one look-ahead row so a continuation cursor is returned only when another page exists.
+- Expired-event cleanup drains at most ten 500-row batches per scheduler run.
 - Events are retained for 30 days and pruned in bounded daily batches.
 
 ## Feature gates

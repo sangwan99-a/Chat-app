@@ -19,6 +19,25 @@ void main() {
       expect(envelope.serializedMessage, [1, 2, 3]);
     });
 
+    test('rejects oversized application messages and unsafe envelope IDs', () {
+      expect(
+        () => MlsApplicationEnvelope(
+          envelopeId: 'env_1',
+          protocolVersion: 1,
+          serializedMessage: Uint8List(16 * 1024 * 1024 + 1),
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => MlsApplicationEnvelope(
+          envelopeId: '../env',
+          protocolVersion: 1,
+          serializedMessage: Uint8List.fromList([1]),
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('rejects unsupported versions and empty messages', () {
       expect(
         () => MlsApplicationEnvelope(
