@@ -978,6 +978,9 @@ class ChatApi {
   Future<http.Response> _send(String method, String path,
       {Map<String, dynamic>? body, bool authenticated = true}) async {
     final token = authenticated ? await tokenStore.read() : null;
+    if (authenticated && _loggingOut) {
+      throw const ChatApiException('This session is signing out.');
+    }
     final headers = <String, String>{'Accept': 'application/json',
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token'};

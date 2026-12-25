@@ -1373,6 +1373,34 @@ void main() {
     expect(store.token, isNull);
     api.dispose();
   });
+  test('authenticated request waiting on token storage is blocked by logout', () async {
+    final store = BlockingReadTokenStore()
+      ..token = 'access-current'
+      ..refreshToken = 'refresh-current';
+    final logoutStarted = Completer<void>();
+    final releaseLogout = Completer<void>();
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/logout') {
+        logoutStarted.complete();
+        await releaseLogout.future;
+        return jsonResponse(200, {'revoked': true});
+      }
+      fail('An authenticated request must not be sent after logout begins.');
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final request = api.conversations();
+    await store.readStarted.future;
+    final logout = api.logout();
+    await logoutStarted.future;
+    store.releaseRead.complete();
+    await expectLater(request, throwsA(isA<ChatApiException>()));
+    releaseLogout.complete();
+    await logout;
+    api.dispose();
+  });
+
   test('realtime token read cannot escape after logout begins', () async {
     final store = BlockingReadTokenStore()
       ..token = jwt(DateTime.now().toUtc().add(const Duration(minutes: 10)).millisecondsSinceEpoch ~/ 1000)
