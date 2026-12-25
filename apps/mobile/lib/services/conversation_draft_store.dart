@@ -142,27 +142,3 @@ class SecurePendingMessageStore {
     return _serialized(key, () => _storage.delete(key: key));
   }
 }
-).hasMatch(id)) {
-            return id;
-          }
-        } catch (_) {
-          // Replace corrupt local retry metadata with a fresh safe identifier.
-        }
-      }
-      final random = Random.secure();
-      final id = base64UrlEncode(
-        List<int>.generate(24, (_) => random.nextInt(256)),
-      ).replaceAll('=', '');
-      await _storage.write(key: key, value: jsonEncode({
-        'id': id,
-        'payload': fingerprint,
-      }));
-      return id;
-    });
-  }
-
-  Future<void> clear(String conversationId) {
-    final key = _key(conversationId);
-    return _serialized(key, () => _storage.delete(key: key));
-  }
-}
