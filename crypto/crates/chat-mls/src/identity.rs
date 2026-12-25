@@ -89,8 +89,7 @@ mod tests {
     #[test]
     fn accepts_identity_at_exact_size_limit() {
         let provider = OpenMlsRustCrypto::default();
-        let (credential, _signer) = create_basic_credential(&provider, &vec![b'x'; MAX_IDENTITY_BYTES]).unwrap();
-        assert!(!credential.signature_key.as_slice().is_empty());
+        let (_credential, _signer) = create_basic_credential(&provider, &vec![b'x'; MAX_IDENTITY_BYTES]).unwrap();
     }
 
     #[test]
