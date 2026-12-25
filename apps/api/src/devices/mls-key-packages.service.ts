@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../database/prisma.service';
 import { PublishMlsKeyPackagesDto } from './mls-key-package.dto';
 
@@ -84,4 +85,22 @@ export class MlsKeyPackagesService {
       };
     });
   }
+  @Cron(CronExpression.EVERY_HOUR)
+  async purgeExpiredPackages(): Promise<void> {
+    const now = new Date();
+    const expired = await this.prisma.mlsKeyPackage.findMany({
+      where: { OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }] },
+      orderBy: { createdAt: 'asc' },
+      take: 500,
+      select: { id: true },
+    });
+    if (expired.length === 0) return;
+    await this.prisma.mlsKeyPackage.deleteMany({
+      where: {
+        id: { in: expired.map((item) => item.id) },
+        OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }],
+      },
+    });
+  }
+
 }
