@@ -390,4 +390,15 @@ mod tests {
         assert_eq!(snapshot.serialized_state(), b"original");
     }
 
+
+    #[test]
+    fn same_replay_id_can_be_used_in_an_independent_group() {
+
+        let store = MemoryStore::default();
+        let a = MlsGroupId::new(vec![38]).unwrap();
+        let b = MlsGroupId::new(vec![39]).unwrap();
+        assert_eq!(store.commit_group_state(&a, 0, b"a", b"shared-id").unwrap(), StoreCommitResult::Committed);
+        assert_eq!(store.commit_group_state(&b, 0, b"b", b"shared-id").unwrap(), StoreCommitResult::Committed);
+    }
+
 }
