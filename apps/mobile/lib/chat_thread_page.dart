@@ -800,8 +800,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
       if (_messages.length == beforeCount) break;
     }
     if (!mounted) return;
-    final key = _messageKeys[messageId];
-    if (key != null && key.currentContext == null && _messageScrollController.hasClients) {
+    if (!_messages.any((message) => message['id'] == messageId)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('That message is outside the loaded history window.')));
+      return;
+    }
+    // Create the key even when the lazy ListView has not built this row yet.
+    // The incremental scroll below can then bring the target into the tree.
+    final key = _messageKeys.putIfAbsent(messageId, () => GlobalKey());
+    if (key.currentContext == null && _messageScrollController.hasClients) {
       await _messageScrollController.animateTo(0,
         duration: const Duration(milliseconds: 180), curve: Curves.easeOut);
       await WidgetsBinding.instance.endOfFrame;

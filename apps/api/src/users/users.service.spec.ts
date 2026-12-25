@@ -24,7 +24,7 @@ describe('UsersService', () => {
 
   it('exports readable MVP content and retains legacy payloads without authentication secrets', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'me', username: 'sahil', displayName: 'Sahil', email: null, phone: null, avatarKey: null, readReceiptsEnabled: true, showOnlineStatus: true, createdAt: new Date(0), updatedAt: new Date(0) });
-    prisma.membership.findMany.mockResolvedValue([{ id: 'membership-1', pinnedAt: new Date(1), conversation: { id: 'conversation-1' } }]);
+    prisma.membership.findMany.mockResolvedValue([{ id: 'membership-1', conversationId: 'conversation-1', joinedAt: new Date('2026-12-01T00:00:00.000Z'), leftAt: null, pinnedAt: new Date(1), conversation: { id: 'conversation-1' } }]);
     prisma.attachment.findMany.mockResolvedValue([{ id: 'file-1', conversationId: 'conversation-1', uploaderId: 'me', sizeBytes: 1024n, state: 'READY', createdAt: new Date(2) }]);
     prisma.message.findMany.mockResolvedValue([
       { id: 'newest', createdAt: new Date('2026-12-06T10:00:00.000Z'), ciphertext: Buffer.alloc(0), content: 'Hello from Chat', protocolVersion: 0, receipts: [], reactions: [] },
@@ -45,7 +45,7 @@ describe('UsersService', () => {
     expect(result.limits).toEqual({ messagesIncluded: 2, messageLimit: 10000, messagesTruncated: false, attachmentsIncluded: 1, attachmentLimit: 10000, attachmentsTruncated: false });
     expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10001,
-      where: { conversation: { memberships: { some: { userId: 'me' } } } },
+      where: { OR: [{ conversationId: 'conversation-1', createdAt: { gte: new Date('2026-12-01T00:00:00.000Z') } }] },
     }));
   });
 
@@ -174,4 +174,30 @@ describe('UsersService', () => {
     await service.search('me', 'alice');
     expect(prisma.user.findMany.mock.calls[0][0].take).toBe(20);
   });
+
+  it('limits exports to the time windows when the account was a conversation member', async () => {
+    const joinedAt = new Date('2026-12-01T00:00:00.000Z');
+    const leftAt = new Date('2026-12-10T00:00:00.000Z');
+    prisma.user.findUnique.mockResolvedValue({ id: 'me' });
+    prisma.membership.findMany.mockResolvedValue([{
+      id: 'old-membership', conversationId: 'conversation-1', joinedAt, leftAt,
+      conversation: { id: 'conversation-1' },
+    }]);
+
+    await service.exportMyData('me');
+
+    const expectedWindow = {
+      conversationId: 'conversation-1',
+      createdAt: { gte: joinedAt, lt: leftAt },
+    };
+    expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { OR: [expectedWindow] },
+    }));
+    expect(prisma.attachment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { AND: [{ OR: [expectedWindow] }, { OR: [
+        { state: 'READY' }, { state: 'PENDING', expiresAt: { gt: expect.any(Date) } },
+      ] }] },
+    }));
+  });
+
 });

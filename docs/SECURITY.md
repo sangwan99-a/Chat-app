@@ -69,3 +69,6 @@ Message search checks active membership both before the query and in the databas
 
 
 Expired upload cleanup claims reservations by moving them from PENDING to DELETING under row locks before deleting object storage. DELETING is durable and retried by later cleanup passes, preventing upload finalization from racing an object deletion and leaving a READY database record pointing at a missing object.
+
+
+Account export authorization is bounded to each recorded membership interval: messages and attachment metadata are included only from the member's join time up to (but not including) their leave time. A prior membership does not expose later conversation activity.
