@@ -201,15 +201,20 @@ export class MlsRelayService {
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async purgeExpiredEvents(): Promise<void> {
     const cutoff = new Date(Date.now() - RETENTION_DAYS * 24 * 60 * 60 * 1000);
-    const expired = await this.prisma.mlsRelayEvent.findMany({
-      where: { createdAt: { lt: cutoff } },
-      orderBy: { createdAt: 'asc' },
-      take: 500,
-      select: { id: true },
-    });
-    if (expired.length === 0) return;
-    await this.prisma.mlsRelayEvent.deleteMany({
-      where: { id: { in: expired.map((event) => event.id) }, createdAt: { lt: cutoff } },
-    });
+    // Drain at most 5,000 rows per run. This remains bounded under load,
+    // while preventing a one-time backlog from persisting indefinitely.
+    for (let batch = 0; batch < 10; batch += 1) {
+      const expired = await this.prisma.mlsRelayEvent.findMany({
+        where: { createdAt: { lt: cutoff } },
+        orderBy: { createdAt: 'asc' },
+        take: 500,
+        select: { id: true },
+      });
+      if (expired.length === 0) return;
+      await this.prisma.mlsRelayEvent.deleteMany({
+        where: { id: { in: expired.map((event) => event.id) }, createdAt: { lt: cutoff } },
+      });
+      if (expired.length < 500) return;
+    }
   }
 }
