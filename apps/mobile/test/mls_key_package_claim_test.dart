@@ -27,7 +27,7 @@ void main() {
       expect(() => MlsKeyPackageClaim.fromJson({
         'deviceId': '../device',
         'packageId': 'package_1',
-        'packageHash': 'a' * 64,
+        'packageHash': List.filled(64, 'a').join(),
         'keyPackage': base64Encode([1]),
       }), throwsFormatException);
       expect(() => MlsKeyPackageClaim.fromJson({
@@ -43,7 +43,7 @@ void main() {
       expect(() => MlsKeyPackageClaim.fromJson({
         'deviceId': 'device_1',
         'packageId': 'package_1',
-        'packageHash': 'a' * 64,
+        'packageHash': List.filled(64, 'a').join(),
         'keyPackage': base64Encode(bytes),
       }), throwsFormatException);
     });
