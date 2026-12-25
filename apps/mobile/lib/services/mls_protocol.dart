@@ -221,6 +221,139 @@ class MlsKeyPackageClaim {
   }
 }
 
+bool _isUuid(String value) => RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}
+    value.isNotEmpty &&
+    value.length <= 128 &&
+    RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value);
+
+void _requireId(String value, String name) {
+  if (value.isEmpty ||
+      value.length > 128 ||
+      !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
+    throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier.');
+  }
+}
+
+
+/// Opaque group-control event fetched from the MLS relay. The caller must
+/// pass these bytes to OpenMLS for authentication and epoch validation.
+class MlsRelayEvent {
+  MlsRelayEvent({
+    required this.id,
+    required this.conversationId,
+    required this.senderId,
+    required this.senderDeviceId,
+    required this.clientEventId,
+    required this.eventType,
+    required this.epoch,
+    required this.payloadSha256,
+    required Uint8List payload,
+    required this.createdAt,
+  }) : _payload = Uint8List.fromList(payload) {
+    for (final entry in <String, String>{
+      'id': id, 'conversationId': conversationId, 'senderId': senderId,
+      'senderDeviceId': senderDeviceId,
+    }.entries) {
+      if (!_isUuid(entry.value)) {
+        throw ArgumentError.value(entry.value, entry.key, 'Expected a canonical UUID.');
+      }
+    }
+    if (!_isSafeMlsId(clientEventId)) {
+      throw ArgumentError.value(clientEventId, 'clientEventId');
+    }
+    if (eventType != 'WELCOME' && eventType != 'COMMIT') {
+      throw ArgumentError.value(eventType, 'eventType');
+    }
+    if (epoch < 0 || epoch > 2147483647) throw ArgumentError.value(epoch, 'epoch');
+    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(payloadSha256)) {
+      throw ArgumentError.value(payloadSha256, 'payloadSha256');
+    }
+    if (_payload.isEmpty || _payload.length > 256 * 1024) {
+      throw ArgumentError('MLS relay payload must be 1 byte to 256 KiB.');
+    }
+    if (sha256.convert(_payload).toString() != payloadSha256) {
+      throw ArgumentError('MLS relay payload digest mismatch.');
+    }
+  }
+
+  final String id;
+  final String conversationId;
+  final String senderId;
+  final String senderDeviceId;
+  final String clientEventId;
+  final String eventType;
+  final int epoch;
+  final String payloadSha256;
+  final DateTime createdAt;
+  final Uint8List _payload;
+  Uint8List get payload => Uint8List.fromList(_payload);
+
+  factory MlsRelayEvent.fromJson(Map<String, dynamic> json) {
+    final payload = json['payload'];
+    final createdAt = json['createdAt'];
+    if (payload is! String || payload.isEmpty || payload.length > 349528 ||
+        createdAt is! String) {
+      throw const FormatException('Malformed MLS relay event.');
+    }
+    late final Uint8List bytes;
+    late final DateTime timestamp;
+    try {
+      bytes = Uint8List.fromList(base64Decode(payload));
+      timestamp = DateTime.parse(createdAt);
+    } on FormatException {
+      throw const FormatException('Malformed MLS relay event encoding.');
+    }
+    if (base64Encode(bytes) != payload) {
+      throw const FormatException('Non-canonical MLS relay event payload.');
+    }
+    try {
+      return MlsRelayEvent(
+        id: json['id'] as String,
+        conversationId: json['conversationId'] as String,
+        senderId: json['senderId'] as String,
+        senderDeviceId: json['senderDeviceId'] as String,
+        clientEventId: json['clientEventId'] as String,
+        eventType: json['eventType'] as String,
+        epoch: json['epoch'] as int,
+        payloadSha256: json['payloadSha256'] as String,
+        payload: bytes,
+        createdAt: timestamp,
+      );
+    } catch (_) {
+      throw const FormatException('MLS relay event failed validation.');
+    }
+  }
+}
+
+
+/// One bounded page from the MLS control-event relay. The cursor is opaque;
+/// callers should pass it unchanged to the next request.
+class MlsRelayEventPage {
+  MlsRelayEventPage({
+    required List<MlsRelayEvent> events,
+    required this.nextCursor,
+  }) : events = List.unmodifiable(events) {
+    if (nextCursor != null && !_isUuid(nextCursor)) {
+      throw ArgumentError.value(nextCursor, 'nextCursor', 'Invalid relay cursor.');
+    }
+    if (this.events.length > 50) {
+      throw ArgumentError('An MLS relay page cannot contain more than 50 events.');
+    }
+    final ids = this.events.map((event) => event.id).toSet();
+    if (ids.length != this.events.length) {
+      throw ArgumentError('An MLS relay page cannot contain duplicate event IDs.');
+    }
+    if (nextCursor != null &&
+        (this.events.isEmpty || this.events.last.id != nextCursor)) {
+      throw ArgumentError('The next cursor must identify the last event in the page.');
+    }
+  }
+
+  final List<MlsRelayEvent> events;
+  final String? nextCursor;
+}
+).hasMatch(value);
+
 bool _isSafeMlsId(String value) =>
     value.isNotEmpty &&
     value.length <= 128 &&
@@ -254,8 +387,8 @@ class MlsRelayEvent {
       'id': id, 'conversationId': conversationId, 'senderId': senderId,
       'senderDeviceId': senderDeviceId,
     }.entries) {
-      if (!_isSafeMlsId(entry.value) && !RegExp(r'^[0-9a-fA-F-]{36}$').hasMatch(entry.value)) {
-        throw ArgumentError.value(entry.value, entry.key, 'Invalid identifier.');
+      if (!_isUuid(entry.value)) {
+        throw ArgumentError.value(entry.value, entry.key, 'Expected a canonical UUID.');
       }
     }
     if (!_isSafeMlsId(clientEventId)) {

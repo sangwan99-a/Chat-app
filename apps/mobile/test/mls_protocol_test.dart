@@ -167,10 +167,10 @@ void main() {
       String payload = 'AQID',
       String? digest,
     }) => {
-      'id': 'event_1',
-      'conversationId': 'conversation_1',
-      'senderId': 'user_1',
-      'senderDeviceId': 'device_1',
+      'id': '00000000-0000-4000-8000-000000000001',
+      'conversationId': '00000000-0000-4000-8000-000000000002',
+      'senderId': '00000000-0000-4000-8000-000000000003',
+      'senderDeviceId': '00000000-0000-4000-8000-000000000004',
       'clientEventId': 'client_event_1',
       'eventType': 'WELCOME',
       'epoch': 2,
@@ -198,10 +198,10 @@ void main() {
       final source = Uint8List.fromList([1, 2, 3]);
       final digest = sha256.convert(source).toString();
       final event = MlsRelayEvent(
-        id: 'event_1',
-        conversationId: 'conversation_1',
-        senderId: 'user_1',
-        senderDeviceId: 'device_1',
+        id: '00000000-0000-4000-8000-000000000001',
+        conversationId: '00000000-0000-4000-8000-000000000002',
+        senderId: '00000000-0000-4000-8000-000000000003',
+        senderDeviceId: '00000000-0000-4000-8000-000000000004',
         clientEventId: 'client_event_1',
         eventType: 'COMMIT',
         epoch: 3,
@@ -215,7 +215,7 @@ void main() {
       expect(event.payload, [1, 2, 3]);
     });
 
-    test('rejects unsafe cursors and pages larger than fifty events', () {
+    test('rejects unsafe cursors, duplicate events, and pages larger than fifty', () {
       expect(() => MlsRelayEventPage(events: const [], nextCursor: '../cursor'),
         throwsArgumentError);
       final event = MlsRelayEvent.fromJson(eventJson());
@@ -223,6 +223,22 @@ void main() {
         events: List<MlsRelayEvent>.filled(51, event),
         nextCursor: null,
       ), throwsArgumentError);
+      expect(() => MlsRelayEventPage(
+        events: [event, event],
+        nextCursor: null,
+      ), throwsArgumentError);
+    });
+
+    test('requires next cursor to match the final returned event', () {
+      final event = MlsRelayEvent.fromJson(eventJson());
+      expect(() => MlsRelayEventPage(
+        events: [event],
+        nextCursor: '00000000-0000-4000-8000-000000000099',
+      ), throwsArgumentError);
+      expect(MlsRelayEventPage(
+        events: [event],
+        nextCursor: event.id,
+      ).nextCursor, event.id);
     });
   });
 
