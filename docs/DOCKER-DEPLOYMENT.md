@@ -19,9 +19,9 @@ Compose starts PostgreSQL, Redis, private MinIO storage, initializes the attachm
 
 The API container uses `http://minio:9000` for internal storage operations. Signed upload/download URLs use `S3_PUBLIC_ENDPOINT`, which must be reachable by the client. Set it in the root `.env` before Compose starts:
 - Android emulator: set `S3_PUBLIC_ENDPOINT=http://10.0.2.2:9000` in the root `.env` file before starting Compose.
-- Physical phone: set it to the development computer's LAN IP, e.g. `http://192.168.x.x:9000`.
+- Physical phone: set `API_BIND_ADDRESS=0.0.0.0` and `S3_BIND_ADDRESS=0.0.0.0` in the root `.env`, then set `S3_PUBLIC_ENDPOINT` to the development computer's LAN IP, e.g. `http://192.168.x.x:9000`. Keep the host firewall restricted to your trusted LAN. Database, Redis, and the MinIO console remain bound to loopback.
 - Web/desktop on the same computer: `http://localhost:9000`.
 
-For local development only, the compose file supplies example database, MinIO and JWT secrets. Before a shared deployment, replace every example secret, use HTTPS, restrict CORS origins, configure private persistent storage and backups, and use operator-managed credentials. Never expose the MinIO console or development credentials publicly.
+For local development only, the compose file binds the API, database, Redis, MinIO and console to loopback by default and supplies example database, MinIO and JWT secrets. Only expose API and MinIO to a trusted LAN when testing from a physical phone; never expose database, Redis or the MinIO console. Before a shared deployment, replace every example secret, use HTTPS, restrict CORS origins, configure private persistent storage and backups, and use operator-managed credentials. Never expose the MinIO console or development credentials publicly.
 
 Stop services with `docker compose down`. Persistent database, Redis and MinIO volumes remain. Use `docker compose down -v` only when you intentionally want to erase all local data.
