@@ -223,7 +223,7 @@ describe('MessagesService', () => {
       createdAt: new Date('2026-11-30T10:00:00.000Z'),
     };
     const tx = {
-      message: { create: jest.fn().mockResolvedValue(saved) },
+      message: { create: jest.fn().mockResolvedValue(saved), findUnique: jest.fn().mockResolvedValue(null) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       membership: {
@@ -337,9 +337,7 @@ describe('MessagesService', () => {
       protocolVersion: dto.protocolVersion,
       ciphertext: Buffer.from(dto.ciphertext, 'base64'),
     };
-    prisma.message.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(saved);
+    prisma.message.findUnique.mockResolvedValueOnce(saved);
     prisma.$transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
       'Unique constraint failed',
       { code: 'P2002', clientVersion: 'test' },
@@ -374,7 +372,7 @@ describe('MessagesService', () => {
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.message.findUnique).toHaveBeenCalledTimes(2);
+    expect(prisma.message.findUnique).not.toHaveBeenCalled();
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
   });
 
