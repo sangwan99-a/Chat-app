@@ -8,7 +8,7 @@ Welcome join, ratchet-tree export and application-message encryption/decryption.
 
 ## Native build
 
-Run scripts/build-mls-native.sh with the Rust target triple. The Rust target and
+Run crypto/scripts/build-mls-native.sh with the Rust target triple. The Rust target and
 platform linker/toolchain must be installed. Android builds require the Android
 NDK linker configuration; Apple targets require Xcode; Windows MSVC targets
 require the Visual Studio C++ toolchain. Copy/package the resulting cdylib in
@@ -29,8 +29,7 @@ Numeric status codes intentionally avoid returning private diagnostic strings.
 
 Install wasm-pack and run:
 
-    cd crypto/crates/chat-mls
-    wasm-pack build --release --target web --features wasm --out-dir ../../../apps/mobile/web/pkg
+    crypto/scripts/build-mls-web.sh
 
 The generated WebAssembly module uses the same OpenMLS engine and ciphersuite.
 The Dart Web JS-interop wrapper is in apps/mobile/lib/services/web_mls_bindings.dart;
