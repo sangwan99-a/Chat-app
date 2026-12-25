@@ -24,6 +24,7 @@ class SecureTokenStore implements RefreshTokenStore {
   static const _accessKey = 'chat.access_token';
   static const _refreshKey = 'chat.refresh_token';
   static const _installationKey = 'chat.installation_id';
+  static const _mlsClaimPrefix = 'chat.mls_claim.';
 
   @override
   Future<String?> read() => _storage.read(key: _accessKey);
@@ -35,6 +36,9 @@ class SecureTokenStore implements RefreshTokenStore {
   Future<void> writeRefresh(String token) => _storage.write(key: _refreshKey, value: token);
   Future<String?> readInstallationId() => _storage.read(key: _installationKey);
   Future<void> writeInstallationId(String id) => _storage.write(key: _installationKey, value: id);
+  Future<String?> readMlsClaimId(String username) => _storage.read(key: '$_mlsClaimPrefix${username.toLowerCase()}');
+  Future<void> writeMlsClaimId(String username, String id) => _storage.write(key: '$_mlsClaimPrefix${username.toLowerCase()}', value: id);
+  Future<void> deleteMlsClaimId(String username) => _storage.delete(key: '$_mlsClaimPrefix${username.toLowerCase()}');
   @override
   Future<void> clear() async {
     await _storage.delete(key: _accessKey);
@@ -250,12 +254,58 @@ class ChatApi {
     required String username,
     required String claimId,
   }) async {
-    if (!RegExp(r'^[A-Za-z0-9_-]{8,64}
+    final normalizedUsername = username.trim().toLowerCase();
+    if (normalizedUsername.isEmpty) {
+      throw ArgumentError('A peer username is required.');
+    }
+    if (!RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(claimId)) {
+      throw ArgumentError('The MLS KeyPackage claim ID must contain 8 to 64 safe characters.');
+    }
+    final result = await _request(
+      'POST',
+      '/keys/${Uri.encodeComponent(normalizedUsername)}/mls-key-package/claim',
+      body: {'claimId': claimId},
+    );
     try {
       return MlsKeyPackageClaim.fromJson(result);
     } on FormatException {
       throw const ChatApiException('The server returned an invalid MLS KeyPackage.');
     }
+  }
+
+  /// Creates or reuses a persisted claim ID for this peer. The ID is saved
+  /// before the network request and removed only after a valid response, so
+  /// timeouts and app restarts retry the same one-time claim.
+  Future<MlsKeyPackageClaim> claimMlsKeyPackageRecoverably({
+    required String username,
+  }) async {
+    final normalizedUsername = username.trim().toLowerCase();
+    if (normalizedUsername.isEmpty) {
+      throw ArgumentError('A peer username is required.');
+    }
+    if (tokenStore is! SecureTokenStore) {
+      throw const ChatApiException(
+        'Recoverable MLS claims require platform secure storage; no transient ID fallback is allowed.',
+      );
+    }
+    final storage = tokenStore as SecureTokenStore;
+    var claimId = await storage.readMlsClaimId(normalizedUsername);
+    if (claimId == null || !RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(claimId)) {
+      claimId = _newClaimId();
+      await storage.writeMlsClaimId(normalizedUsername, claimId);
+    }
+    final claim = await claimMlsKeyPackage(
+      username: normalizedUsername,
+      claimId: claimId,
+    );
+    await storage.deleteMlsClaimId(normalizedUsername);
+    return claim;
+  }
+
+  String _newClaimId() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(24, (_) => random.nextInt(256));
+    return base64UrlEncode(bytes).replaceAll('=', '');
   }
 
   /// Publishes opaque MLS Welcome/Commit control messages. This endpoint
