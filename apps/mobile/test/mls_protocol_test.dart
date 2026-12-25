@@ -27,7 +27,7 @@ void main() {
         () => MlsApplicationEnvelope(
           envelopeId: 'env_1',
           protocolVersion: 1,
-          serializedMessage: Uint8List(16 * 1024 * 1024 + 1),
+          serializedMessage: Uint8List(maxMlsApplicationMessageBytes + 1),
         ),
         throwsArgumentError,
       );
@@ -41,7 +41,7 @@ void main() {
       );
     });
 
-    test('rejects unsupported versions and empty messages', () {
+    test('accepts the exact 256 KiB application-message boundary', () {\n      final envelope = MlsApplicationEnvelope(\n        envelopeId: 'env_boundary',\n        protocolVersion: 1,\n        serializedMessage: Uint8List(maxMlsApplicationMessageBytes),\n      );\n      expect(envelope.serializedMessage, hasLength(maxMlsApplicationMessageBytes));\n    });\n\n    test('rejects unsupported versions and empty messages', () {
       expect(
         () => MlsApplicationEnvelope(
           envelopeId: 'env_1',
@@ -149,7 +149,29 @@ void main() {
       }), throwsFormatException);
     });
 
-    test('defensively copies package bytes', () {
+
+    test('accepts a 24 KiB KeyPackage and rejects one byte over', () {
+      final maximum = Uint8List(24 * 1024);
+      final valid = MlsKeyPackageClaim(
+        deviceId: 'device_1',
+        packageId: 'package_1',
+        packageHash: sha256.convert(maximum).toString(),
+        serializedPackage: maximum,
+      );
+      expect(valid.serializedPackage, hasLength(24 * 1024));
+
+      final oversized = Uint8List((24 * 1024) + 1);
+      expect(
+        () => MlsKeyPackageClaim(
+          deviceId: 'device_1',
+          packageId: 'package_1',
+          packageHash: sha256.convert(oversized).toString(),
+          serializedPackage: oversized,
+        ),
+        throwsArgumentError,
+      );
+    });
+\n    test('defensively copies package bytes', () {
       final bytes = Uint8List.fromList([1, 2, 3]);
       final claim = MlsKeyPackageClaim(
         deviceId: 'device_1',
@@ -194,7 +216,43 @@ void main() {
       }), throwsFormatException);
     });
 
-    test('defensively copies payload bytes', () {
+
+    test('accepts the exact 256 KiB relay payload boundary', () {
+      final bytes = Uint8List(maxMlsRelayEventBytes);
+      final json = eventJson(
+        payload: base64Encode(bytes),
+        digest: sha256.convert(bytes).toString(),
+      );
+      final event = MlsRelayEvent.fromJson(json);
+      expect(event.payload, hasLength(maxMlsRelayEventBytes));
+    });
+
+    test('rejects relay payloads one byte above 256 KiB', () {
+      final bytes = Uint8List(maxMlsRelayEventBytes + 1);
+      final json = eventJson(
+        payload: base64Encode(bytes),
+        digest: sha256.convert(bytes).toString(),
+      );
+      expect(() => MlsRelayEvent.fromJson(json), throwsFormatException);
+    });
+
+    test('rejects malformed event UUIDs and oversized encoded input early', () {
+      expect(
+        () => MlsRelayEvent.fromJson({
+          ...eventJson(),
+          'senderDeviceId': 'not-a-uuid',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => MlsRelayEvent.fromJson({
+          ...eventJson(),
+          'payload': 'A' * (maxMlsRelayEventBase64Characters + 1),
+        }),
+        throwsFormatException,
+      );
+    });
+\n    test('defensively copies payload bytes', () {
       final source = Uint8List.fromList([1, 2, 3]);
       final digest = sha256.convert(source).toString();
       final event = MlsRelayEvent(
