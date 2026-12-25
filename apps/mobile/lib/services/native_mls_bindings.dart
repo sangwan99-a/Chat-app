@@ -171,7 +171,7 @@ class MlsSession {
     } finally {
       if (out.ref.first.ptr != nullptr || out.ref.second.ptr != nullptr) _api._freePair(out);
       calloc.free(out);
-      _releaseInput(input, keyPackage.length);
+      MlsBindings._releaseInput(input, keyPackage.length);
     }
   }
 
@@ -188,10 +188,10 @@ class MlsSession {
       try {
         _check(_api._join(_handle, w, welcome.length, t, ratchetTree.length));
       } finally {
-        _releaseInput(t, ratchetTree.length);
+        MlsBindings._releaseInput(t, ratchetTree.length);
       }
     } finally {
-      _releaseInput(w, welcome.length);
+      MlsBindings._releaseInput(w, welcome.length);
     }
   }
 
@@ -208,7 +208,7 @@ class MlsSession {
     } finally {
       if (out.ref.ptr != nullptr) _api._freeBuffer(out);
       calloc.free(out);
-      _releaseInput(input, inputBytes.length);
+      MlsBindings._releaseInput(input, inputBytes.length);
     }
   }
 
