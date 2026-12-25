@@ -50,6 +50,19 @@ export class ConversationsController {
     return this.conversations.updateGroupMemberRole(user.id, id, username, dto.role);
   }
 
+  @Post(':conversationId/leave')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  leaveGroup(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) id: string) {
+    return this.conversations.leaveGroup(user.id, id);
+  }
+
+  @Patch(':conversationId/owner/:username')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  transferOwnership(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) id: string,
+    @Param('username') username: string) {
+    return this.conversations.transferGroupOwnership(user.id, id, username);
+  }
+
   @Delete(':conversationId/members/:username')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   removeGroupMember(@CurrentUser() user: AuthenticatedUser, @Param('conversationId', new ParseUUIDPipe()) id: string,

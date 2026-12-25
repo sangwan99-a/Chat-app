@@ -344,4 +344,62 @@ export class ConversationsService {
     });
     return { removed: true, username: normalizedUsername };
   }
+
+  async leaveGroup(userId: string, conversationId: string) {
+    await this.prisma.$transaction(async (tx) => {
+      // Serialize departures with ownership transfers and roster changes.
+      await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
+      const conversation = await tx.conversation.findUnique({
+        where: { id: conversationId }, select: { type: true },
+      });
+      if (!conversation) throw new NotFoundException('Conversation not found');
+      if (conversation.type !== ConversationType.GROUP) {
+        throw new BadRequestException('Only group members can leave a group');
+      }
+      const member = await tx.membership.findFirst({
+        where: { conversationId, userId, leftAt: null },
+        select: { id: true, role: true },
+      });
+      if (!member) throw new NotFoundException('Active group membership not found');
+      if (member.role === MemberRole.OWNER) {
+        throw new BadRequestException('Transfer group ownership before leaving');
+      }
+      await tx.membership.update({
+        where: { id: member.id }, data: { leftAt: new Date() },
+      });
+    });
+    return { left: true, conversationId };
+  }
+
+  async transferGroupOwnership(ownerId: string, conversationId: string, username: string) {
+    const normalizedUsername = username.toLowerCase();
+    await this.prisma.$transaction(async (tx) => {
+      // A conversation row lock makes ownership transfer atomic with all
+      // other group roster and role mutations.
+      await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
+      const conversation = await tx.conversation.findUnique({
+        where: { id: conversationId }, select: { type: true },
+      });
+      if (!conversation) throw new NotFoundException('Conversation not found');
+      if (conversation.type !== ConversationType.GROUP) {
+        throw new BadRequestException('Ownership can only be transferred for groups');
+      }
+      const owner = await tx.membership.findFirst({
+        where: { conversationId, userId: ownerId, leftAt: null },
+        select: { id: true, role: true },
+      });
+      if (owner?.role !== MemberRole.OWNER) {
+        throw new ForbiddenException('Only the current group owner can transfer ownership');
+      }
+      const target = await tx.membership.findFirst({
+        where: { conversationId, leftAt: null, user: { username: normalizedUsername } },
+        select: { id: true, userId: true, role: true },
+      });
+      if (!target) throw new NotFoundException('Active group member not found');
+      if (target.userId === ownerId) throw new BadRequestException('You are already the group owner');
+      await tx.membership.update({ where: { id: target.id }, data: { role: MemberRole.OWNER } });
+      await tx.membership.update({ where: { id: owner.id }, data: { role: MemberRole.ADMIN } });
+    });
+    return { transferred: true, username: normalizedUsername };
+  }
 }
