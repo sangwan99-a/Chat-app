@@ -83,6 +83,11 @@ describe('MlsKeyPackagesService', () => {
       where: expect.objectContaining({ id: 'package-1', consumedAt: null }),
       data: expect.objectContaining({ consumedAt: expect.any(Date) }),
     }));
+    expect(tx.mlsKeyPackage.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        device: { is: { revokedAt: null, installation: { is: { revokedAt: null } } } },
+      }),
+    }));
     expect(result.keyPackage).toBe(Buffer.from('opaque-public-package').toString('base64'));
     expect(result.deviceId).toBe('peer-device');
   });

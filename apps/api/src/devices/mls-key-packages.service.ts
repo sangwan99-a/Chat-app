@@ -73,7 +73,12 @@ export class MlsKeyPackagesService {
       if (!candidate) throw new NotFoundException('No available MLS KeyPackage for this user');
 
       const claimed = await tx.mlsKeyPackage.updateMany({
-        where: { id: candidate.id, consumedAt: null, expiresAt: { gt: new Date() } },
+        where: {
+          id: candidate.id,
+          consumedAt: null,
+          expiresAt: { gt: new Date() },
+          device: { is: { revokedAt: null, installation: { is: { revokedAt: null } } } },
+        },
         data: { consumedAt: new Date() },
       });
       if (claimed.count !== 1) throw new ConflictException('MLS KeyPackage was claimed concurrently; retry');
