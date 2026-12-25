@@ -1,6 +1,7 @@
 //! C ABI for native Flutter targets. Each session is single-threaded by contract.
 //! Returned buffers are owned by Rust and must be freed with chat_mls_buffer_free.
 use core::{mem, slice};
+use zeroize::Zeroize;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use openmls::prelude::MlsGroup;
 use crate::engine::{EngineError, MlsEngine, MembershipMessages};
@@ -62,7 +63,11 @@ pub unsafe extern "C" fn chat_mls_session_free(session:*mut ChatMlsSession){
 unsafe fn free_buffer_value(buffer:ChatMlsBuffer){
     if !buffer.ptr.is_null(){
         // SAFETY: buffer must be an unmodified buffer returned by this library.
-        unsafe{drop(Vec::from_raw_parts(buffer.ptr,buffer.len,buffer.capacity));}
+        let mut bytes = unsafe{Vec::from_raw_parts(buffer.ptr,buffer.len,buffer.capacity)};
+        // Decrypted application plaintext and other sensitive output bytes must
+        // not remain in the allocator after the caller releases the buffer.
+        bytes.zeroize();
+        drop(bytes);
     }
 }
 #[unsafe(no_mangle)]

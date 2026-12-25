@@ -155,3 +155,10 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 ## In-memory key lifetime reduction (2026-12-25)
 
 - The secure database-key loader now coalesces only in-flight requests and drops the completed Future from its cache, avoiding indefinite retention of the database key in a completed Future. The generated temporary key buffer is zeroed after the secure-storage round-trip. Dart heap zeroization cannot guarantee erasure of all runtime copies; platform secure storage remains the persistent key boundary.
+
+
+## Sensitive native buffer lifecycle hardening (2026-12-25)
+
+- Native Rust-owned output buffers are now zeroized before their allocations are released. This includes decrypted application plaintext returned through the C ABI.
+- The Flutter FFI wrapper now clears temporary native allocations containing identities, KeyPackages, Welcome/ratchet-tree bytes, and application plaintext/ciphertext inputs before freeing them.
+- This reduces residual sensitive bytes in process memory; it does not replace protected OpenMLS persistence, secure allocator guarantees, or platform memory protections.

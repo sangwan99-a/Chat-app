@@ -19,4 +19,5 @@ openmls.workspace = true
 openmls_basic_credential.workspace = true
 openmls_rust_crypto.workspace = true
 openmls_traits.workspace = true
+zeroize = "1"
 wasm-bindgen = { version = "0.2", optional = true }

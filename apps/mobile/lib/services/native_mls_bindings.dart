@@ -43,6 +43,13 @@ typedef _JoinD = int Function(Pointer<Void>, Pointer<Uint8>, int, Pointer<Uint8>
 /// Web uses the separate wasm-bindgen build. The Rust library must be bundled
 /// by the platform runner before this binding can be opened.
 class MlsBindings {
+  static void _releaseInput(Pointer<Uint8> input, int length) {
+    if (input == nullptr) return;
+    // Clear caller plaintext/key bytes from the temporary native allocation.
+    input.asTypedList(length).fillRange(0, length, 0);
+    calloc.free(input);
+  }
+
   MlsBindings._(DynamicLibrary lib)
       : _version = lib.lookupFunction<_VersionN, _VersionD>('chat_mls_abi_version'),
         _suite = lib.lookupFunction<_SuiteN, _SuiteD>('chat_mls_ciphersuite_id'),
@@ -99,7 +106,7 @@ class MlsBindings {
       if (handle == nullptr) throw StateError('OpenMLS identity creation failed.');
       return MlsSession._(this, handle);
     } finally {
-      calloc.free(input);
+      _releaseInput(input, identity.length);
     }
   }
 }
@@ -164,7 +171,7 @@ class MlsSession {
     } finally {
       if (out.ref.first.ptr != nullptr || out.ref.second.ptr != nullptr) _api._freePair(out);
       calloc.free(out);
-      calloc.free(input);
+      _releaseInput(input, keyPackage.length);
     }
   }
 
@@ -181,10 +188,10 @@ class MlsSession {
       try {
         _check(_api._join(_handle, w, welcome.length, t, ratchetTree.length));
       } finally {
-        calloc.free(t);
+        _releaseInput(t, ratchetTree.length);
       }
     } finally {
-      calloc.free(w);
+      _releaseInput(w, welcome.length);
     }
   }
 
@@ -201,7 +208,7 @@ class MlsSession {
     } finally {
       if (out.ref.ptr != nullptr) _api._freeBuffer(out);
       calloc.free(out);
-      calloc.free(input);
+      _releaseInput(input, inputBytes.length);
     }
   }
 
