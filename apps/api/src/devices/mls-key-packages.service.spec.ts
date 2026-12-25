@@ -3,6 +3,7 @@ import { MlsKeyPackagesService } from './mls-key-packages.service';
 
 describe('MlsKeyPackagesService', () => {
   const tx = {
+    $queryRaw: jest.fn(),
     device: { findFirst: jest.fn() },
     mlsKeyPackage: {
       deleteMany: jest.fn(),
@@ -22,6 +23,7 @@ describe('MlsKeyPackagesService', () => {
     jest.clearAllMocks();
     service = new MlsKeyPackagesService(prisma as never);
     tx.device.findFirst.mockResolvedValue({ id: 'device-1' });
+    tx.$queryRaw.mockResolvedValue([{ id: 'device-1' }]);
     tx.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
     tx.mlsKeyPackage.createMany.mockResolvedValue({ count: 1 });
     prisma.mlsKeyPackage.findFirst.mockResolvedValue(null);
@@ -94,6 +96,21 @@ describe('MlsKeyPackagesService', () => {
     }));
     expect(result.keyPackage).toBe(Buffer.from('opaque-public-package').toString('base64'));
     expect(result.deviceId).toBe('peer-device');
+  });
+
+
+  it('does not consume a KeyPackage if its device or installation cannot be locked active', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-1',
+      deviceId: 'peer-device',
+      packageHash: '8'.repeat(64),
+      serializedPackage: Buffer.from('opaque-public-package'),
+    });
+    tx.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(tx.mlsKeyPackage.updateMany).not.toHaveBeenCalled();
   });
 
   it('rejects a package already claimed concurrently', async () => {

@@ -56,7 +56,7 @@ export class MlsKeyPackagesService {
     const user = await this.prisma.user.findUnique({ where: { username }, select: { id: true } });
     if (!user) throw new NotFoundException('User not found');
 
-    const readExisting = async (client: PrismaService) => client.mlsKeyPackage.findFirst({
+    const readExisting = async (client: PrismaService | Prisma.TransactionClient) => client.mlsKeyPackage.findFirst({
       where: { claimedByUserId: requesterUserId, claimId },
       select: {
         id: true, deviceId: true, packageHash: true, serializedPackage: true,
@@ -77,11 +77,22 @@ export class MlsKeyPackagesService {
         keyPackage: Buffer.from(record.serializedPackage).toString('base64'),
       };
     };
-    const recover = async () => {
-      const prior = await readExisting(this.prisma);
+    const recover = async () => this.prisma.$transaction(async (tx) => {
+      const prior = await readExisting(tx);
       if (!prior) return null;
+      const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
+        FROM "Device" d
+        INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
+        WHERE d."id" = ${prior.deviceId}::uuid
+          AND d."userId" = ${user.id}::uuid
+          AND d."revokedAt" IS NULL
+          AND i."revokedAt" IS NULL
+        FOR SHARE OF d, i`;
+      if (activeDevice.length === 0) {
+        throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
+      }
       return toResult(prior);
-    };
+    });
 
     const prior = await recover();
     if (prior) return prior;
@@ -98,6 +109,20 @@ export class MlsKeyPackagesService {
           select: { id: true, deviceId: true, serializedPackage: true, packageHash: true },
         });
         if (!candidate) throw new NotFoundException('No available MLS KeyPackage for this user');
+
+        // Hold the source device and installation active until the one-time
+        // package claim commits. A concurrent revocation must wait.
+        const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
+          FROM "Device" d
+          INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
+          WHERE d."id" = ${candidate.deviceId}::uuid
+            AND d."userId" = ${user.id}::uuid
+            AND d."revokedAt" IS NULL
+            AND i."revokedAt" IS NULL
+          FOR SHARE OF d, i`;
+        if (activeDevice.length === 0) {
+          throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
+        }
 
         const claimed = await tx.mlsKeyPackage.updateMany({
           where: {
