@@ -475,4 +475,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![47]).unwrap(); store.commit_group_state(&id,0,b"v1",b"first").unwrap(); assert_eq!(store.commit_group_state(&id,8,b"v2",b"new-marker").unwrap(),StoreCommitResult::RevisionConflict); assert!(!store.has_processed_envelope(&id,b"new-marker").unwrap());
     }
 
+    #[test]
+    fn commit_state_preserves_group_isolation() {
+        let store=MemoryStore::default(); let a=MlsGroupId::new(vec![48]).unwrap(); let b=MlsGroupId::new(vec![49]).unwrap(); store.commit_group_state(&a,0,b"alpha",b"alpha-event").unwrap(); store.commit_group_state(&b,0,b"beta",b"beta-event").unwrap(); assert_eq!(store.load_group(&a).unwrap().unwrap().serialized_state(),b"alpha"); assert_eq!(store.load_group(&b).unwrap().unwrap().serialized_state(),b"beta");
+    }
+
 }
