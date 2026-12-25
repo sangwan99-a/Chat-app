@@ -1053,7 +1053,7 @@ class _InstallationsPageState extends State<InstallationsPage> {
           }
           final items = snapshot.data![0] as List<Map<String, dynamic>>;
           final currentId = snapshot.data![1] as String;
-          if (items.isEmpty && devices.isEmpty) {
+          if (items.isEmpty) {
             return const Center(child: Text('No active installations found.'));
           }
           return RefreshIndicator(
