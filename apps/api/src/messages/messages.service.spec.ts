@@ -192,6 +192,26 @@ describe('MessagesService', () => {
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
+  it('does not return history when membership ends before the read lock is acquired', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.list(userId, conversationId)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.findMany).not.toHaveBeenCalled();
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+  });
+
+  it('does not return pinned messages after membership ends', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.listPinned(userId, conversationId)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.findMany).not.toHaveBeenCalled();
+  });
+
+  it('does not search messages after membership ends', async () => {
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.searchMessages(userId, conversationId, 'hello'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.findMany).not.toHaveBeenCalled();
+  });
+
   it('advances the private read cursor when loading the latest visible page', async () => {
     const createdAt = new Date('2026-12-25T10:00:00.000Z');
     prisma.message.findMany.mockResolvedValue([
