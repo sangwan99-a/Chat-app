@@ -44,20 +44,33 @@ describe('security-sensitive request DTO boundaries', () => {
     expect((await validate(dto)).map((error) => error.property)).toContain('payload');
   });
 
-  it('rejects case-insensitive duplicate participants and group invitees', async () => {
-    const direct = Object.assign(new CreateConversationDto(), {
-      type: 'DIRECT', participantUsernames: ['Alice', 'alice'],
+  it('accepts valid participant and invitee username arrays', async () => {
+    const create = Object.assign(new CreateConversationDto(), {
+      type: 'DIRECT', participantUsernames: ['Alice_1'],
     });
-    const add = Object.assign(new AddGroupMembersDto(), { usernames: ['Bob', 'bob'] });
-    expect((await validate(direct)).map((error) => error.property)).toContain('participantUsernames');
-    expect((await validate(add)).map((error) => error.property)).toContain('usernames');
+    const add = Object.assign(new AddGroupMembersDto(), { usernames: ['Bob_2', 'carol'] });
+    expect(await validate(create)).toHaveLength(0);
+    expect(await validate(add)).toHaveLength(0);
+  });
+
+  it('rejects invalid usernames, case-insensitive duplicates and oversized lists', async () => {
+    const invalid = Object.assign(new CreateConversationDto(), {
+      type: 'DIRECT', participantUsernames: ['valid_user', 'bad username'],
+    });
+    const duplicate = Object.assign(new AddGroupMembersDto(), { usernames: ['Bob', 'bob'] });
+    const oversized = Object.assign(new AddGroupMembersDto(), {
+      usernames: Array.from({ length: 100 }, (_, index) => 'user_' + index),
+    });
+    expect((await validate(invalid)).map((error) => error.property)).toContain('participantUsernames');
+    expect((await validate(duplicate)).map((error) => error.property)).toContain('usernames');
+    expect((await validate(oversized)).map((error) => error.property)).toContain('usernames');
   });
 
   it('rejects whitespace-only conversation and group titles', async () => {
     const create = Object.assign(new CreateConversationDto(), {
       type: 'GROUP', title: '   ', participantUsernames: ['alice'],
     });
-    const update = Object.assign(new UpdateGroupDto(), { title: ' \t ' });
+    const update = Object.assign(new UpdateGroupDto(), { title: ' \\t ' });
     expect((await validate(create)).map((error) => error.property)).toContain('title');
     expect((await validate(update)).map((error) => error.property)).toContain('title');
   });

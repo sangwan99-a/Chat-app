@@ -17,8 +17,8 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, UUID route validation, and recoverable expired-upload cleanup.
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
 - [x] API container uses a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and a bounded temporary filesystem.
-- [x] API validates configuration before opening its listener and supports graceful SIGTERM/SIGINT shutdown hooks.
-- [x] API DTOs reject whitespace-only messages, edits, profile names, search queries, auth identifiers, installation/device labels, and conversation/group titles.
+- [x] API validates security-sensitive runtime configuration before opening its listener, loads local environment files before validation, and supports graceful SIGTERM/SIGINT shutdown hooks.
+- [x] API DTOs reject whitespace-only messages, edits, profile names, search queries, auth identifiers, installation/device labels, and conversation/group titles; participant arrays validate each username and enforce uniqueness/size limits.
 - [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
 
 ## Explicitly not in this MVP

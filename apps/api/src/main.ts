@@ -4,6 +4,10 @@ import { AppModule } from './app.module';
 import { privateNoStore } from './security/private-no-store.middleware';
 import { loadRuntimeConfig } from './security/runtime-config';
 
+// Load the same local .env file before fail-fast validation that ConfigModule
+// would otherwise load only after Nest creates the application.
+require('dotenv').config();
+
 async function bootstrap() {
   // Fail fast on invalid secrets, CORS origins or production storage settings
   // before opening database and Redis connections through Nest modules.
