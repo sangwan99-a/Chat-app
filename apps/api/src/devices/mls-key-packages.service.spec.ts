@@ -13,6 +13,7 @@ describe('MlsKeyPackagesService', () => {
   };
   const prisma = {
     user: { findUnique: jest.fn() },
+    mlsKeyPackage: { findFirst: jest.fn() },
     $transaction: jest.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
   };
   let service: MlsKeyPackagesService;
@@ -23,6 +24,7 @@ describe('MlsKeyPackagesService', () => {
     tx.device.findFirst.mockResolvedValue({ id: 'device-1' });
     tx.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
     tx.mlsKeyPackage.createMany.mockResolvedValue({ count: 1 });
+    prisma.mlsKeyPackage.findFirst.mockResolvedValue(null);
   });
 
   it('publishes only bounded canonical public KeyPackages for an active installation', async () => {
@@ -78,7 +80,7 @@ describe('MlsKeyPackagesService', () => {
     });
     tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 1 });
 
-    const result = await service.claimForUser('peer');
+    const result = await service.claimForUser('peer', 'requester-1', 'claim_token_01');
     expect(tx.mlsKeyPackage.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: 'package-1', consumedAt: null }),
       data: expect.objectContaining({ consumedAt: expect.any(Date) }),
@@ -102,6 +104,35 @@ describe('MlsKeyPackagesService', () => {
     });
     tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.claimForUser('peer')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+
+  it('recovers the same KeyPackage when a requester retries a completed claim', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    prisma.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-1',
+      deviceId: 'peer-device',
+      packageHash: 'c'.repeat(64),
+      serializedPackage: Buffer.from('opaque-public-package'),
+      device: { userId: 'peer-user' },
+    });
+    const result = await service.claimForUser('peer', 'requester-1', 'claim_token_01');
+    expect(result.packageId).toBe('package-1');
+    expect(result.keyPackage).toBe(Buffer.from('opaque-public-package').toString('base64'));
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not let a requester reuse a claim ID for a different recipient', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'another-user' });
+    prisma.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-1',
+      deviceId: 'peer-device',
+      packageHash: 'd'.repeat(64),
+      serializedPackage: Buffer.from('opaque-public-package'),
+      device: { userId: 'peer-user' },
+    });
+    await expect(service.claimForUser('other', 'requester-1', 'claim_token_01'))
+      .rejects.toBeInstanceOf(ConflictException);
   });
 
   it('returns not found when the user has no unclaimed package', async () => {
