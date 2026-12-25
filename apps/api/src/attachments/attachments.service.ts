@@ -16,6 +16,10 @@ const MAX_OBJECT_BYTES = 25 * 1024 * 1024;
 const USER_QUOTA_BYTES = 500 * 1024 * 1024;
 const UPLOAD_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_TTL_SECONDS = 5 * 60;
+// Deliberately immutable: an environment variable alone must never activate
+// attachment transfer before the reviewed MLS engine and client pipeline ship.
+// Change only in the same reviewed release that satisfies every E2EE gate.
+export const E2EE_PRODUCTION_RELEASE_APPROVED = false;
 
 @Injectable()
 export class AttachmentsService {
@@ -30,7 +34,8 @@ export class AttachmentsService {
   }
 
   private assertEnabled(): void {
-    if (this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true' ||
+    if (!E2EE_PRODUCTION_RELEASE_APPROVED ||
+        this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true' ||
         this.config.get<string>('E2EE_PRODUCTION_READY') !== 'true') {
       throw new ServiceUnavailableException(
         'Encrypted attachments require both the storage switch and the independently validated E2EE production release gate.',
