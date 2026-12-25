@@ -129,166 +129,29 @@ export class MessagesService {
     }
   }
 
-  async send(userId: string, installationId: string, conversationId: string, dto: SendMessageDto) {
-    // Buffer.from is permissive: reject malformed/non-canonical Base64 and
-    // oversized envelopes before any database lookup or write.
-    const ciphertext = Buffer.from(dto.ciphertext, 'base64');
-    if (ciphertext.length === 0 || ciphertext.length > MAX_MLS_APPLICATION_ENVELOPE_BYTES ||
-        ciphertext.toString('base64') !== dto.ciphertext) {
-      throw new BadRequestException('MLS ciphertext must be canonical Base64 and no larger than 256 KiB.');
-    }
-    if (dto.protocolVersion !== 1) {
-      throw new BadRequestException('Unsupported MLS application envelope version.');
+  async send(userId: string, conversationId: string, dto: SendMessageDto) {
+    const content = dto.content.trim();
+    if (!content || content.length > 4000) {
+      throw new BadRequestException('Message must contain 1 to 4000 characters.');
     }
     const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
-    const device = await this.prisma.device.findFirst({
-      where: { id: dto.senderDeviceId, userId, installationId, revokedAt: null },
-      select: { id: true },
-    });
-    if (!device) throw new ForbiddenException('An active device linked to this installation is required');
+    const contentBytes = Buffer.from(content, 'utf8');
 
     try {
-      const message = await this.prisma.$transaction(async (tx) => {
-        // Hold a shared lock on this sender's active membership until the
-        // insert commits. A concurrent leave/removal updates this same row and
-        // must wait; unrelated members can still send concurrently.
-        const activeMembership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+      return await this.prisma.$transaction(async (tx) => {
+        // Keep membership active for the duration of the insert.
+        const active = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
           WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
             AND "leftAt" IS NULL FOR SHARE`;
-        if (activeMembership.length === 0) {
+        if (active.length === 0) {
           throw new ForbiddenException('You are not an active member of this conversation');
         }
-
-        // Device and installation revocation both lock the account row
-        // before changing their child rows. Acquire the same account lock first
-        // or a send could hold Device while revocation holds User (deadlock).
-        const peer = membership.conversation.type === 'DIRECT'
-          ? await tx.membership.findFirst({
-              where: { conversationId, userId: { not: userId }, leftAt: null },
-              select: { userId: true },
-            })
-          : null;
-        if (peer) {
-          await tx.$queryRaw`SELECT "id" FROM "User"
-            WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-            ORDER BY "id" FOR SHARE`;
-        } else {
-          await tx.$queryRaw`SELECT "id" FROM "User"
-            WHERE "id" = ${userId}::uuid FOR SHARE`;
-        }
-
-        const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
-          WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
-            AND "revokedAt" IS NULL FOR SHARE`;
-        if (activeInstallation.length === 0) {
-          throw new ForbiddenException('An active client installation is required');
-        }
-
-        const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
-          WHERE "id" = ${device.id}::uuid AND "userId" = ${userId}::uuid
-            AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
-          FOR SHARE`;
-        if (activeDevice.length === 0) {
-          throw new ForbiddenException('An active device linked to this installation is required');
-        }
-
-        if (peer) {
-          const block = await tx.userBlock.findFirst({
-            where: { OR: [
-              { blockerId: userId, blockedId: peer.userId },
-              { blockerId: peer.userId, blockedId: userId },
-            ] },
-            select: { id: true },
+        if (membership.conversation.type === 'DIRECT') {
+          const peer = await tx.membership.findFirst({
+            where: { conversationId, userId: { not: userId }, leftAt: null },
+            select: { userId: true },
           });
-          if (block) {
-            throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
-          }
-        }
-
-        const existing = await tx.message.findUnique({
-          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-          select: {
-            id: true, conversationId: true, createdAt: true, kind: true,
-            senderDeviceId: true, protocolVersion: true, ciphertext: true,
-          },
-        });
-        if (existing) {
-          const sameRequest = existing.conversationId === conversationId &&
-            existing.senderDeviceId === dto.senderDeviceId &&
-            existing.kind === dto.kind &&
-            existing.protocolVersion === dto.protocolVersion &&
-            Buffer.from(existing.ciphertext).equals(ciphertext);
-          if (!sameRequest) {
-            throw new ConflictException('Client message ID has already been used for different content.');
-          }
-          return { message: existing, duplicate: true };
-        }
-
-        const created = await tx.message.create({
-          data: {
-            conversationId,
-            senderId: userId,
-            senderDeviceId: device.id,
-            clientMessageId: dto.clientMessageId,
-            kind: dto.kind as MessageKind,
-            ciphertext,
-            protocolVersion: dto.protocolVersion,
-          },
-          select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },
-        });
-        await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
-        await tx.outboxEvent.create({
-          data: {
-            eventType: 'message:new',
-            aggregateId: conversationId,
-            payload: { ...created, clientMessageId: dto.clientMessageId, ciphertext: dto.ciphertext },
-          },
-        });
-        return { message: created, duplicate: false };
-      });
-      return message;
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const duplicate = await this.prisma.$transaction(async (tx) => {
-          // The competing insert may have committed after our first device
-          // check. Re-authorize this recovery under the same locks as a send
-          // before returning the winner's stored ciphertext.
-          const activeMembership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
-            WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
-              AND "leftAt" IS NULL FOR SHARE`;
-          if (activeMembership.length === 0) {
-            throw new ForbiddenException('You are not an active member of this conversation');
-          }
-          // Keep the same account -> installation -> device lock order as
-          // the primary send path and the device/installation revocation paths.
-          const peer = membership.conversation.type === 'DIRECT'
-            ? await tx.membership.findFirst({
-                where: { conversationId, userId: { not: userId }, leftAt: null },
-                select: { userId: true },
-              })
-            : null;
-          if (peer) {
-            await tx.$queryRaw`SELECT "id" FROM "User"
-              WHERE "id" IN (${userId}::uuid, ${peer.userId}::uuid)
-              ORDER BY "id" FOR SHARE`;
-          } else {
-            await tx.$queryRaw`SELECT "id" FROM "User"
-              WHERE "id" = ${userId}::uuid FOR SHARE`;
-          }
-          const activeInstallation = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "ClientInstallation"
-            WHERE "id" = ${installationId}::uuid AND "userId" = ${userId}::uuid
-              AND "revokedAt" IS NULL FOR SHARE`;
-          if (activeInstallation.length === 0) {
-            throw new ForbiddenException('An active client installation is required');
-          }
-          const activeDevice = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Device"
-            WHERE "id" = ${dto.senderDeviceId}::uuid AND "userId" = ${userId}::uuid
-              AND "installationId" = ${installationId}::uuid AND "revokedAt" IS NULL
-            FOR SHARE`;
-          if (activeDevice.length === 0) {
-            throw new ForbiddenException('An active device linked to this installation is required');
-          }
           if (peer) {
             const block = await tx.userBlock.findFirst({
               where: { OR: [
@@ -297,27 +160,55 @@ export class MessagesService {
               ] },
               select: { id: true },
             });
-            if (block) {
-              throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
-            }
+            if (block) throw new ForbiddenException('Messaging is unavailable because one user has blocked the other.');
           }
-          return tx.message.findUnique({
-            where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-            select: {
-              id: true, conversationId: true, createdAt: true, kind: true,
-              senderDeviceId: true, protocolVersion: true, ciphertext: true,
-            },
-          });
-        });
-        if (duplicate &&
-            duplicate.conversationId === conversationId &&
-            duplicate.senderDeviceId === dto.senderDeviceId &&
-            duplicate.kind === dto.kind &&
-            duplicate.protocolVersion === dto.protocolVersion &&
-            Buffer.from(duplicate.ciphertext).equals(ciphertext)) {
-          return { message: duplicate, duplicate: true };
         }
-        throw new ConflictException('Client message ID has already been used for different content.');
+
+        const existing = await tx.message.findUnique({
+          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+          select: { id: true, conversationId: true, senderId: true, kind: true, ciphertext: true, createdAt: true },
+        });
+        if (existing) {
+          const same = existing.conversationId === conversationId &&
+            existing.kind === 'TEXT' && Buffer.from(existing.ciphertext).equals(contentBytes);
+          if (!same) throw new ConflictException('This message ID has already been used.');
+          return { message: { ...existing, content }, duplicate: true };
+        }
+
+        const created = await tx.message.create({
+          data: {
+            conversationId,
+            senderId: userId,
+            clientMessageId: dto.clientMessageId,
+            kind: 'TEXT',
+            // Kept as Bytes in the existing schema to avoid a risky data migration;
+            // these bytes are UTF-8 plaintext for the non-E2EE MVP.
+            ciphertext: contentBytes,
+            protocolVersion: 0,
+          },
+          select: { id: true, conversationId: true, senderId: true, kind: true, createdAt: true },
+        });
+        await tx.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+        await tx.outboxEvent.create({
+          data: {
+            eventType: 'message:new',
+            aggregateId: conversationId,
+            payload: { ...created, clientMessageId: dto.clientMessageId, content },
+          },
+        });
+        return { message: { ...created, clientMessageId: dto.clientMessageId, content }, duplicate: false };
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.prisma.message.findUnique({
+          where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
+          select: { id: true, conversationId: true, senderId: true, kind: true, ciphertext: true, createdAt: true },
+        });
+        if (existing && existing.conversationId === conversationId &&
+            existing.kind === 'TEXT' && Buffer.from(existing.ciphertext).equals(contentBytes)) {
+          return { message: { ...existing, content }, duplicate: true };
+        }
+        throw new ConflictException('This message ID has already been used.');
       }
       throw error;
     }
@@ -533,7 +424,7 @@ export class MessagesService {
         ...message,
         // Tombstones are metadata-only, even if legacy or inconsistent rows still
         // contain auxiliary data. Never serialize deleted content or activity.
-        ciphertext: message.deletedAt ? '' : Buffer.from(message.ciphertext).toString('base64'),
+        content: message.deletedAt ? '' : Buffer.from(message.ciphertext).toString('utf8'),
         receipts: message.deletedAt ? [] : message.receipts,
         reactions: message.deletedAt ? [] : message.reactions,
         pinnedAt: message.deletedAt ? null : message.pinnedAt,

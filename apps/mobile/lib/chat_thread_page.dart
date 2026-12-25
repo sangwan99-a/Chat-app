@@ -50,6 +50,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   bool _pickingAttachment = false;
   bool _draftLoaded = false;
   bool _draftBusy = false;
+  bool _sending = false;
   String? _draftError;
   Timer? _draftSaveTimer;
   Future<void> _draftWriteQueue = Future<void>.value();
@@ -88,7 +89,6 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
       final profile = await widget.api.me();
       _currentUserId = (profile['user'] as Map<String, dynamic>?)?['id'] as String?;
       await _loadPeerBlockState();
-      await _refreshPeerIdentityStatuses();
       final page = await widget.api.messagesPage(_conversationId);
       await _refreshPinnedMessages();
       if (mounted) setState(() {
@@ -466,6 +466,29 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     unawaited(_markIncomingRead([message]));
   }
 
+  Future<void> _sendMessage() async {
+    final content = _draftController.text.trim();
+    if (_sending || content.isEmpty || content.length > 4000) return;
+    setState(() => _sending = true);
+    try {
+      final message = await widget.api.sendMessage(
+        conversationId: _conversationId,
+        content: content,
+      );
+      if (!mounted) return;
+      _appendMessage(message);
+      _draftController.clear();
+      await _enqueueDraftWrite('');
+      if (mounted) setState(() => _draftError = null);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Message could not be sent: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
   Future<void> _loadOlder() async {
     if (_loadingMore || _messages.isEmpty) return;
     final cursor = _messages.first['id'] as String?;
@@ -517,7 +540,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
       case 'VIDEO': return 'Video attachment';
       case 'AUDIO': return 'Audio attachment';
       case 'FILE': return 'File attachment';
-      default: return 'Message envelope';
+      default: return 'Message';
     }
   }
 
@@ -941,21 +964,10 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
               ),
             ),
           ),
-        _buildPeerIdentityPanel(theme),
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer,
-            borderRadius: BorderRadius.circular(14)),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Icon(Icons.shield_outlined, color: theme.colorScheme.onSecondaryContainer),
-            const SizedBox(width: 10),
-            Expanded(child: Text(
-              'Message content stays hidden because production MLS encryption is not enabled yet. Fingerprint comparison does not enable encryption, and the API cannot prove that payloads are ciphertext.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSecondaryContainer))),
-          ]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text('Messages are stored on the server and are not end-to-end encrypted.',
+            style: theme.textTheme.labelSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ),
         Expanded(child: FutureBuilder<List<Map<String, dynamic>>>(
           future: _history,
@@ -1001,7 +1013,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                       Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(message['deletedAt'] != null ? 'Message deleted' : _kindLabel(message['kind']),
                           style: const TextStyle(fontWeight: FontWeight.w600)),
-                        if (message['deletedAt'] == null) Text('Content unavailable · $time',
+                        if (message['deletedAt'] == null) Text('${message['content'] ?? 'Message'} · $time',
                           style: theme.textTheme.labelSmall),
                         if (message['pinnedAt'] != null) Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.push_pin, size: 13, color: theme.colorScheme.primary),
@@ -1051,7 +1063,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             Row(children: [
               const Icon(Icons.lock_outline_rounded, size: 16),
               const SizedBox(width: 6),
-              Expanded(child: Text('Private local draft · auto-saves on this device',
+              Expanded(child: Text('Chat message · drafts auto-save on this device',
                 style: theme.textTheme.labelMedium)),
               TextButton(
                 onPressed: !_draftLoaded || _draftBusy || _draftController.text.isEmpty ? null : _clearDraft,
@@ -1092,7 +1104,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
               maxLines: 3,
               maxLength: 4000,
               decoration: InputDecoration(
-                hintText: _draftLoaded ? 'Write a draft on this device…' : 'Loading secure draft…',
+                hintText: _draftLoaded ? 'Message…' : 'Loading…',
                 counterText: '',
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1114,10 +1126,20 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             ]),
             if (_selectedAttachment != null) Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('File selected locally. Encrypted upload is unavailable until E2EE is ready.',
+              child: Text('File attachments are not available in this MVP.',
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
-            Text('Sending stays disabled until end-to-end encryption and device verification are complete.',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Row(children: [
+              const Spacer(),
+              FilledButton.icon(
+                onPressed: !_draftLoaded || _sending || _draftController.text.trim().isEmpty
+                    ? null : _sendMessage,
+                icon: _sending
+                    ? const SizedBox(width: 16, height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.send_rounded),
+                label: Text(_sending ? 'Sending…' : 'Send'),
+              ),
+            ]),
           ]),
         )),
       ]),

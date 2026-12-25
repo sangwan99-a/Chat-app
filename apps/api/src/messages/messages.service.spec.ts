@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { MessagesService } from './messages.service';
 
 describe('MessagesService', () => {
@@ -37,50 +37,42 @@ describe('MessagesService', () => {
     service = new MessagesService(prisma);
   });
 
-  it('rejects an application envelope larger than 256 KiB before database access', async () => {
-    const oversized = { ...dto, ciphertext: Buffer.alloc(256 * 1024 + 1, 0x5a).toString('base64') };
-    await expect(service.send(userId, 'installation-1', conversationId, oversized))
-      .rejects.toBeInstanceOf(BadRequestException);
+  it('stores a plain text message and emits a realtime outbox event', async () => {
+    const saved = { id: 'message-1', conversationId, senderId: userId, kind: 'TEXT', createdAt: new Date() };
+    prisma.message.create.mockResolvedValue(saved);
+    const result = await service.send(userId, conversationId, {
+      clientMessageId: 'client-message-123', kind: 'TEXT', content: 'Hello there',
+    });
+    expect(result).toMatchObject({ duplicate: false, message: { id: 'message-1', content: 'Hello there' } });
+    expect(prisma.message.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ ciphertext: Buffer.from('Hello there'), protocolVersion: 0 }),
+    }));
+    expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ eventType: 'message:new', payload: expect.objectContaining({ content: 'Hello there' }) }),
+    }));
+  });
+
+  it('rejects empty message content before database access', async () => {
+    await expect(service.send(userId, conversationId, {
+      clientMessageId: 'client-message-123', kind: 'TEXT', content: '   ',
+    })).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.membership.findFirst).not.toHaveBeenCalled();
-    expect(prisma.device.findFirst).not.toHaveBeenCalled();
   });
 
-  it('accepts the exact 256 KiB transport boundary during preflight validation', async () => {
-    const exact = { ...dto, ciphertext: Buffer.alloc(256 * 1024, 0x5a).toString('base64') };
-    // Continue far enough to prove the byte limit itself accepts the boundary.
-    // The controller intentionally remains fail-closed; this service test uses
-    // the dormant path only and mocks its authorization/persistence dependencies.
-    prisma.membership.findFirst.mockResolvedValue({
-      id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'GROUP' },
-    });
-    prisma.message.create.mockResolvedValue({ id: 'message-at-limit' });
-    await expect(service.send(userId, 'installation-1', conversationId, exact))
-      .resolves.toMatchObject({ message: { id: 'message-at-limit' }, duplicate: false });
-  });
-
-  it('rejects message submissions from users outside the conversation', async () => {
+  it('rejects messages from users outside a conversation', async () => {
     prisma.membership.findFirst.mockResolvedValue(null);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.device.findFirst).not.toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
+    await expect(service.send(userId, conversationId, {
+      clientMessageId: 'client-message-123', kind: 'TEXT', content: 'Hello',
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.create).not.toHaveBeenCalled();
   });
 
-  it('rejects new messages in an existing direct conversation after either user blocks the other', async () => {
+  it('rejects direct messages when either participant has blocked the other', async () => {
     prisma.userBlock.findFirst.mockResolvedValue({ id: 'block-1' });
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-
-    expect(prisma.userBlock.findFirst).toHaveBeenCalledWith({
-      where: { OR: [
-        { blockerId: userId, blockedId: 'peer-1' },
-        { blockerId: 'peer-1', blockedId: userId },
-      ] },
-      select: { id: true },
-    });
-    expect(prisma.message.findUnique).not.toHaveBeenCalled();
-    expect(prisma.device.findFirst).not.toHaveBeenCalled();
+    await expect(service.send(userId, conversationId, {
+      clientMessageId: 'client-message-123', kind: 'TEXT', content: 'Hello',
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.create).not.toHaveBeenCalled();
   });
 
   it('rejects new reactions in a direct conversation after either participant blocks the other', async () => {
@@ -136,297 +128,6 @@ describe('MessagesService', () => {
 
     expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-  it('does not apply personal blocks to group conversations', async () => {
-    prisma.membership.findFirst.mockResolvedValue({
-      id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'GROUP' },
-    });
-    const saved = { id: 'group-message', conversationId, senderId: userId, senderDeviceId: deviceId,
-      kind: 'TEXT', protocolVersion: 1, createdAt: new Date() };
-    prisma.message.create.mockResolvedValue(saved);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .resolves.toEqual({ message: saved, duplicate: false });
-    expect(prisma.userBlock.findFirst).not.toHaveBeenCalled();
-    const lockStatements = prisma.$queryRaw.mock.calls.map(([parts]: any[]) => parts.join(' '));
-    expect(lockStatements[0]).toContain('"Membership"');
-    expect(lockStatements[1]).toContain('"User"');
-    expect(lockStatements[1]).toContain('FOR SHARE');
-  });
-
-  it('requires an active device linked to the authenticated installation', async () => {
-    prisma.device.findFirst.mockResolvedValue(null);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto)).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.device.findFirst).toHaveBeenCalledWith({
-      where: { id: deviceId, userId, installationId: 'installation-1', revokedAt: null },
-      select: { id: true },
-    });
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
-
-  it('rejects a send when membership is removed after the preflight check', async () => {
-    prisma.$queryRaw.mockResolvedValueOnce([]);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-  it('rechecks direct-chat blocks inside the send transaction', async () => {
-    prisma.userBlock.findFirst
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ id: 'block-created-during-send' });
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-
-    expect(prisma.userBlock.findFirst).toHaveBeenCalledTimes(2);
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects a send when the installation is revoked before the transactional recheck', async () => {
-    prisma.$queryRaw
-      .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'user-1' }])
-      .mockResolvedValueOnce([]);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects a send when the device is revoked before the transactional recheck', async () => {
-    prisma.$queryRaw
-      .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'user-1' }])
-      .mockResolvedValueOnce([{ id: 'installation-1' }])
-      .mockResolvedValueOnce([]);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-    expect(prisma.message.create).not.toHaveBeenCalled();
-    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-  it('stores the message and updates conversation activity in one transaction', async () => {
-    const saved = {
-      id: 'message-1',
-      conversationId,
-      senderId: userId,
-      senderDeviceId: deviceId,
-      kind: 'TEXT',
-      protocolVersion: 1,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-    };
-    const tx = {
-      message: { create: jest.fn().mockResolvedValue(saved), findUnique: jest.fn().mockResolvedValue(null) },
-      conversation: { update: jest.fn().mockResolvedValue({}) },
-      outboxEvent: { create: jest.fn().mockResolvedValue({}) },
-      membership: {
-        findMany: jest.fn().mockResolvedValue([]),
-        findFirst: jest.fn().mockResolvedValue({ userId: 'peer-1' }),
-      },
-      userBlock: { findFirst: jest.fn().mockResolvedValue(null) },
-      $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked-row' }]),
-    };
-    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
-
-    const result = await service.send(userId, 'installation-1', conversationId, dto);
-
-    expect(result).toEqual({ message: saved, duplicate: false });
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
-    const lockStatements = tx.$queryRaw.mock.calls.map(([parts]) => parts.join(' '));
-    expect(lockStatements[0]).toContain('"Membership"');
-    expect(lockStatements[1]).toContain('"User"');
-    expect(lockStatements[1]).toContain('FOR SHARE');
-    expect(lockStatements[2]).toContain('"ClientInstallation"');
-    expect(lockStatements[3]).toContain('"Device"');
-    expect(tx.message.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        conversationId,
-        senderId: userId,
-        senderDeviceId: deviceId,
-        ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-      }),
-    }));
-    expect(tx.conversation.update).toHaveBeenCalledWith({
-      where: { id: conversationId },
-      data: { updatedAt: expect.any(Date) },
-    });
-    expect(tx.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        eventType: 'message:new',
-        aggregateId: conversationId,
-        payload: expect.objectContaining({ id: 'message-1', ciphertext: dto.ciphertext }),
-      }),
-    }));
-  });
-
-  it('returns an existing message for an idempotent retry without republishing', async () => {
-    const existing = {
-      id: 'message-existing',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: 'TEXT',
-      senderDeviceId: dto.senderDeviceId,
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-    };
-    prisma.message.findUnique.mockResolvedValue(existing);
-
-    const result = await service.send(userId, 'installation-1', conversationId, dto);
-
-    expect(result).toEqual({ message: existing, duplicate: true });
-    expect(prisma.device.findFirst).toHaveBeenCalledWith({
-      where: { id: dto.senderDeviceId, userId, installationId: 'installation-1', revokedAt: null },
-      select: { id: true },
-    });
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-
-  it('does not return an idempotent retry if revocation wins after the preflight device lookup', async () => {
-    prisma.message.findUnique.mockResolvedValue({
-      id: 'message-existing',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: dto.kind,
-      senderDeviceId: dto.senderDeviceId,
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-    });
-    prisma.$queryRaw
-      .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'user-1' }])
-      .mockResolvedValueOnce([{ id: 'installation-1' }])
-      .mockResolvedValueOnce([]);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(prisma.message.findUnique).not.toHaveBeenCalled();
-  });
-
-  it('does not disclose a prior message to a revoked sender device on retry', async () => {
-    prisma.message.findUnique.mockResolvedValue({
-      id: 'message-existing',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: dto.kind,
-      senderDeviceId: dto.senderDeviceId,
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-    });
-    prisma.device.findFirst.mockResolvedValue(null);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.device.findFirst).toHaveBeenCalled();
-    expect(prisma.$transaction).not.toHaveBeenCalled();
-  });
-
-
-
-  it('recovers an identical message after a concurrent unique-key insert only after transactional reauthorization', async () => {
-    const saved = {
-      id: 'message-race-winner',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: dto.kind,
-      senderDeviceId: dto.senderDeviceId,
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-    };
-    prisma.message.findUnique.mockResolvedValueOnce(saved);
-    prisma.$transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
-      'Unique constraint failed',
-      { code: 'P2002', clientVersion: 'test' },
-    ));
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .resolves.toEqual({ message: saved, duplicate: true });
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-    const lockStatements = prisma.$queryRaw.mock.calls.map(([parts]: any[]) => parts.join(' '));
-    expect(lockStatements[0]).toContain('"Membership"');
-    expect(lockStatements[1]).toContain('"User"');
-    expect(lockStatements[1]).toContain('FOR SHARE');
-    expect(lockStatements[2]).toContain('"ClientInstallation"');
-    expect(lockStatements[3]).toContain('"Device"');
-  });
-
-  it('does not recover a concurrent message after the sender device is revoked', async () => {
-    const saved = {
-      id: 'message-race-winner',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: dto.kind,
-      senderDeviceId: dto.senderDeviceId,
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-    };
-    prisma.message.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(saved);
-    prisma.$transaction.mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError(
-      'Unique constraint failed',
-      { code: 'P2002', clientVersion: 'test' },
-    ));
-    prisma.$queryRaw
-      .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'user-1' }])
-      .mockResolvedValueOnce([{ id: 'installation-1' }])
-      .mockResolvedValueOnce([]);
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.message.findUnique).not.toHaveBeenCalled();
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
-  });
-
-  it('rejects reuse of a client message ID with different ciphertext', async () => {
-    prisma.message.findUnique.mockResolvedValue({
-      id: 'message-existing',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: 'TEXT',
-      senderDeviceId: dto.senderDeviceId,
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from('different-envelope'),
-    });
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ConflictException);
-    expect(prisma.device.findFirst).toHaveBeenCalled();
-    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects reuse of a client message ID from a different sender device', async () => {
-    prisma.message.findUnique.mockResolvedValue({
-      id: 'message-existing',
-      conversationId,
-      createdAt: new Date('2026-11-30T10:00:00.000Z'),
-      kind: 'TEXT',
-      senderDeviceId: 'another-device',
-      protocolVersion: dto.protocolVersion,
-      ciphertext: Buffer.from(dto.ciphertext, 'base64'),
-    });
-
-    await expect(service.send(userId, 'installation-1', conversationId, dto))
-      .rejects.toBeInstanceOf(ConflictException);
   });
 
   describe('deleteMessage', () => {
@@ -876,31 +577,4 @@ describe('MessagesService', () => {
       expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     });
   });
-  it('rejects non-canonical Base64 ciphertext before database access', async () => {
-    await expect(service.send(userId, 'installation-1', conversationId, {
-      ...dto,
-      ciphertext: 'YQ',
-    })).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
-    expect(prisma.message.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects oversized ciphertext before database access', async () => {
-    await expect(service.send(userId, 'installation-1', conversationId, {
-      ...dto,
-      ciphertext: Buffer.alloc(256 * 1024 + 1).toString('base64'),
-    })).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
-    expect(prisma.message.create).not.toHaveBeenCalled();
-  });
-
-  it('rejects unsupported application envelope versions before database access', async () => {
-    await expect(service.send(userId, 'installation-1', conversationId, {
-      ...dto,
-      protocolVersion: 2,
-    })).rejects.toBeInstanceOf(BadRequestException);
-    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
-    expect(prisma.message.create).not.toHaveBeenCalled();
-  });
-
 });
