@@ -38,6 +38,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   List<Map<String, dynamic>> _pinnedMessages = [];
   bool _loadingPinned = false;
   late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
+  late final SecurePendingMessageStore _pendingMessageStore = SecurePendingMessageStore();
   final TextEditingController _draftController = TextEditingController();
   bool _draftLoaded = false;
   bool _draftBusy = false;
@@ -610,9 +611,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         // The file is now referenced by a durable message; do not clean it up.
         reservedAttachmentId = null;
       } else {
-        message = await widget.api.sendMessage(
-          conversationId: _conversationId, content: content,
+        final retryId = await _pendingMessageStore.getOrCreate(
+          _conversationId, content,
         );
+        message = await widget.api.sendMessage(
+          conversationId: _conversationId,
+          content: content,
+          clientMessageId: retryId,
+        );
+        await _pendingMessageStore.clear(_conversationId);
       }
       if (!mounted) return;
       _appendMessage(message);

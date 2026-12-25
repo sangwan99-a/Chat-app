@@ -10,7 +10,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Flutter sign-out waits for an in-flight refresh rotation before revoking the current refresh session; concurrent sign-out callers share completion and realtime token retrieval rechecks sign-out state.
 - [x] Direct and group conversations with membership/role enforcement.
 - [x] Server-readable text message send and history APIs.
-- [x] Message idempotency and transactional outbox events; Flutter send API supports caller-retained retry IDs so uncertain sends can be retried without creating a second message.
+- [x] Message idempotency and transactional outbox events; Flutter persists and reuses secure retry IDs for unchanged text messages after uncertain sends.
 - [x] Socket.IO delivery, reconnect history reconciliation, and presence.
 - [x] Delivery/read receipts and private unread counters.
 - [x] Typing indicators with server-side membership/session checks, shared account-level rate limiting, and expiry.

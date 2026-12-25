@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 abstract interface class SecureKeyValueStore {
@@ -62,6 +64,58 @@ class SecureConversationDraftStore implements ConversationDraftStore {
   }
 
   @override
+  Future<void> clear(String conversationId) =>
+      _storage.delete(key: _key(conversationId));
+}
+
+
+/// Persists a retry identity before a text message is sent. Reuses the ID only
+/// while the exact normalized payload is unchanged, preventing accidental
+/// deduplication of a later edit to the draft.
+class SecurePendingMessageStore {
+  SecurePendingMessageStore({SecureKeyValueStore? storage})
+      : _storage = storage ??
+            _PlatformSecureKeyValueStore(const FlutterSecureStorage());
+
+  final SecureKeyValueStore _storage;
+
+  String _key(String conversationId) {
+    if (conversationId.trim().isEmpty) {
+      throw ArgumentError.value(conversationId, 'conversationId');
+    }
+    return 'chat.pending-message.$conversationId';
+  }
+
+  Future<String> getOrCreate(String conversationId, String payload) async {
+    if (payload.isEmpty || payload.length > 4000) {
+      throw ArgumentError.value(payload.length, 'payload');
+    }
+    final key = _key(conversationId);
+    final fingerprint = base64UrlEncode(utf8.encode(payload));
+    final existing = await _storage.read(key: key);
+    if (existing != null) {
+      try {
+        final record = jsonDecode(existing) as Map<String, dynamic>;
+        final id = record['id'];
+        if (record['payload'] == fingerprint && id is String &&
+            RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id)) {
+          return id;
+        }
+      } catch (_) {
+        // Replace corrupt local retry metadata with a fresh safe identifier.
+      }
+    }
+    final random = Random.secure();
+    final id = base64UrlEncode(
+      List<int>.generate(24, (_) => random.nextInt(256)),
+    ).replaceAll('=', '');
+    await _storage.write(key: key, value: jsonEncode({
+      'id': id,
+      'payload': fingerprint,
+    }));
+    return id;
+  }
+
   Future<void> clear(String conversationId) =>
       _storage.delete(key: _key(conversationId));
 }
