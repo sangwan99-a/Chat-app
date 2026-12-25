@@ -405,6 +405,12 @@ describe('MessagesService', () => {
       expect(result.messages[0]).not.toHaveProperty('ciphertext');
     });
 
+    it('does not display legacy version-one envelopes as plaintext', async () => {
+      prisma.message.findMany.mockResolvedValue([makeMessage('legacy-message', new Date())]);
+      const result = await service.list(userId, conversationId);
+      expect(result.messages[0].content).toBe('[Older encrypted message — content unavailable]');
+    });
+
     it('uses the message ID as a deterministic tie-breaker for equal timestamps', async () => {
       const cursorDate = new Date('2026-12-01T10:00:00.000Z');
       prisma.message.findFirst.mockResolvedValue({ id: '00000000-0000-4000-8000-000000000010', createdAt: cursorDate });
