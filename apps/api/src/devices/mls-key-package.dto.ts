@@ -1,4 +1,4 @@
-import { IsArray, ArrayMinSize, ArrayMaxSize, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsArray, ArrayMinSize, ArrayMaxSize, IsString, Matches, MaxLength, MinLength, Length } from 'class-validator';
 import { IsCanonicalBase64 } from '../security/canonical-base64.validator';
 
 export class PublishMlsKeyPackagesDto {

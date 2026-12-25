@@ -41,7 +41,16 @@ void main() {
       );
     });
 
-    test('accepts the exact 256 KiB application-message boundary', () {\n      final envelope = MlsApplicationEnvelope(\n        envelopeId: 'env_boundary',\n        protocolVersion: 1,\n        serializedMessage: Uint8List(maxMlsApplicationMessageBytes),\n      );\n      expect(envelope.serializedMessage, hasLength(maxMlsApplicationMessageBytes));\n    });\n\n    test('rejects unsupported versions and empty messages', () {
+    test('accepts the exact 256 KiB application-message boundary', () {
+      final envelope = MlsApplicationEnvelope(
+        envelopeId: 'env_boundary',
+        protocolVersion: 1,
+        serializedMessage: Uint8List(maxMlsApplicationMessageBytes),
+      );
+      expect(envelope.serializedMessage, hasLength(maxMlsApplicationMessageBytes));
+    });
+
+    test('rejects unsupported versions and empty messages', () {
       expect(
         () => MlsApplicationEnvelope(
           envelopeId: 'env_1',
@@ -104,7 +113,8 @@ void main() {
         throwsArgumentError,
       );
     });
-\n    test('rejects unsafe identifiers and missing attestation', () {
+
+    test('rejects unsafe identifiers and missing attestation', () {
       expect(
         () => MlsDeviceCredential(
           accountId: '../account',
@@ -155,7 +165,8 @@ void main() {
       throwsArgumentError,
     );
   });
-\n  group('MlsKeyPackageClaim', () {
+
+  group('MlsKeyPackageClaim', () {
     test('accepts only canonical bytes with a matching SHA-256 digest', () {
       final bytes = <int>[1, 2, 3];
       final claim = MlsKeyPackageClaim.fromJson({
@@ -207,7 +218,8 @@ void main() {
         throwsArgumentError,
       );
     });
-\n    test('defensively copies package bytes', () {
+
+    test('defensively copies package bytes', () {
       final bytes = Uint8List.fromList([1, 2, 3]);
       final claim = MlsKeyPackageClaim(
         deviceId: 'device_1',
@@ -288,7 +300,8 @@ void main() {
         throwsFormatException,
       );
     });
-\n    test('defensively copies payload bytes', () {
+
+    test('defensively copies payload bytes', () {
       final source = Uint8List.fromList([1, 2, 3]);
       final digest = sha256.convert(source).toString();
       final event = MlsRelayEvent(
@@ -350,7 +363,8 @@ void main() {
         throwsArgumentError,
       );
     });
-\n    test('requires next cursor to match the final returned event', () {
+
+    test('requires next cursor to match the final returned event', () {
       final event = MlsRelayEvent.fromJson(eventJson());
       expect(() => MlsRelayEventPage(
         events: [event],
