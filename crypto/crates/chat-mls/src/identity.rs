@@ -82,6 +82,11 @@ mod tests {
     }
 
     #[test]
+    fn accepts_key_package_at_exact_size_limit() {
+        assert!(validate_key_package_bytes(&vec![1; MAX_KEY_PACKAGE_BYTES]).is_ok());
+    }
+
+    #[test]
     fn accepts_identity_at_exact_size_limit() {
         let provider = OpenMlsRustCrypto::default();
         let (credential, _signer) = create_basic_credential(&provider, &vec![b'x'; MAX_IDENTITY_BYTES]).unwrap();
