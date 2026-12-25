@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
@@ -1280,6 +1281,80 @@ void main() {
       ),
       throwsA(isA<ChatApiException>()),
     );
+    api.dispose();
+  });
+
+  test('logout waits for an in-flight refresh and revokes the rotated token', () async {
+    final store = MemoryTokenStore()
+      ..token = 'expired-access'
+      ..refreshToken = 'refresh-old';
+    final refreshStarted = Completer<void>();
+    final releaseRefresh = Completer<void>();
+    final calls = <String>[];
+    final client = MockClient((request) async {
+      calls.add('${request.method} ${request.url.path}');
+      if (request.url.path == '/api/v1/protected') {
+        if (request.headers['authorization'] == 'Bearer expired-access') {
+          return jsonResponse(401, {'message': 'expired'});
+        }
+        return jsonResponse(200, {'ok': true});
+      }
+      if (request.url.path == '/api/v1/auth/refresh') {
+        refreshStarted.complete();
+        await releaseRefresh.future;
+        expect(jsonDecode(request.body), {'refreshToken': 'refresh-old'});
+        return jsonResponse(200, {
+          'accessToken': 'fresh-access',
+          'refreshToken': 'refresh-new',
+        });
+      }
+      if (request.url.path == '/api/v1/auth/logout') {
+        expect(jsonDecode(request.body), {'refreshToken': 'refresh-new'});
+        return jsonResponse(200, {'revoked': true});
+      }
+      throw StateError('Unexpected request: ${request.url}');
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final protectedRequest = api.me();
+    await refreshStarted.future;
+    final logout = api.logout();
+    releaseRefresh.complete();
+
+    await protectedRequest;
+    await logout;
+
+    expect(calls.where((call) => call.endsWith('/auth/refresh')), hasLength(1));
+    expect(calls.last, 'POST /api/v1/auth/logout');
+    expect(store.token, isNull);
+    expect(store.refreshToken, isNull);
+    api.dispose();
+  });
+
+  test('logout prevents a later 401 from starting another refresh', () async {
+    final store = MemoryTokenStore()
+      ..token = 'expired-access'
+      ..refreshToken = 'refresh-old';
+    var refreshCalls = 0;
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/v1/auth/logout') {
+        return jsonResponse(200, {'revoked': true});
+      }
+      if (request.url.path == '/api/v1/auth/refresh') {
+        refreshCalls++;
+        return jsonResponse(200, {'accessToken': 'fresh', 'refreshToken': 'fresh-refresh'});
+      }
+      return jsonResponse(401, {'message': 'expired'});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await api.logout();
+    await expectLater(api.me(), throwsA(isA<ChatApiException>()));
+
+    expect(refreshCalls, 0);
+    expect(store.token, isNull);
     api.dispose();
   });
 }

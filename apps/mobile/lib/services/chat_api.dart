@@ -833,17 +833,30 @@ class ChatApi {
   }
 
   Future<void> logout() async {
-    final refresh = tokenStore is RefreshTokenStore
-        ? await (tokenStore as RefreshTokenStore).readRefresh() : null;
-    if (refresh != null) {
-      try {
-        await _send('POST', '/auth/logout', body: {'refreshToken': refresh},
-          authenticated: false);
-      } catch (_) {
-        // Local sign-out must still complete if the network is unavailable.
+    if (_loggingOut) return;
+    _loggingOut = true;
+    try {
+      // A refresh may already have rotated the server-side token. Wait for it
+      // before reading the token to revoke, and prevent any new refresh from
+      // starting while sign-out is in progress.
+      final pendingRefresh = _refreshFuture;
+      if (pendingRefresh != null) {
+        try { await pendingRefresh; } catch (_) { /* Sign-out still proceeds. */ }
       }
+      final refresh = tokenStore is RefreshTokenStore
+          ? await (tokenStore as RefreshTokenStore).readRefresh() : null;
+      if (refresh != null) {
+        try {
+          await _send('POST', '/auth/logout', body: {'refreshToken': refresh},
+            authenticated: false);
+        } catch (_) {
+          // Local sign-out must still complete if the network is unavailable.
+        }
+      }
+    } finally {
+      await tokenStore.clear();
+      _loggingOut = false;
     }
-    await tokenStore.clear();
   }
 
   /// Returns a usable access token for a new realtime handshake.
@@ -878,7 +891,10 @@ class ChatApi {
     }
   }
 
+  bool _loggingOut = false;
+
   Future<bool> _rotateRefreshToken() {
+    if (_loggingOut) return Future<bool>.value(false);
     if (_refreshFuture != null) return _refreshFuture!;
     final pending = _performRefresh();
     _refreshFuture = pending;

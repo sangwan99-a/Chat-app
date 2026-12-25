@@ -77,3 +77,8 @@ The conversation composer supports a cross-platform file picker, a staged-file p
 ## OpenMLS runtime adapter source (not yet release-enabled)
 
 The shared OpenMLS engine is exposed through a native C ABI and a WebAssembly adapter source. Flutter selects the Dart FFI or JS-interop facade through lib/services/mls_runtime.dart. The native library must be compiled and packaged by each generated platform runner; the Web wasm-pack package must be generated before Web builds. The current Rust session provider is still in-memory, so process restarts lose MLS state. The encrypted SQLite store above is not yet an OpenMLS StorageProvider. OpenMLS remains experimental and is not a dependency of the current MVP message lifecycle. Durable MLS storage, server-attested device credentials and interoperability tests are deferred.
+
+
+## Session sign-out ordering
+
+The Flutter API client waits for an already-running refresh-token rotation before revoking the resulting current refresh token during sign-out. It blocks new refresh attempts while sign-out is in progress and clears local access/refresh credentials even when the logout request cannot reach the server. A failed network logout can leave the server-side refresh session active until expiry or server-side revocation; local sign-out is still completed.
