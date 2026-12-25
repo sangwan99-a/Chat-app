@@ -87,8 +87,19 @@ export class UsersService {
     return { settings: { readReceiptsEnabled: user.readReceiptsEnabled, showOnlineStatus: user.showOnlineStatus } };
   }
 
-  async block(currentUserId: string, rawUsername: string) {
+  private normalizeUsername(rawUsername: unknown): string {
+    if (typeof rawUsername !== 'string') {
+      throw new BadRequestException('Username must contain 3 to 32 letters, numbers, or underscores.');
+    }
     const username = rawUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+      throw new BadRequestException('Username must contain 3 to 32 letters, numbers, or underscores.');
+    }
+    return username;
+  }
+
+  async block(currentUserId: string, rawUsername: string) {
+    const username = this.normalizeUsername(rawUsername);
     const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
     if (!target) throw new BadRequestException('User not found.');
     if (target.id === currentUserId) throw new BadRequestException('You cannot block yourself.');
@@ -111,7 +122,7 @@ export class UsersService {
   }
 
   async unblock(currentUserId: string, rawUsername: string) {
-    const username = rawUsername.trim().toLowerCase();
+    const username = this.normalizeUsername(rawUsername);
     const target = await this.prisma.user.findUnique({ where: { username }, select: { id: true, username: true } });
     if (!target) throw new BadRequestException('User not found.');
     const result = await this.prisma.$transaction(async (tx) => {

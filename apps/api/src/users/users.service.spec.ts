@@ -136,6 +136,27 @@ describe('UsersService', () => {
     await expect(service.listBlocked('me')).resolves.toEqual({ users: [{ id: 'alice-id', username: 'alice', displayName: 'Alice', avatarKey: null, blockedAt: new Date(0) }] });
   });
 
+  it('rejects malformed block and unblock usernames before database access', async () => {
+    for (const username of ['ab', 'bad username', 'name!', 'a'.repeat(33), '   ', null, 42] as any[]) {
+      await expect(service.block('me', username)).rejects.toThrow('Username must contain 3 to 32 letters, numbers, or underscores.');
+      await expect(service.unblock('me', username)).rejects.toThrow('Username must contain 3 to 32 letters, numbers, or underscores.');
+    }
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('normalizes valid mixed-case usernames consistently for block and unblock', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'alice-id', username: 'alice' });
+    await service.block('me', '  ALICE_1  ');
+    expect(prisma.user.findUnique).toHaveBeenLastCalledWith({
+      where: { username: 'alice_1' }, select: { id: true, username: true },
+    });
+    await service.unblock('me', '  ALICE_1  ');
+    expect(prisma.user.findUnique).toHaveBeenLastCalledWith({
+      where: { username: 'alice_1' }, select: { id: true, username: true },
+    });
+  });
+
   it('rejects self-blocking and unknown users', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'me', username: 'me' });
     await expect(service.block('me', 'me')).rejects.toThrow('You cannot block yourself.');
