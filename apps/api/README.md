@@ -33,7 +33,7 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 
 Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. Opaque refresh tokens expire after 30 days, are stored server-side only as SHA-256 hashes, and rotate on every successful refresh. Clients must store refresh tokens in platform-secure storage.
 
-Attachment transport is disabled unless `ATTACHMENTS_ENABLED=true` is explicitly set. It requires a private S3-compatible bucket (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`). Local MinIO is provisioned by Docker Compose; see `docs/ATTACHMENTS.md`. Upload slots are limited to 25 MiB each and 500 MiB per uploader. The API handles opaque bytes only; it cannot verify that a client supplied ciphertext. Keep this feature disabled until audited client encryption, recipient key delivery, client integration and cleanup/lifecycle gates are complete.
+Attachment transport is disabled unless `ATTACHMENTS_ENABLED=true` is explicitly set. It requires a private S3-compatible bucket (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`). Local MinIO is provisioned by Docker Compose; see `docs/ATTACHMENTS.md`. Upload slots are limited to 25 MiB each and 500 MiB per uploader. Expired incomplete upload reservations are purged every ten minutes. The API handles opaque bytes only; it cannot verify that a client supplied ciphertext. Keep this feature disabled until audited client encryption, recipient key delivery, client integration and cleanup/lifecycle gates are complete.
 
 ## Health checks
 

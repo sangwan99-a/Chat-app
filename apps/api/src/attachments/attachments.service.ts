@@ -3,6 +3,7 @@ import {
   Injectable, NotFoundException, ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import {
   DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
 } from '@aws-sdk/client-s3';
@@ -145,7 +146,7 @@ export class AttachmentsService {
 
   async createDownload(userId: string, conversationId: string, attachmentId: string) {
     this.assertEnabled();
-    const downloadUrl = await this.prisma.$transaction(async (tx) => {
+    const download = await this.prisma.$transaction(async (tx) => {
       const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
         WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
           AND "leftAt" IS NULL FOR SHARE`;
@@ -157,22 +158,40 @@ export class AttachmentsService {
         select: { objectKey: true, sizeBytes: true },
       });
       if (!attachment) throw new NotFoundException('Attachment not found');
-      return getSignedUrl(this.s3, new GetObjectCommand({
+      const downloadUrl = await getSignedUrl(this.s3, new GetObjectCommand({
         Bucket: this.bucket, Key: attachment.objectKey,
       }), { expiresIn: DOWNLOAD_TTL_SECONDS });
+      return { downloadUrl, sizeBytes: Number(attachment.sizeBytes) };
     });
-    const attachment = await this.prisma.attachment.findFirst({
-      where: { id: attachmentId, conversationId, state: 'READY' },
-      select: { sizeBytes: true },
-    });
-    if (!attachment) throw new NotFoundException('Attachment not found');
     return {
-      downloadUrl,
+      downloadUrl: download.downloadUrl,
       method: 'GET',
-      sizeBytes: Number(attachment.sizeBytes),
+      sizeBytes: download.sizeBytes,
       expiresInSeconds: DOWNLOAD_TTL_SECONDS,
       requiredClientBehavior: 'Download ciphertext only, then authenticate and decrypt locally.',
     };
+  }
+
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async purgeExpiredUploadSlots(): Promise<void> {
+    // Abandoned PUT reservations are removed in bounded batches. A failed
+    // object deletion leaves its row for the next pass rather than orphaning it.
+    const expired = await this.prisma.attachment.findMany({
+      where: { state: 'PENDING', expiresAt: { lte: new Date() } },
+      orderBy: { expiresAt: 'asc' },
+      take: 100,
+      select: { id: true, objectKey: true },
+    });
+    for (const item of expired) {
+      try {
+        await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: item.objectKey }));
+        await this.prisma.attachment.deleteMany({
+          where: { id: item.id, state: 'PENDING', expiresAt: { lte: new Date() } },
+        });
+      } catch {
+        // Retry on the next scheduled pass. Never log object URLs or payload data.
+      }
+    }
   }
 
   async remove(userId: string, conversationId: string, attachmentId: string) {
