@@ -29,14 +29,22 @@ export class MlsKeyPackagesService {
 
     const expiresAt = new Date(Date.now() + PACKAGE_TTL_MS);
     return this.prisma.$transaction(async (tx) => {
-      const active = await tx.device.findFirst({
-        where: {
-          id: deviceId, userId, installationId, revokedAt: null,
-          installation: { is: { revokedAt: null } },
-        },
-        select: { id: true },
-      });
-      if (!active) throw new ForbiddenException('An active device linked to this installation is required');
+      // Hold both rows against revocation until the package batch commits.
+      // A plain findFirst is insufficient: a concurrent device/installation
+      // revocation could otherwise commit between authorization and insertion.
+      const active = await tx.$queryRaw<Array<{ id: string }>>`SELECT d."id"
+        FROM "Device" d
+        INNER JOIN "ClientInstallation" i ON i."id" = d."installationId"
+        WHERE d."id" = ${deviceId}::uuid
+          AND d."userId" = ${userId}::uuid
+          AND d."installationId" = ${installationId}::uuid
+          AND d."revokedAt" IS NULL
+          AND i."userId" = ${userId}::uuid
+          AND i."revokedAt" IS NULL
+        FOR SHARE OF d, i`;
+      if (active.length === 0) {
+        throw new ForbiddenException('An active device linked to this installation is required');
+      }
 
       await tx.mlsKeyPackage.deleteMany({ where: { deviceId, expiresAt: { lte: new Date() } } });
       const inserted = await tx.mlsKeyPackage.createMany({
