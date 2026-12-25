@@ -124,7 +124,7 @@ describe('MlsKeyPackagesService', () => {
         deviceId: 'peer-device',
         packageHash: 'e'.repeat(64),
         serializedPackage: Buffer.from('opaque-public-package'),
-        device: { userId: 'peer-user' },
+        device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
       });
     tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
 
@@ -146,6 +146,20 @@ describe('MlsKeyPackagesService', () => {
     expect(result.packageId).toBe('package-1');
     expect(result.keyPackage).toBe(Buffer.from('opaque-public-package').toString('base64'));
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+
+  it('does not recover a previously claimed package after its device is revoked', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    prisma.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-1',
+      deviceId: 'peer-device',
+      packageHash: 'f'.repeat(64),
+      serializedPackage: Buffer.from('opaque-public-package'),
+      device: { userId: 'peer-user', revokedAt: new Date(), installation: { revokedAt: null } },
+    });
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01'))
+      .rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('does not let a requester reuse a claim ID for a different recipient', async () => {
