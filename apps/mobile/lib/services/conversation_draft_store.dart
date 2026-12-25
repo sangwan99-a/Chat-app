@@ -154,3 +154,100 @@ class SecurePendingMessageStore {
     });
   }
 }
+
+
+class PendingAttachmentRecord {
+  const PendingAttachmentRecord({required this.clientMessageId, required this.fileName,
+    required this.sizeBytes, required this.sha256, required this.caption,
+    required this.submissionStarted, required this.uploaded, this.attachmentId});
+  final String clientMessageId, fileName, sha256, caption;
+  final int sizeBytes;
+  final bool submissionStarted, uploaded;
+  final String? attachmentId;
+
+  Map<String, dynamic> toJson() => {
+    'version': 1, 'clientMessageId': clientMessageId, 'fileName': fileName,
+    'sizeBytes': sizeBytes, 'sha256': sha256, 'caption': caption,
+    'submissionStarted': submissionStarted, 'uploaded': uploaded,
+    'attachmentId': attachmentId,
+  };
+
+  static PendingAttachmentRecord? fromJson(Object? value) {
+    if (value is! Map<String, dynamic> || value['version'] != 1) return null;
+    final id = value['clientMessageId'], name = value['fileName'];
+    final size = value['sizeBytes'], hash = value['sha256'];
+    final caption = value['caption'], started = value['submissionStarted'];
+    final uploaded = value['uploaded'], attachmentId = value['attachmentId'];
+    if (id is! String || !RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id) ||
+        name is! String || name.isEmpty || name.length > 255 ||
+        size is! int || size < 1 || size > 25 * 1024 * 1024 ||
+        hash is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(hash) ||
+        caption is! String || caption.length > 3500 ||
+        started is! bool || uploaded is! bool ||
+        (attachmentId != null && attachmentId is! String) ||
+        (uploaded && (attachmentId is! String || attachmentId.isEmpty))) return null;
+    return PendingAttachmentRecord(clientMessageId: id, fileName: name,
+      sizeBytes: size, sha256: hash, caption: caption,
+      submissionStarted: started, uploaded: uploaded,
+      attachmentId: attachmentId as String?);
+  }
+}
+
+/// Persists metadata only; never file bytes, local paths, signed URLs, or keys.
+class SecurePendingAttachmentStore {
+  SecurePendingAttachmentStore({SecureKeyValueStore? storage})
+      : _storage = storage ?? _PlatformSecureKeyValueStore(const FlutterSecureStorage());
+  final SecureKeyValueStore _storage;
+  static final Map<String, Future<void>> _operations = {};
+
+  String _key(String id) {
+    if (id.trim().isEmpty) throw ArgumentError.value(id, 'conversationId');
+    return 'chat.pending-attachment.$id';
+  }
+
+  Future<T> _serialized<T>(String key, Future<T> Function() action) async {
+    final previous = _operations[key] ?? Future<void>.value();
+    final release = Completer<void>();
+    _operations[key] = release.future;
+    await previous;
+    try { return await action(); }
+    finally {
+      release.complete();
+      if (identical(_operations[key], release.future)) _operations.remove(key);
+    }
+  }
+
+  Future<PendingAttachmentRecord?> read(String conversationId) {
+    final key = _key(conversationId);
+    return _serialized(key, () async {
+      final raw = await _storage.read(key: key);
+      if (raw == null) return null;
+      try {
+        final record = PendingAttachmentRecord.fromJson(jsonDecode(raw));
+        if (record != null) return record;
+      } catch (_) {}
+      await _storage.delete(key: key);
+      return null;
+    });
+  }
+
+  Future<void> save(String conversationId, PendingAttachmentRecord record) {
+    final key = _key(conversationId);
+    return _serialized(key, () => _storage.write(key: key, value: jsonEncode(record.toJson())));
+  }
+
+  Future<void> clear(String conversationId, {String? expectedClientMessageId}) {
+    final key = _key(conversationId);
+    return _serialized(key, () async {
+      if (expectedClientMessageId != null) {
+        final raw = await _storage.read(key: key);
+        if (raw == null) return;
+        try {
+          final current = PendingAttachmentRecord.fromJson(jsonDecode(raw));
+          if (current?.clientMessageId != expectedClientMessageId) return;
+        } catch (_) {}
+      }
+      await _storage.delete(key: key);
+    });
+  }
+}

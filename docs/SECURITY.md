@@ -107,3 +107,8 @@ The Flutter thread retains an attachment reservation, uploaded-state marker, and
 ## Orphaned completed attachment cleanup
 
 A completed READY upload that is not referenced by a committed FILE message is retained for a 24-hour grace period, then eligible for bounded cleanup. The sweeper checks the FILE-message metadata reference and claims candidates with row locks before changing them to DELETING. FILE-message creation takes a conflicting share lock on its READY attachment until the message transaction commits, preventing cleanup from racing a send. Failed object deletion leaves the durable DELETING row for a later retry. The grace period is a recovery window, not a guarantee that an offline client can resume an upload indefinitely.
+
+
+## Attachment retry metadata across app restarts
+
+The mobile client stores only attachment retry metadata in OS-backed secure storage: conversation-scoped idempotency ID, filename, byte count, SHA-256 fingerprint, caption, upload-complete state, and attachment ID only after the server confirms completion. Raw file bytes, local file paths, signed upload URLs, and storage credentials are never persisted. After restart, the user must reselect the file; the client resumes only when filename, size, and SHA-256 all match. Completed uploads can then be sent using the same attachment ID and message idempotency key. If the previous upload was incomplete or its completion response was uncertain, the client starts a fresh reservation after re-selection; the old pending/READY object is handled by expiry/orphan cleanup. This recovery is limited to the same app installation and secure-storage availability.

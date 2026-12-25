@@ -41,6 +41,41 @@ void main() {
     ]));
   });
 
+  test('persists completed attachment retry metadata without file bytes or signed URLs', () async {
+    final pending = SecurePendingAttachmentStore(storage: storage);
+    const record = PendingAttachmentRecord(
+      clientMessageId: 'client-message-123', fileName: 'report.pdf',
+      sizeBytes: 2048, sha256: 'a' * 64, caption: 'Quarterly report',
+      submissionStarted: true, attachmentId: 'attachment-123', uploaded: true,
+    );
+    await pending.save('conversation-a', record);
+    final restored = await pending.read('conversation-a');
+    expect(restored?.clientMessageId, record.clientMessageId);
+    expect(restored?.attachmentId, record.attachmentId);
+    expect(restored?.uploaded, isTrue);
+    expect(storage.values['chat.pending-attachment.conversation-a'], isNot(contains('uploadUrl')));
+    expect(storage.values['chat.pending-attachment.conversation-a'], isNot(contains('bytes')));
+  });
+
+  test('drops malformed attachment retry metadata', () async {
+    storage.values['chat.pending-attachment.conversation-a'] = '{"version":1,"uploaded":true}';
+    final pending = SecurePendingAttachmentStore(storage: storage);
+    expect(await pending.read('conversation-a'), isNull);
+    expect(storage.values, isEmpty);
+  });
+
+  test('stale attachment completion cannot clear a newer retry record', () async {
+    final pending = SecurePendingAttachmentStore(storage: storage);
+    PendingAttachmentRecord record(String id) => PendingAttachmentRecord(
+      clientMessageId: id, fileName: 'a.bin', sizeBytes: 1,
+      sha256: 'b' * 64, caption: '', submissionStarted: false, uploaded: false,
+    );
+    await pending.save('conversation-a', record('client-first'));
+    await pending.save('conversation-a', record('client-second'));
+    await pending.clear('conversation-a', expectedClientMessageId: 'client-first');
+    expect((await pending.read('conversation-a'))?.clientMessageId, 'client-second');
+  });
+
   test('clearing one draft does not affect another conversation', () async {
     await drafts.save('conversation-a', 'Keep this');
     await drafts.save('conversation-b', 'Remove this');

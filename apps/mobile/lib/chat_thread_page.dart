@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'services/chat_api.dart';
@@ -39,6 +40,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   bool _loadingPinned = false;
   late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
   late final SecurePendingMessageStore _pendingMessageStore = SecurePendingMessageStore();
+  late final SecurePendingAttachmentStore _pendingAttachmentStore = SecurePendingAttachmentStore();
   final TextEditingController _draftController = TextEditingController();
   bool _draftLoaded = false;
   bool _draftBusy = false;
@@ -49,6 +51,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
   Map<String, dynamic>? _pendingAttachmentReservation;
   String? _pendingAttachmentClientMessageId;
   String? _pendingAttachmentCaption;
+  String? _pendingAttachmentId;
+  String? _pendingAttachmentSha256;
   bool _pendingAttachmentUploaded = false;
   bool _pendingAttachmentSubmissionStarted = false;
   String? _draftError;
@@ -523,7 +527,26 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         return;
       }
       await _discardPendingAttachment();
+      final fingerprint = sha256.convert(file.bytes!).toString();
+      final saved = await _pendingAttachmentStore.read(_conversationId);
+      final matches = saved != null && saved.fileName == file.name &&
+          saved.sizeBytes == file.size && saved.sha256 == fingerprint;
+      if (saved != null && !matches) await _pendingAttachmentStore.clear(_conversationId);
       _selectedAttachment?.bytes?.fillRange(0, _selectedAttachment!.bytes!.length, 0);
+      if (matches) {
+        _pendingAttachmentFile = file;
+        _pendingAttachmentClientMessageId = saved.clientMessageId;
+        _pendingAttachmentCaption = saved.caption;
+        _pendingAttachmentSubmissionStarted = saved.submissionStarted;
+        _pendingAttachmentUploaded = saved.uploaded;
+        _pendingAttachmentId = saved.attachmentId;
+        _pendingAttachmentSha256 = saved.sha256;
+        _pendingAttachmentReservation = saved.uploaded && saved.attachmentId != null
+            ? {'attachmentId': saved.attachmentId} : null;
+        _draftBusy = true;
+        _draftController.text = saved.caption;
+        _draftBusy = false;
+      }
       setState(() => _selectedAttachment = file);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -580,8 +603,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     _pendingAttachmentReservation = null;
     _pendingAttachmentClientMessageId = null;
     _pendingAttachmentCaption = null;
+    _pendingAttachmentId = null;
+    _pendingAttachmentSha256 = null;
     _pendingAttachmentUploaded = false;
     _pendingAttachmentSubmissionStarted = false;
+    await _pendingAttachmentStore.clear(_conversationId);
     final id = reservation?['attachmentId'];
     if (canDelete && id is String) {
       try {
@@ -590,6 +616,22 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         // Server-side expiry cleanup remains the fallback.
       }
     }
+  }
+
+  Future<void> _persistPendingAttachment(PlatformFile file) async {
+    final id = _pendingAttachmentClientMessageId;
+    final fingerprint = _pendingAttachmentSha256 ?? sha256.convert(file.bytes!).toString();
+    if (id == null) throw const ChatApiException('Could not create an attachment retry identity.');
+    _pendingAttachmentSha256 = fingerprint;
+    await _pendingAttachmentStore.save(_conversationId, PendingAttachmentRecord(
+      clientMessageId: id,
+      fileName: file.name.length > 255 ? file.name.substring(0, 255) : file.name,
+      sizeBytes: file.size, sha256: fingerprint,
+      caption: _pendingAttachmentCaption ?? '',
+      submissionStarted: _pendingAttachmentSubmissionStarted,
+      attachmentId: _pendingAttachmentUploaded ? _pendingAttachmentId : null,
+      uploaded: _pendingAttachmentUploaded,
+    ));
   }
 
   Future<void> _clearSelectedAttachment() async {
@@ -614,6 +656,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           _pendingAttachmentFile = file;
           _pendingAttachmentClientMessageId = widget.api.newClientMessageId();
           _pendingAttachmentCaption = content;
+          _pendingAttachmentSha256 = sha256.convert(file.bytes!).toString();
         } else if (_pendingAttachmentSubmissionStarted &&
             _pendingAttachmentCaption != content) {
           throw const ChatApiException(
@@ -622,15 +665,16 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
         } else {
           _pendingAttachmentCaption = content;
         }
-
+        await _persistPendingAttachment(file);
         var reservation = _pendingAttachmentReservation;
-        if (reservation == null) {
+        if (reservation == null && !_pendingAttachmentUploaded) {
           reservation = await widget.api.createAttachmentUpload(
             conversationId: _conversationId, sizeBytes: file.bytes!.length,
           );
           _pendingAttachmentReservation = reservation;
         }
-        final attachmentId = reservation['attachmentId'] as String;
+        final attachmentId = _pendingAttachmentId ?? reservation?['attachmentId'] as String?;
+        if (attachmentId == null) throw const ChatApiException('Choose the file again to resume its upload.');
         if (!_pendingAttachmentUploaded) {
           final headers = (reservation['headers'] as Map).map(
             (key, value) => MapEntry(key.toString(), value.toString()),
@@ -644,6 +688,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             conversationId: _conversationId, attachmentId: attachmentId,
           );
           _pendingAttachmentUploaded = true;
+          _pendingAttachmentId = attachmentId;
+          await _persistPendingAttachment(file);
         }
         final metadata = jsonEncode({
           'attachmentId': attachmentId,
@@ -652,18 +698,24 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           'caption': _pendingAttachmentCaption,
         });
         _pendingAttachmentSubmissionStarted = true;
+        await _persistPendingAttachment(file);
         message = await widget.api.sendMessage(
           conversationId: _conversationId,
           content: metadata,
           kind: 'FILE',
           clientMessageId: _pendingAttachmentClientMessageId,
         );
+        final completedClientMessageId = _pendingAttachmentClientMessageId;
         _pendingAttachmentFile = null;
         _pendingAttachmentReservation = null;
         _pendingAttachmentClientMessageId = null;
         _pendingAttachmentCaption = null;
+        _pendingAttachmentId = null;
+        _pendingAttachmentSha256 = null;
         _pendingAttachmentUploaded = false;
         _pendingAttachmentSubmissionStarted = false;
+        await _pendingAttachmentStore.clear(_conversationId,
+          expectedClientMessageId: completedClientMessageId);
       } else {
         final retryId = await _pendingMessageStore.getOrCreate(
           _conversationId, content,
