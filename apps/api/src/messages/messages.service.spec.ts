@@ -20,7 +20,7 @@ describe('MessagesService', () => {
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
-      attachment: { findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000099' }) },
+      attachment: { findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000099', sizeBytes: 1234n }) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'message-1' }]),
       $transaction: jest.fn(),
@@ -55,7 +55,7 @@ describe('MessagesService', () => {
     });
     expect(prisma.attachment.findFirst).toHaveBeenCalledWith({
       where: { id: attachmentId, conversationId, uploaderId: userId, state: 'READY' },
-      select: { id: true },
+      select: { id: true, sizeBytes: true },
     });
     expect(result).toMatchObject({ duplicate: false, message: { kind: 'FILE', content } });
   });
