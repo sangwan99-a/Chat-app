@@ -112,6 +112,7 @@ model Device {
   signedPreKeyId        Int?
   signedPreKeySignature String?
   oneTimePreKeys        OneTimePreKey[]
+  mlsKeyPackages        MlsKeyPackage[]
   sentMessages          Message[]      @relation("DeviceMessages")
   lastSeenAt            DateTime?
   revokedAt             DateTime?
@@ -243,4 +244,19 @@ model Attachment {
   @@index([uploaderId, state])
   @@index([conversationId, state])
   @@index([expiresAt, state])
+}
+
+/// Public MLS KeyPackages are opaque protocol objects. The server stores and
+/// relays them but never interprets them or receives MLS private key material.
+model MlsKeyPackage {
+  id                 String   @id @default(uuid()) @db.Uuid
+  deviceId           String   @db.Uuid
+  packageHash        String   @unique @db.Char(64)
+  serializedPackage  Bytes
+  expiresAt          DateTime
+  consumedAt         DateTime?
+  createdAt          DateTime @default(now())
+  device             Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, consumedAt, expiresAt])
 }
