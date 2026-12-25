@@ -4,7 +4,7 @@
 //! container. Callers must authenticate and attest the account/device binding
 //! before publishing its KeyPackages or accepting it as a trusted peer.
 
-use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle};
+use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle, MlsGroup, MlsGroupCreateConfig};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 
@@ -16,6 +16,7 @@ pub enum IdentityError {
     InvalidIdentity,
     KeyGenerationFailed,
     KeyStorageFailed,
+    GroupCreationFailed,
 }
 
 /// Creates a local Ed25519 signing key and a BasicCredential for the pinned
@@ -72,4 +73,15 @@ mod tests {
         let (_credential, signer) = create_basic_credential(&provider, b"test-account:device-1").unwrap();
         let _ = signer; // Key material remains owned by the OpenMLS provider.
     }
+}
+
+/// Creates a new local MLS group with the shared application profile.
+/// The returned group is in-memory until a production state store is integrated.
+pub fn create_group(
+    provider: &OpenMlsRustCrypto,
+    signer: &SignatureKeyPair,
+    credential: CredentialWithKey,
+) -> Result<MlsGroup, IdentityError> {
+    MlsGroup::new(provider, signer, &MlsGroupCreateConfig::default(), credential)
+        .map_err(|_| IdentityError::GroupCreationFailed)
 }
