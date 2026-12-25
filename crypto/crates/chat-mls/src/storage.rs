@@ -321,4 +321,16 @@ mod tests {
         assert_eq!(store.load_group(&id).unwrap().unwrap().revision(), 1);
     }
 
+
+    #[test]
+    fn stale_revision_does_not_consume_a_new_replay_marker() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![32]).unwrap();
+        store.commit_group_state(&id, 0, b"v1", b"first").unwrap();
+        assert_eq!(store.commit_group_state(&id, 0, b"stale", b"second").unwrap(), StoreCommitResult::RevisionConflict);
+        assert!(!store.has_processed_envelope(&id, b"second").unwrap());
+        assert_eq!(store.load_group(&id).unwrap().unwrap().serialized_state(), b"v1");
+    }
+
 }
