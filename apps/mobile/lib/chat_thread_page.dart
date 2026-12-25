@@ -786,6 +786,97 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
     );
   }
 
+
+  Future<void> _searchConversationMessages() async {
+    final controller = TextEditingController();
+    Future<List<Map<String, dynamic>>>? results;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Search messages'),
+          content: SizedBox(
+            width: 440,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                maxLength: 80,
+                textInputAction: TextInputAction.search,
+                decoration: const InputDecoration(
+                  hintText: 'Search this conversation',
+                  prefixIcon: Icon(Icons.search_rounded),
+                  counterText: '',
+                ),
+                onSubmitted: (value) {
+                  if (value.trim().length >= 2) {
+                    setDialogState(() => results = widget.api.searchMessages(
+                      conversationId: widget.conversationId, query: value));
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              if (results == null)
+                const Text('Enter at least 2 characters to search.')
+              else
+                FutureBuilder<List<Map<String, dynamic>>>(
+                  future: results,
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState != ConnectionState.done) {
+                      return const Padding(
+                        padding: EdgeInsets.all(18),
+                        child: CircularProgressIndicator(),
+                      );
+                    }
+                    if (snapshot.hasError) {
+                      final error = snapshot.error;
+                      return Text(error is ChatApiException ? error.message : 'Search failed. Try again.');
+                    }
+                    final items = snapshot.data ?? const [];
+                    if (items.isEmpty) return const Text('No matching messages.');
+                    return ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 320),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          final sender = item['sender'] as Map<String, dynamic>? ?? const {};
+                          final name = sender['displayName'] as String? ??
+                            sender['username'] as String? ?? 'Member';
+                          final content = item['content'] as String? ?? '';
+                          return ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(name, style: Theme.of(context).textTheme.labelMedium),
+                            subtitle: Text(content, maxLines: 3, overflow: TextOverflow.ellipsis),
+                            trailing: const Icon(Icons.message_outlined, size: 18),
+                          );
+                        },
+                      ),
+                    );
+                  },
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Close')),
+            FilledButton(
+              onPressed: controller.text.trim().length < 2 ? null : () {
+                setDialogState(() => results = widget.api.searchMessages(
+                  conversationId: widget.conversationId, query: controller.text));
+              },
+              child: const Text('Search'),
+            ),
+          ],
+        ),
+      ),
+    );
+    controller.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final title = widget.conversation['title'] as String? ?? 'Conversation';
@@ -801,6 +892,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                 (_connected ? Colors.green : theme.colorScheme.onSurfaceVariant))),
         ]),
         actions: [
+        IconButton(tooltip: 'Search messages', icon: const Icon(Icons.search_rounded),
+          onPressed: _searchConversationMessages),
         if (_directPeerUsername != null && _blockStateLoaded)
           IconButton(
             tooltip: _peerBlocked ? 'Unblock user' : 'Block user',
