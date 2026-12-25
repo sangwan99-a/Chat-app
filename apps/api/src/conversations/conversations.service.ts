@@ -7,6 +7,14 @@ import { AddGroupMembersDto, CreateConversationDto } from './conversation.dto';
 export class ConversationsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private normalizeMemberUsername(rawUsername: string) {
+    const username = rawUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+      throw new BadRequestException('Username must contain 3 to 32 letters, numbers or underscores.');
+    }
+    return username;
+  }
+
   async create(userId: string, dto: CreateConversationDto) {
     const usernames = [...new Set(dto.participantUsernames.map((name) => name.toLowerCase()))];
     if (usernames.length !== dto.participantUsernames.length) {
@@ -271,6 +279,7 @@ export class ConversationsService {
 
   async updateGroupMemberRole(actorId: string, conversationId: string, username: string,
     role: 'ADMIN' | 'MEMBER') {
+    const normalizedUsername = this.normalizeMemberUsername(username);
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { id: true, type: true, memberships: {
@@ -283,7 +292,7 @@ export class ConversationsService {
       throw new ForbiddenException('Only the group owner can change member roles');
     }
 
-    const normalizedUsername = username.toLowerCase();
+    const normalizedUsername = this.normalizeMemberUsername(username);
     const updated = await this.prisma.$transaction(async (tx) => {
       // Serialize role changes with member additions and other role changes.
       await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
@@ -311,6 +320,7 @@ export class ConversationsService {
   }
 
   async removeGroupMember(actorId: string, conversationId: string, username: string) {
+    const normalizedUsername = this.normalizeMemberUsername(username);
     const conversation = await this.prisma.conversation.findUnique({
       where: { id: conversationId },
       select: { id: true, type: true },

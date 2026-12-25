@@ -277,6 +277,17 @@ describe('ConversationsService group management', () => {
     expect(prisma.membership.count).toHaveBeenCalledWith({ where: { conversationId, leftAt: null } });
   });
 
+  it('rejects malformed member usernames before database access', async () => {
+    await expect(service.removeGroupMember(ownerId, conversationId, 'x'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateGroupMemberRole(ownerId, conversationId, 'bad name', MemberRole.ADMIN))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.transferGroupOwnership(ownerId, conversationId, 'a'.repeat(33)))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.conversation.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rechecks active actor membership under the roster lock before removal', async () => {
     prisma.membership.findFirst.mockResolvedValueOnce(null);
     await expect(service.removeGroupMember(ownerId, conversationId, 'alice'))
