@@ -12,6 +12,50 @@ pub const MLS_PROTOCOL_VERSION: u16 = 1;
 pub const MLS_CIPHERSUITE_ID: u16 = 0x0001;
 pub const CHAT_ENVELOPE_VERSION: u16 = 1;
 
+pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_ENVELOPE_ID_BYTES: usize = 128;
+
+/// Bounded, opaque application-message envelope shared by all six clients.
+/// The serialized payload is RFC 9420 MLS ciphertext; this type does not
+/// parse or authenticate protocol messages.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MlsApplicationEnvelope {
+    envelope_id: Vec<u8>,
+    protocol_version: u16,
+    serialized_message: Vec<u8>,
+}
+
+impl MlsApplicationEnvelope {
+    pub fn new(
+        envelope_id: Vec<u8>,
+        protocol_version: u16,
+        serialized_message: Vec<u8>,
+    ) -> Result<Self, EnvelopeError> {
+        if envelope_id.is_empty() || envelope_id.len() > MAX_ENVELOPE_ID_BYTES {
+            return Err(EnvelopeError::InvalidId);
+        }
+        if protocol_version != MLS_PROTOCOL_VERSION {
+            return Err(EnvelopeError::UnsupportedVersion);
+        }
+        if serialized_message.is_empty() || serialized_message.len() > MAX_APPLICATION_MESSAGE_BYTES {
+            return Err(EnvelopeError::InvalidMessageSize);
+        }
+        Ok(Self { envelope_id, protocol_version, serialized_message })
+    }
+
+    pub fn envelope_id(&self) -> &[u8] { &self.envelope_id }
+    pub const fn protocol_version(&self) -> u16 { self.protocol_version }
+    pub fn serialized_message(&self) -> &[u8] { &self.serialized_message }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnvelopeError {
+    InvalidId,
+    UnsupportedVersion,
+    InvalidMessageSize,
+}
+
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetPlatform { Android, Ios, Web, Windows, Macos, Linux }
 
