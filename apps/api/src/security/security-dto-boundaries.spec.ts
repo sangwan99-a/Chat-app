@@ -1,0 +1,51 @@
+import { validate } from 'class-validator';
+import { PublishMlsKeyPackagesDto } from '../devices/mls-key-package.dto';
+import { SendMessageDto } from '../messages/message.dto';
+import { PublishMlsRelayEventDto } from '../mls-relay/mls-relay.dto';
+import { CreateConversationDto, AddGroupMembersDto, UpdateConversationPreferencesDto } from '../conversations/conversation.dto';
+
+describe('security-sensitive request DTO boundaries', () => {
+  it('requires canonical Base64 in MLS key-package batches', async () => {
+    const dto = Object.assign(new PublishMlsKeyPackagesDto(), { keyPackages: ['AQ!D'] });
+    expect((await validate(dto)).map((error) => error.property)).toContain('keyPackages');
+  });
+
+  it('requires canonical Base64 in message ciphertext', async () => {
+    const dto = Object.assign(new SendMessageDto(), {
+      senderDeviceId: '00000000-0000-4000-8000-000000000001',
+      clientMessageId: 'message_123',
+      kind: 'TEXT',
+      ciphertext: 'AQ!D',
+      protocolVersion: 1,
+    });
+    expect((await validate(dto)).map((error) => error.property)).toContain('ciphertext');
+  });
+
+  it('requires canonical Base64 in MLS control-event payloads', async () => {
+    const dto = Object.assign(new PublishMlsRelayEventDto(), {
+      senderDeviceId: '00000000-0000-4000-8000-000000000001',
+      clientEventId: 'event_123',
+      eventType: 'WELCOME',
+      epoch: 0,
+      payloadSha256: 'a'.repeat(64),
+      payload: 'AQ!D',
+    });
+    expect((await validate(dto)).map((error) => error.property)).toContain('payload');
+  });
+
+  it('rejects case-insensitive duplicate participants and group invitees', async () => {
+    const direct = Object.assign(new CreateConversationDto(), {
+      type: 'DIRECT', participantUsernames: ['Alice', 'alice'],
+    });
+    const add = Object.assign(new AddGroupMembersDto(), { usernames: ['Bob', 'bob'] });
+    expect((await validate(direct)).map((error) => error.property)).toContain('participantUsernames');
+    expect((await validate(add)).map((error) => error.property)).toContain('usernames');
+  });
+
+  it('accepts null mute expiry to clear a mute but rejects invalid calendar dates', async () => {
+    const clear = Object.assign(new UpdateConversationPreferencesDto(), { mutedUntil: null });
+    const invalid = Object.assign(new UpdateConversationPreferencesDto(), { mutedUntil: '2026-99-99T25:61:00Z' });
+    expect(await validate(clear)).toHaveLength(0);
+    expect((await validate(invalid)).map((error) => error.property)).toContain('mutedUntil');
+  });
+});

@@ -50,7 +50,6 @@ export class UpdateConversationPreferencesDto {
   pinned?: boolean;
 
   @IsOptional()
-  @IsString()
-  @Matches(/^\d{4}-\d{2}-\d{2}T/)
+  @IsDateString()
   mutedUntil?: string | null;
 }
