@@ -333,4 +333,15 @@ mod tests {
         assert_eq!(store.load_group(&id).unwrap().unwrap().serialized_state(), b"v1");
     }
 
+
+    #[test]
+    fn rejects_empty_state_without_creating_group() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![33]).unwrap();
+        assert_eq!(store.commit_group_state(&id, 0, b"", b"empty-state"), Err(StoreError::InvalidStateSize));
+        assert!(store.load_group(&id).unwrap().is_none());
+        assert!(!store.has_processed_envelope(&id, b"empty-state").unwrap());
+    }
+
 }
