@@ -1394,6 +1394,55 @@ void main() {
     api.dispose();
   });
 
+  test('message send reuses a caller-provided idempotency ID', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final bodies = <Map<String, dynamic>>[];
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/conversations/conversation-1/messages');
+      bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+      return jsonResponse(201, {'message': {'id': 'message-1'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    for (var attempt = 0; attempt < 2; attempt++) {
+      await api.sendMessage(
+        conversationId: 'conversation-1',
+        content: ' hello ',
+        clientMessageId: 'pending_msg_001',
+      );
+    }
+
+    expect(bodies, hasLength(2));
+    expect(bodies[0]['clientMessageId'], 'pending_msg_001');
+    expect(bodies[1]['clientMessageId'], 'pending_msg_001');
+    expect(bodies[0]['content'], 'hello');
+    api.dispose();
+  });
+
+  test('message send rejects unsafe caller-provided retry IDs before network I/O', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests++;
+      return jsonResponse(201, {'message': {'id': 'message-1'}});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(
+      api.sendMessage(
+        conversationId: 'conversation-1',
+        content: 'hello',
+        clientMessageId: '../bad-id',
+      ),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(requests, 0);
+    api.dispose();
+  });
+
 }
 
 class _LegacyTokenStore implements TokenStore {

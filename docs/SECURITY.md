@@ -82,3 +82,8 @@ When attachments are enabled in production, configure unique non-default S3 cred
 ## Client-side attachment transfer safeguards
 
 The Flutter client disables HTTP redirects for signed object-storage PUT and GET requests so a redirect cannot forward selected file bytes or a signed URL to another host. Downloads are streamed and stopped once the 25 MiB per-object limit is exceeded, including when the response omits or misstates Content-Length.
+
+
+## Client message retry identity
+
+The Flutter message API accepts an optional caller-retained `clientMessageId`. A pending-message owner should persist the identifier alongside the message draft and reuse it for every retry after a timeout or uncertain response. If omitted, the API generates an ID for a single call; callers that need cross-call retry deduplication must supply and retain their own ID. IDs are constrained to the same 8–64 character safe alphabet accepted by the API.
