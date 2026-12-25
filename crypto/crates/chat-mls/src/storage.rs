@@ -455,4 +455,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         assert_eq!(MlsGroupId::new(vec![]),Err(StoreError::InvalidGroupId)); assert_eq!(MlsGroupId::new(vec![0;MAX_GROUP_ID_BYTES+1]),Err(StoreError::InvalidGroupId));
     }
 
+    #[test]
+    fn delete_clears_processed_markers_before_reuse() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![45]).unwrap(); store.commit_group_state(&id,0,b"state",b"marker").unwrap(); store.delete_group(&id).unwrap(); assert!(!store.has_processed_envelope(&id,b"marker").unwrap());
+    }
+
 }
