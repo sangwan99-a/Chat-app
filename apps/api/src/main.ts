@@ -4,8 +4,8 @@ import { AppModule } from './app.module';
 import { privateNoStore } from './security/private-no-store.middleware';
 
 async function bootstrap() {
-  // Configure the parser before Nest initializes routes; ciphertext envelopes are
-  // capped at 350 KB, with modest JSON overhead.
+  // Configure the parser before Nest initializes routes; message text and file metadata
+  // are small JSON payloads, while file bytes use signed object-storage URLs.
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.getHttpAdapter().getInstance().use(require('express').json({ limit: '512kb' }));
   app.use(privateNoStore);

@@ -20,6 +20,7 @@ describe('MessagesService', () => {
       messageReceipt: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
       outboxEvent: { create: jest.fn().mockResolvedValue({}) },
       device: { findFirst: jest.fn().mockResolvedValue({ id: deviceId }) },
+      attachment: { findFirst: jest.fn().mockResolvedValue({ id: '00000000-0000-4000-8000-000000000099' }) },
       conversation: { update: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'message-1' }]),
       $transaction: jest.fn(),
@@ -41,6 +42,30 @@ describe('MessagesService', () => {
     expect(prisma.outboxEvent.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ eventType: 'message:new', payload: expect.objectContaining({ content: 'Hello there' }) }),
     }));
+  });
+
+  it('stores a file message only after its upload is ready', async () => {
+    const attachmentId = '00000000-0000-4000-8000-000000000099';
+    const content = JSON.stringify({ attachmentId, name: 'notes.pdf', sizeBytes: 1234 });
+    prisma.message.create.mockResolvedValue({
+      id: 'file-message', conversationId, senderId: userId, kind: 'FILE', createdAt: new Date(),
+    });
+    const result = await service.send(userId, conversationId, {
+      clientMessageId: 'file-message-123', kind: 'FILE', content,
+    });
+    expect(prisma.attachment.findFirst).toHaveBeenCalledWith({
+      where: { id: attachmentId, conversationId, uploaderId: userId, state: 'READY' },
+      select: { id: true },
+    });
+    expect(result).toMatchObject({ duplicate: false, message: { kind: 'FILE', content } });
+  });
+
+  it('rejects malformed file attachment metadata', async () => {
+    await expect(service.send(userId, conversationId, {
+      clientMessageId: 'file-message-123', kind: 'FILE',
+      content: JSON.stringify({ attachmentId: 'not-a-uuid', name: 'notes.pdf', sizeBytes: 1234 }),
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('rejects empty message content before database access', async () => {
