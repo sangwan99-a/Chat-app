@@ -483,7 +483,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
 
   Future<void> _sendMessage() async {
     final content = _draftController.text.trim();
-    if (_sending || content.isEmpty || content.length > 4000) return;
+    if (_sending || (content.isEmpty && _selectedAttachment == null) || content.length > 4000) return;
     setState(() => _sending = true);
     try {
       Map<String, dynamic> message;
@@ -1029,7 +1029,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
               ),
               const Spacer(),
               FilledButton.icon(
-                onPressed: !_draftLoaded || _sending || _draftController.text.trim().isEmpty
+                onPressed: !_draftLoaded || _sending || (_draftController.text.trim().isEmpty && _selectedAttachment == null)
                     ? null : _sendMessage,
                 icon: _sending
                     ? const SizedBox(width: 16, height: 16,
