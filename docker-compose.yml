@@ -4,9 +4,9 @@ services:
     container_name: chat-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-chat}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chat_dev_password}
-      POSTGRES_DB: ${POSTGRES_DB:-chat}
+      POSTGRES_USER: \${POSTGRES_USER:-chat}
+      POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:-chat_dev_password}
+      POSTGRES_DB: \${POSTGRES_DB:-chat}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -38,10 +38,10 @@ services:
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ROOT_USER: \${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: \${MINIO_ROOT_PASSWORD:-minioadmin}
     ports:
-      - "${S3_BIND_ADDRESS:-127.0.0.1}:9000:9000"
+      - "\${S3_BIND_ADDRESS:-127.0.0.1}:9000:9000"
       - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
@@ -53,8 +53,8 @@ services:
       minio:
         condition: service_started
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+      MINIO_ROOT_USER: \${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: \${MINIO_ROOT_PASSWORD:-minioadmin}
     entrypoint: ["/bin/sh", "-c"]
     command: >
       until mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"; do sleep 2; done;
@@ -67,7 +67,16 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     container_name: chat-api
+    init: true
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
     depends_on:
       postgres:
         condition: service_healthy
@@ -76,22 +85,21 @@ services:
       minio-init:
         condition: service_completed_successfully
     environment:
-      NODE_ENV: ${NODE_ENV:-development}
+      NODE_ENV: \${NODE_ENV:-development}
       API_PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-chat}:${POSTGRES_PASSWORD:-chat_dev_password}@postgres:5432/${POSTGRES_DB:-chat}?schema=public
+      DATABASE_URL: postgresql://\${POSTGRES_USER:-chat}:\${POSTGRES_PASSWORD:-chat_dev_password}@postgres:5432/\${POSTGRES_DB:-chat}?schema=public
       REDIS_URL: redis://redis:6379
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-only-access-secret-change-before-deploy-123456789}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-local-only-refresh-secret-change-before-deploy-987654321}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
-      ATTACHMENTS_ENABLED: ${ATTACHMENTS_ENABLED:-true}
-      S3_ENDPOINT: ${S3_INTERNAL_ENDPOINT:-http://minio:9000}
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      JWT_ACCESS_SECRET: \${JWT_ACCESS_SECRET:-local-only-access-secret-change-before-deploy-123456789}
+      CORS_ORIGINS: \${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      ATTACHMENTS_ENABLED: \${ATTACHMENTS_ENABLED:-true}
+      S3_ENDPOINT: \${S3_INTERNAL_ENDPOINT:-http://minio:9000}
+      S3_PUBLIC_ENDPOINT: \${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_REGION: us-east-1
       S3_BUCKET: chat-attachments
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_ACCESS_KEY: \${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: \${S3_SECRET_KEY:-minioadmin}
     ports:
-      - "${API_BIND_ADDRESS:-127.0.0.1}:3000:3000"
+      - "\${API_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 10s
