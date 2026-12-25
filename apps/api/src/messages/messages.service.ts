@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { MessageKind, Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { SendMessageDto } from './message.dto';
@@ -144,10 +144,20 @@ export class MessagesService {
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const existing = await this.prisma.message.findUnique({
       where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-      select: { id: true, conversationId: true, createdAt: true, kind: true },
+      select: {
+        id: true, conversationId: true, createdAt: true, kind: true,
+        senderDeviceId: true, protocolVersion: true, ciphertext: true,
+      },
     });
     if (existing) {
-      if (existing.conversationId !== conversationId) throw new BadRequestException('Client message ID was already used');
+      const sameRequest = existing.conversationId === conversationId &&
+        existing.senderDeviceId === dto.senderDeviceId &&
+        existing.kind === dto.kind &&
+        existing.protocolVersion === dto.protocolVersion &&
+        Buffer.from(existing.ciphertext).equals(ciphertext);
+      if (!sameRequest) {
+        throw new ConflictException('Client message ID has already been used for different content.');
+      }
       return { message: existing, duplicate: true };
     }
 
@@ -237,10 +247,20 @@ export class MessagesService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const duplicate = await this.prisma.message.findUnique({
           where: { senderId_clientMessageId: { senderId: userId, clientMessageId: dto.clientMessageId } },
-          select: { id: true, conversationId: true, createdAt: true, kind: true },
+          select: {
+            id: true, conversationId: true, createdAt: true, kind: true,
+            senderDeviceId: true, protocolVersion: true, ciphertext: true,
+          },
         });
-        if (duplicate?.conversationId === conversationId) return { message: duplicate, duplicate: true };
-        throw new BadRequestException('Client message ID was already used');
+        if (duplicate &&
+            duplicate.conversationId === conversationId &&
+            duplicate.senderDeviceId === dto.senderDeviceId &&
+            duplicate.kind === dto.kind &&
+            duplicate.protocolVersion === dto.protocolVersion &&
+            Buffer.from(duplicate.ciphertext).equals(ciphertext)) {
+          return { message: duplicate, duplicate: true };
+        }
+        throw new ConflictException('Client message ID has already been used for different content.');
       }
       throw error;
     }
