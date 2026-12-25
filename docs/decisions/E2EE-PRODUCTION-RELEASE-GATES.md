@@ -33,6 +33,7 @@ This checklist is intentionally strict: a public KeyPackage relay and protocol-s
 - The dormant persistence service accepts only canonical Base64 envelopes up to 256 KiB and protocol version 1. Its idempotency key is bound to the conversation, device, kind, protocol version and exact ciphertext bytes; reuse with different content returns conflict, including the concurrent-insert recovery path.
 - Idempotent message retries still require the sender device to be active and linked to the authenticated installation; a revoked device cannot retrieve a prior ciphertext response by replaying its client message ID. Message deletion re-locks active membership and the message row in its transaction before clearing ciphertext and publishing the tombstone.
 - The MLS KeyPackage and control-event relays are transport primitives only. They do not attest credentials, validate OpenMLS state, or make the client production-ready.
+- MLS control-event pagination holds an active-membership row lock for the complete bounded page read. The unique-key retry-recovery path rechecks membership, installation and device revocation under locks before returning stored event bytes.
 
 - Do not enable the message composer or attachment encryption/upload.
 - Do not fall back to plaintext or the legacy Signal/Double-Ratchet interfaces.
