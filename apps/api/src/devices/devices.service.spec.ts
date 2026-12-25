@@ -529,6 +529,23 @@ describe('DevicesService', () => {
     expect(tx.oneTimePreKey.updateMany).not.toHaveBeenCalled();
   });
 
+  it('rejects malformed key-bundle usernames before database access', async () => {
+    for (const username of ['ab', 'bad username', 'name!', 'a'.repeat(33), '   ', null, 42] as any[]) {
+      await expect(service.getKeyBundle('requester-1', username))
+        .rejects.toThrow('Username must contain 3 to 32 letters, numbers, or underscores.');
+    }
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    expect(prisma.userBlock.findFirst).not.toHaveBeenCalled();
+    expect(prisma.device.findMany).not.toHaveBeenCalled();
+  });
+
+  it('trims and lowercases key-bundle usernames before lookup', async () => {
+    await service.getKeyBundle('requester-1', '  ALICE_1  ');
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { username: 'alice_1' }, select: { id: true },
+    });
+  });
+
   it('does not disclose whether a user exists through a key bundle for an unknown username', async () => {
     prisma.user.findUnique.mockResolvedValue(null);
 

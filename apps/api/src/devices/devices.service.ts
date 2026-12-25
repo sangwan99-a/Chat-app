@@ -271,9 +271,21 @@ export class DevicesService {
     return { revoked: true, installationSessionsRevoked: true };
   }
 
-  async getKeyBundle(requesterId: string, username: string) {
+  private normalizeLookupUsername(rawUsername: unknown): string {
+    if (typeof rawUsername !== 'string') {
+      throw new BadRequestException('Username must contain 3 to 32 letters, numbers, or underscores.');
+    }
+    const username = rawUsername.trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,32}$/.test(username)) {
+      throw new BadRequestException('Username must contain 3 to 32 letters, numbers, or underscores.');
+    }
+    return username;
+  }
+
+  async getKeyBundle(requesterId: string, rawUsername: string) {
+    const username = this.normalizeLookupUsername(rawUsername);
     const user = await this.prisma.user.findUnique({
-      where: { username: username.toLowerCase() },
+      where: { username },
       select: { id: true },
     });
     if (!user) throw new NotFoundException('User not found');
@@ -416,7 +428,7 @@ export class DevicesService {
     }
 
     return {
-      username: username.toLowerCase(),
+      username,
       // Stable for the complete assembly window; still not proof of identity.
       deviceRosterVersion: latestRoster.deviceRosterVersion,
       devices: activeBundles,
