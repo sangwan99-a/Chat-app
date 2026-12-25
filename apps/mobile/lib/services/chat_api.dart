@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -251,6 +252,58 @@ class ChatApi {
       return MlsKeyPackageClaim.fromJson(result);
     } on FormatException {
       throw const ChatApiException('The server returned an invalid MLS KeyPackage.');
+    }
+  }
+
+  /// Publishes opaque MLS Welcome/Commit control messages. This endpoint
+  /// is disabled by default and does not accept application plaintext.
+  Future<Map<String, dynamic>> publishMlsControlEvent({
+    required String conversationId,
+    required String senderDeviceId,
+    required String clientEventId,
+    required String eventType,
+    required int epoch,
+    required Uint8List payload,
+  }) async {
+    if (eventType != 'WELCOME' && eventType != 'COMMIT') {
+      throw ArgumentError('Only MLS WELCOME and COMMIT control events are accepted.');
+    }
+    if (payload.isEmpty || payload.length > 256 * 1024) {
+      throw ArgumentError('MLS control event must be between 1 byte and 256 KiB.');
+    }
+    final encoded = base64Encode(payload);
+    final digest = sha256.convert(payload).toString();
+    return _request('POST',
+      '/conversations/${Uri.encodeComponent(conversationId)}/mls/events',
+      body: {
+        'senderDeviceId': senderDeviceId,
+        'clientEventId': clientEventId,
+        'eventType': eventType,
+        'epoch': epoch,
+        'payloadSha256': digest,
+        'payload': encoded,
+      });
+  }
+
+  Future<List<MlsRelayEvent>> mlsControlEvents(
+    String conversationId, {String? after}
+  ) async {
+    final query = after == null ? '' : '?after=${Uri.encodeQueryComponent(after)}';
+    final result = await _request('GET',
+      '/conversations/${Uri.encodeComponent(conversationId)}/mls/events$query');
+    final items = result['events'];
+    if (items is! List) {
+      throw const ChatApiException('The server returned an invalid MLS event page.');
+    }
+    try {
+      return items.map((item) {
+        if (item is! Map<String, dynamic>) throw const FormatException();
+        return MlsRelayEvent.fromJson(item);
+      }).toList(growable: false);
+    } on FormatException {
+      throw const ChatApiException('The server returned an invalid MLS relay event.');
+    } on TypeError {
+      throw const ChatApiException('The server returned an invalid MLS relay event.');
     }
   }
 

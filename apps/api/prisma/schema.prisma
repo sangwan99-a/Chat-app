@@ -32,6 +32,11 @@ enum MessageKind {
   SYSTEM
 }
 
+enum MlsRelayEventType {
+  WELCOME
+  COMMIT
+}
+
 model User {
   id             String           @id @default(uuid()) @db.Uuid
   username       String           @unique @db.VarChar(32)
@@ -54,6 +59,7 @@ model User {
   messageReactions Reaction[]
   pinnedMessages   Message[] @relation("MessagePinnedBy")
   uploadedAttachments Attachment[]
+  mlsRelayEvents MlsRelayEvent[]
   blocksMade       UserBlock[] @relation("UserBlocksMade")
   blocksReceived   UserBlock[] @relation("UserBlocksReceived")
 }
@@ -113,6 +119,7 @@ model Device {
   signedPreKeySignature String?
   oneTimePreKeys        OneTimePreKey[]
   mlsKeyPackages        MlsKeyPackage[]
+  mlsRelayEvents        MlsRelayEvent[]
   sentMessages          Message[]      @relation("DeviceMessages")
   lastSeenAt            DateTime?
   revokedAt             DateTime?
@@ -146,6 +153,7 @@ model Conversation {
   memberships Membership[]
   messages    Message[]
   attachments Attachment[]
+  mlsRelayEvents MlsRelayEvent[]
 }
 
 model Membership {
@@ -259,4 +267,25 @@ model MlsKeyPackage {
   device             Device   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId, consumedAt, expiresAt])
+}
+
+/// Opaque MLS group-control events. The API never decrypts or interprets payload bytes.
+model MlsRelayEvent {
+  id              String            @id @default(uuid()) @db.Uuid
+  conversationId  String            @db.Uuid
+  senderId         String            @db.Uuid
+  senderDeviceId   String            @db.Uuid
+  clientEventId    String            @db.VarChar(64)
+  eventType        MlsRelayEventType
+  epoch            Int
+  payloadSha256    String            @db.Char(64)
+  payload          Bytes
+  createdAt        DateTime          @default(now())
+  conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender           User              @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  senderDevice     Device            @relation(fields: [senderDeviceId], references: [id], onDelete: Restrict)
+
+  @@unique([conversationId, clientEventId])
+  @@index([conversationId, createdAt, id])
+  @@index([createdAt])
 }

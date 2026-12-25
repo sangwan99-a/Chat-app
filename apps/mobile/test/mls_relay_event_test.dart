@@ -1,0 +1,59 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:chat/services/mls_protocol.dart';
+
+void main() {
+  test('validates MLS relay event digest and preserves opaque bytes', () {
+    final bytes = Uint8List.fromList([3, 4, 5]);
+    final event = MlsRelayEvent(
+      id: 'event-uuid-000000000000000000000000',
+      conversationId: 'conversation-uuid-000000000000000000',
+      senderId: 'sender-uuid-000000000000000000000000',
+      senderDeviceId: 'device-uuid-0000000000000000000000000',
+      clientEventId: 'client_event_01',
+      eventType: 'COMMIT',
+      epoch: 7,
+      payloadSha256: sha256.convert(bytes).toString(),
+      payload: bytes,
+      createdAt: DateTime.utc(2026, 12, 25),
+    );
+    final returned = event.payload;
+    returned[0] = 0;
+    expect(event.payload, bytes);
+  });
+
+  test('rejects a relay payload with a mismatched digest', () {
+    expect(() => MlsRelayEvent(
+      id: 'event-uuid-000000000000000000000000',
+      conversationId: 'conversation-uuid-000000000000000000',
+      senderId: 'sender-uuid-000000000000000000000000',
+      senderDeviceId: 'device-uuid-0000000000000000000000000',
+      clientEventId: 'client_event_01',
+      eventType: 'WELCOME',
+      epoch: 0,
+      payloadSha256: List.filled(64, 'a').join(),
+      payload: Uint8List.fromList([1]),
+      createdAt: DateTime.utc(2026, 12, 25),
+    ), throwsArgumentError);
+  });
+
+  test('parses canonical wire payload from relay JSON', () {
+    final bytes = Uint8List.fromList([8, 9]);
+    final parsed = MlsRelayEvent.fromJson({
+      'id': 'event-uuid-000000000000000000000000',
+      'conversationId': 'conversation-uuid-000000000000000000',
+      'senderId': 'sender-uuid-000000000000000000000000',
+      'senderDeviceId': 'device-uuid-0000000000000000000000000',
+      'clientEventId': 'client_event_02',
+      'eventType': 'WELCOME',
+      'epoch': 0,
+      'payloadSha256': sha256.convert(bytes).toString(),
+      'payload': base64Encode(bytes),
+      'createdAt': '2026-12-25T00:00:00.000Z',
+    });
+    expect(parsed.payload, bytes);
+  });
+}

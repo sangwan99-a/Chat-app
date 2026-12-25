@@ -30,9 +30,10 @@ export class AttachmentsService {
   }
 
   private assertEnabled(): void {
-    if (this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true') {
+    if (this.config.get<string>('ATTACHMENTS_ENABLED') !== 'true' ||
+        this.config.get<string>('E2EE_PRODUCTION_READY') !== 'true') {
       throw new ServiceUnavailableException(
-        'Encrypted attachments are not enabled until the audited client encryption and release checks are complete.',
+        'Encrypted attachments require both the storage switch and the independently validated E2EE production release gate.',
       );
     }
     if (!this.config.get<string>('S3_ENDPOINT') || !this.config.get<string>('S3_ACCESS_KEY')
