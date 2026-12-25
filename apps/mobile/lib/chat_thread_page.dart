@@ -808,10 +808,11 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                   prefixIcon: Icon(Icons.search_rounded),
                   counterText: '',
                 ),
+                onChanged: (_) => setDialogState(() {}),
                 onSubmitted: (value) {
                   if (value.trim().length >= 2) {
                     setDialogState(() => results = widget.api.searchMessages(
-                      conversationId: widget.conversationId, query: value));
+                      conversationId: widget.conversation['id'] as String, query: value));
                   }
                 },
               ),
@@ -866,7 +867,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             FilledButton(
               onPressed: controller.text.trim().length < 2 ? null : () {
                 setDialogState(() => results = widget.api.searchMessages(
-                  conversationId: widget.conversationId, query: controller.text));
+                  conversationId: widget.conversation['id'] as String, query: controller.text));
               },
               child: const Text('Search'),
             ),

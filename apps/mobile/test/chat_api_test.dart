@@ -1170,6 +1170,47 @@ void main() {
     api.dispose();
   });
 
+
+  test('searches messages within a conversation using an encoded query', () async {
+    final store = _LegacyTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'GET');
+      expect(request.url.path,
+        '/api/v1/conversations/conversation-1/messages/search');
+      expect(request.url.queryParameters['query'], 'hello world');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      return jsonResponse(200, {
+        'query': 'hello world',
+        'hasMore': false,
+        'messages': [
+          {'id': 'message-1', 'content': 'Hello world'},
+        ],
+      });
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    final results = await api.searchMessages(
+      conversationId: 'conversation-1', query: ' hello world ');
+    expect(results, hasLength(1));
+    expect(results.single['id'], 'message-1');
+    api.dispose();
+  });
+
+  test('rejects too-short message searches without a network request', () async {
+    var requests = 0;
+    final api = ChatApi(
+      client: MockClient((_) async { requests++; return http.Response('{}', 200); }),
+      tokenStore: _LegacyTokenStore()..token = 'access-token',
+      baseUrl: 'https://chat.example/api/v1',
+    );
+    await expectLater(
+      api.searchMessages(conversationId: 'conversation-1', query: 'x'),
+      throwsA(isA<ChatApiException>()),
+    );
+    expect(requests, 0);
+    api.dispose();
+  });
+
 }
 
 class _LegacyTokenStore implements TokenStore {
