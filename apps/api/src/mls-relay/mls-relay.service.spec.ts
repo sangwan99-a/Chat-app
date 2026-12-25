@@ -72,6 +72,21 @@ describe('MlsRelayService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('rejects empty and oversized decoded event payloads before opening a transaction', async () => {
+    const empty = Buffer.alloc(0);
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020',
+      { ...dto, payload: empty.toString('base64'), payloadSha256: createHash('sha256').update(empty).digest('hex') },
+    )).rejects.toBeInstanceOf(BadRequestException);
+
+    const oversized = Buffer.alloc(256 * 1024 + 1, 7);
+    await expect(service.publish(
+      'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020',
+      { ...dto, payload: oversized.toString('base64'), payloadSha256: createHash('sha256').update(oversized).digest('hex') },
+    )).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('requires active membership, installation and device before storing opaque bytes', async () => {
     const result = await service.publish(
       'user-1', 'installation-1', '00000000-0000-4000-8000-000000000020', dto,
