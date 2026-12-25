@@ -450,4 +450,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![44]).unwrap(); store.commit_group_state(&id,0,b"state",b"event").unwrap(); store.delete_group(&id).unwrap(); assert!(store.load_group(&id).unwrap().is_none());
     }
 
+    #[test]
+    fn rejects_invalid_group_id_before_store_access() {
+        assert_eq!(MlsGroupId::new(vec![]),Err(StoreError::InvalidGroupId)); assert_eq!(MlsGroupId::new(vec![0;MAX_GROUP_ID_BYTES+1]),Err(StoreError::InvalidGroupId));
+    }
+
 }
