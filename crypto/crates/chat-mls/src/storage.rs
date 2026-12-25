@@ -377,4 +377,17 @@ mod tests {
         assert!(store.load_group(&id).unwrap().is_none());
     }
 
+
+    #[test]
+    fn duplicate_marker_preserves_original_group_state() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![37]).unwrap();
+        store.commit_group_state(&id, 0, b"original", b"one-time").unwrap();
+        assert_eq!(store.commit_group_state(&id, 1, b"replacement", b"one-time").unwrap(), StoreCommitResult::AlreadyProcessed);
+        let snapshot = store.load_group(&id).unwrap().unwrap();
+        assert_eq!(snapshot.revision(), 1);
+        assert_eq!(snapshot.serialized_state(), b"original");
+    }
+
 }
