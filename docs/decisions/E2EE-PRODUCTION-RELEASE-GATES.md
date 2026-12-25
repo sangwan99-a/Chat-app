@@ -30,6 +30,7 @@ This checklist is intentionally strict: a public KeyPackage relay and protocol-s
 
 - The API attachment service contains an immutable source-level `E2EE_PRODUCTION_RELEASE_APPROVED = false` guard. Setting `E2EE_PRODUCTION_READY=true` and `ATTACHMENTS_ENABLED=true` is insufficient to activate transfer. The constant may only change in a reviewed release after all gates above are satisfied.
 - The REST message-send controller always returns HTTP 503 until the reviewed client MLS provider is integrated. Base64 is an encoding, not proof of encryption.
+- The dormant persistence service accepts only canonical Base64 envelopes up to 256 KiB and protocol version 1. Its idempotency key is bound to the conversation, device, kind, protocol version and exact ciphertext bytes; reuse with different content returns conflict, including the concurrent-insert recovery path.
 - The MLS KeyPackage and control-event relays are transport primitives only. They do not attest credentials, validate OpenMLS state, or make the client production-ready.
 
 - Do not enable the message composer or attachment encryption/upload.
