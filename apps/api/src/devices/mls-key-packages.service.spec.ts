@@ -59,6 +59,28 @@ describe('MlsKeyPackagesService', () => {
     expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
   });
 
+  it('rejects duplicate KeyPackage bytes within one publication batch', async () => {
+    const encoded = Buffer.from('same-public-package').toString('base64');
+    await expect(service.publish('user-1', 'installation-1', 'device-1', {
+      keyPackages: [encoded, encoded],
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
+  });
+
+  it('stores a SHA-256 digest bound to the exact serialized KeyPackage bytes', async () => {
+    const { createHash } = await import('node:crypto');
+    const bytes = Buffer.from('opaque-public-package');
+    await service.publish('user-1', 'installation-1', 'device-1', {
+      keyPackages: [bytes.toString('base64')],
+    });
+    expect(tx.mlsKeyPackage.createMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: [expect.objectContaining({
+        packageHash: createHash('sha256').update(bytes).digest('hex'),
+        serializedPackage: bytes,
+      })],
+    }));
+  });
+
   it('rejects a package larger than the relay limit', async () => {
     await expect(service.publish('user-1', 'installation-1', 'device-1', {
       keyPackages: [Buffer.alloc(24 * 1024 + 1).toString('base64')],
