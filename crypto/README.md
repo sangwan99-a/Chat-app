@@ -11,7 +11,7 @@ This workspace is the single cryptographic implementation boundary for all six C
 - MLS: RFC 9420, version 1.0
 - Initial ciphersuite: `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` (0x0001)
 
-The 0.9.2 release is deliberately pinned as a stable integration baseline rather than adopting the newly published 0.10.0 release before its API and platform matrix have been independently validated. Upgrades require cross-platform interoperability tests and a dependency/license review.
+The 0.9.2 release is deliberately pinned as a stable integration baseline rather than adopting a newer release before its API and platform matrix have been independently validated. Upgrades require cross-platform interoperability tests and a dependency/license review.
 
 ## Workspace
 
@@ -19,10 +19,11 @@ The 0.9.2 release is deliberately pinned as a stable integration baseline rather
 cd crypto
 cargo test --workspace
 cargo check --workspace
+rustup target add wasm32-unknown-unknown
 cargo check -p chat-mls --features wasm --target wasm32-unknown-unknown
 ```
 
-The WASM command requires the target to be installed. Android and Apple builds additionally require their respective Rust targets and native toolchains.
+The WASM command enables OpenMLS' JavaScript-specific support only for the Web build. Native targets do not inherit that feature. Android and Apple builds additionally require their respective Rust targets and native toolchains.
 
 ## Platform adapter plan
 
