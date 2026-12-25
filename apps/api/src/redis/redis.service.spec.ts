@@ -116,6 +116,20 @@ describe('RedisService revocation pub/sub', () => {
     expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(userId);
   });
 
+  it('hashes account IDs and enforces the shared typing event limit', async () => {
+    const userId = 'private-user-id';
+    const digest = createHash('sha256').update(userId).digest('hex');
+    mockConnections[0].eval.mockResolvedValueOnce(2).mockResolvedValueOnce(3);
+
+    await expect(service.allowSocketTyping(userId)).resolves.toBe(true);
+    await expect(service.allowSocketTyping(userId)).resolves.toBe(false);
+
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      1, expect.any(String), 1, `chat:throttle:socket-typing:${digest}`, '1',
+    );
+    expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(userId);
+  });
+
   it('closes every Redis connection during module shutdown', async () => {
     await service.onModuleDestroy();
     expect(mockConnections).toHaveLength(5);

@@ -11,7 +11,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Message idempotency and transactional outbox events.
 - [x] Socket.IO delivery, reconnect history reconciliation, and presence.
 - [x] Delivery/read receipts and private unread counters.
-- [x] Typing indicators with server-side membership/session checks and expiry.
+- [x] Typing indicators with server-side membership/session checks, shared account-level rate limiting, and expiry.
 - [x] Reactions, message pins, deletion tombstones, 15-minute sender-only text editing, per-user conversation preferences, and scoped conversation text search.
 - [x] Blocking and privacy controls, including membership-window-bounded account exports.
 - [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, UUID route validation, and recoverable expired-upload and user-requested deletion cleanup.

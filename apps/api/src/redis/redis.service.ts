@@ -15,6 +15,12 @@ if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return hits
 `;
 
+const SOCKET_TYPING_LIMIT_SCRIPT = `
+local hits = redis.call('INCR', KEYS[1])
+if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return hits
+`;
+
 const REGISTER_SOCKET_SCRIPT = `
 local members = redis.call('SMEMBERS', KEYS[1])
 for _, member in ipairs(members) do
@@ -131,6 +137,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       '60',
     ));
     return hits <= 30;
+  }
+
+  async allowSocketTyping(userId: string): Promise<boolean> {
+    const userHash = createHash('sha256').update(userId).digest('hex');
+    const hits = Number(await this.client.eval(
+      SOCKET_TYPING_LIMIT_SCRIPT,
+      1,
+      `chat:throttle:socket-typing:${userHash}`,
+      '1',
+    ));
+    return hits <= 2;
   }
 
   async registerSocketPresence(userId: string, socketId: string): Promise<boolean> {

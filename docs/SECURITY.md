@@ -22,7 +22,7 @@ Do not describe the MVP as E2EE, zero-knowledge, or inaccessible to the server. 
 - Group administration actions enforce role permissions.
 - Direct-chat messaging and related realtime/privacy paths respect bidirectional account blocks.
 - Message sends use client-generated idempotency IDs to make retries safe and reject reuse with different content.
-- API routes have request throttles; Redis shares rate-limit counters across API replicas. A separate Redis block key keeps the block expiry independent from the hit-window expiry, and repeated blocked requests do not extend an active block. Socket.IO joins and typing events have additional limits and membership/session checks.
+- API routes have request throttles; Redis shares rate-limit counters across API replicas. A separate Redis block key keeps the block expiry independent from the hit-window expiry, and repeated blocked requests do not extend an active block. Socket.IO joins and typing events have additional limits and membership/session checks. Typing-start events use a shared, hashed account-level Redis counter across API replicas, in addition to a per-socket debounce; Redis failure is fail-closed.
 - Request DTOs validate identifiers, message lengths, and supported message kinds. File metadata is validated before persistence.
 - Rate limits are abuse controls, not a substitute for monitoring, account-level abuse response, or authorization.
 

@@ -20,6 +20,7 @@ describe('RealtimeGateway', () => {
     isUserOnline: jest.Mock;
     allowSocketHandshake: jest.Mock;
     allowSocketConversationJoin: jest.Mock;
+    allowSocketTyping: jest.Mock;
     onInstallationRevoked: jest.Mock;
   };
   let gateway: RealtimeGateway;
@@ -63,6 +64,7 @@ describe('RealtimeGateway', () => {
       isUserOnline: jest.fn().mockResolvedValue(true),
       allowSocketHandshake: jest.fn().mockResolvedValue(true),
       allowSocketConversationJoin: jest.fn().mockResolvedValue(true),
+      allowSocketTyping: jest.fn().mockResolvedValue(true),
       onInstallationRevoked: jest.fn().mockReturnValue(jest.fn()),
     };
     gateway = new RealtimeGateway(
@@ -147,6 +149,39 @@ describe('RealtimeGateway', () => {
       expect(emit).toHaveBeenNthCalledWith(2, 'typing:update', {
         conversationId, userId, username: 'alice', typing: false,
       });
+    });
+
+    it('uses a shared account-level typing limit across sockets', async () => {
+      redis.allowSocketTyping.mockResolvedValue(false);
+      const client = socket('typing-rate-limited') as any;
+      client.data.userId = userId;
+      client.data.username = 'alice';
+      client.data.sessionFamilyId = '00000000-0000-4000-8000-000000000002';
+      client.data.installationId = '00000000-0000-4000-8000-000000000003';
+      client.data.disconnected = false;
+      client.rooms.add(`conversation:${conversationId}`);
+
+      await expect(gateway.updateTyping(client, { conversationId, typing: true }))
+        .resolves.toEqual({ ok: false, error: 'Typing update rate limited' });
+      expect(redis.allowSocketTyping).toHaveBeenCalledWith(userId);
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+      expect(client.to).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the shared typing limiter is unavailable', async () => {
+      redis.allowSocketTyping.mockRejectedValue(new Error('Redis unavailable'));
+      const client = socket('typing-rate-limit-unavailable') as any;
+      client.data.userId = userId;
+      client.data.username = 'alice';
+      client.data.sessionFamilyId = '00000000-0000-4000-8000-000000000002';
+      client.data.installationId = '00000000-0000-4000-8000-000000000003';
+      client.data.disconnected = false;
+      client.rooms.add(`conversation:${conversationId}`);
+
+      await expect(gateway.updateTyping(client, { conversationId, typing: true }))
+        .resolves.toEqual({ ok: false, error: 'Realtime temporarily unavailable' });
+      expect(client.disconnect).toHaveBeenCalledWith(true);
+      expect(prisma.membership.findFirst).not.toHaveBeenCalled();
     });
 
     it('does not reveal typing in a blocked direct conversation', async () => {

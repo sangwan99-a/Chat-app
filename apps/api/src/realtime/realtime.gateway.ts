@@ -341,6 +341,17 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     if (typing && now - (this.typingLastAt.get(client.id) ?? 0) < 500) {
       return { ok: false, error: 'Typing update rate limited' };
     }
+    if (typing) {
+      try {
+        if (!(await this.redis.allowSocketTyping(userId))) {
+          return { ok: false, error: 'Typing update rate limited' };
+        }
+      } catch (error) {
+        this.logger.warn(`Realtime typing rate limit failed: ${error instanceof Error ? error.message : 'unknown error'}`);
+        client.disconnect(true);
+        return { ok: false, error: 'Realtime temporarily unavailable' };
+      }
+    }
     const membership = await this.prisma.membership.findFirst({
       where: { userId, conversationId, leftAt: null },
       select: { conversation: { select: {
