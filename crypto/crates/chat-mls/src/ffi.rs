@@ -14,8 +14,8 @@ pub struct ChatMlsSession { engine: MlsEngine, group: Option<MlsGroup> }
 const OK:i32=0; const INVALID:i32=1; const FAILED:i32=2; const PANIC:i32=3; const NO_GROUP:i32=4;
 fn result_code(value: Result<(),EngineError>)->i32 { if value.is_ok(){OK}else{FAILED} }
 
-unsafe fn input<'a>(ptr:*const u8,len:usize)->Option<&'a [u8]> {
-    if ptr.is_null() || len==0 { return None; }
+unsafe fn input<'a>(ptr:*const u8,len:usize,max_len:usize)->Option<&'a [u8]> {
+    if ptr.is_null() || len==0 || len>max_len || len>isize::MAX as usize { return None; }
     // SAFETY: caller guarantees a readable allocation of len bytes.
     Some(unsafe { slice::from_raw_parts(ptr,len) })
 }
@@ -48,7 +48,7 @@ unsafe fn output_pair(out:*mut ChatMlsBufferPair,m:MembershipMessages)->bool {
 pub unsafe extern "C" fn chat_mls_session_new(ptr:*const u8,len:usize)->*mut ChatMlsSession{
     catch_unwind(AssertUnwindSafe(||{
         // SAFETY: pointer validity is part of the C ABI contract.
-        let Some(identity)=(unsafe{input(ptr,len)}) else{return core::ptr::null_mut()};
+        let Some(identity)=(unsafe{input(ptr,len,crate::identity::MAX_IDENTITY_BYTES)}) else{return core::ptr::null_mut()};
         match MlsEngine::new(identity){Ok(engine)=>Box::into_raw(Box::new(ChatMlsSession{engine,group:None})),Err(_)=>core::ptr::null_mut()}
     })).unwrap_or(core::ptr::null_mut())
 }
@@ -71,6 +71,9 @@ pub unsafe extern "C" fn chat_mls_buffer_free(buffer:*mut ChatMlsBuffer){
     let _=catch_unwind(AssertUnwindSafe(||{
         // SAFETY: pointer references the output struct supplied by this library.
         let value=unsafe{buffer.read()};
+        // SAFETY: buffer is writable output storage; replace it with an empty value
+        // before releasing the allocation so a repeated free is harmless.
+        unsafe{buffer.write(ChatMlsBuffer{ptr:core::ptr::null_mut(),len:0,capacity:0});}
         // SAFETY: value is an owned buffer returned by this library.
         unsafe{free_buffer_value(value);}
     }));
@@ -81,6 +84,9 @@ pub unsafe extern "C" fn chat_mls_buffer_pair_free(pair:*mut ChatMlsBufferPair){
     let _=catch_unwind(AssertUnwindSafe(||{
         // SAFETY: pointer references the output struct supplied by this library.
         let value=unsafe{pair.read()};
+        // SAFETY: pair is writable output storage; clear it before releasing
+        // allocations so a repeated free is harmless.
+        unsafe{pair.write(ChatMlsBufferPair{first:ChatMlsBuffer{ptr:core::ptr::null_mut(),len:0,capacity:0},second:ChatMlsBuffer{ptr:core::ptr::null_mut(),len:0,capacity:0}});}
         // SAFETY: both values are owned buffers returned by this library.
         unsafe{free_buffer_value(value.first);free_buffer_value(value.second);}
     }));
@@ -108,7 +114,7 @@ pub unsafe extern "C" fn chat_mls_session_add_member(s:*mut ChatMlsSession,kp:*c
     if s.is_null()||out.is_null(){return INVALID;}
     catch_unwind(AssertUnwindSafe(||{
         // SAFETY: pointer validity and exclusive session access are caller obligations.
-        let Some(kp)=(unsafe{input(kp,n)}) else{return INVALID};
+        let Some(kp)=(unsafe{input(kp,n,crate::identity::MAX_KEY_PACKAGE_BYTES)}) else{return INVALID};
         let s=unsafe{&mut *s}; let Some(g)=s.group.as_mut() else{return NO_GROUP};
         match s.engine.add_member(g,kp){Ok(m)=>if unsafe{output_pair(out,m)}{OK}else{INVALID},Err(_)=>FAILED}
     })).unwrap_or(PANIC)
@@ -127,8 +133,8 @@ pub unsafe extern "C" fn chat_mls_session_join_welcome(s:*mut ChatMlsSession,w:*
     if s.is_null(){return INVALID;}
     catch_unwind(AssertUnwindSafe(||{
         // SAFETY: input pointers and exclusive session access are caller obligations.
-        let Some(w)=(unsafe{input(w,wn)}) else{return INVALID};
-        let Some(t)=(unsafe{input(t,tn)}) else{return INVALID};
+        let Some(w)=(unsafe{input(w,wn,crate::MAX_APPLICATION_MESSAGE_BYTES)}) else{return INVALID};
+        let Some(t)=(unsafe{input(t,tn,crate::MAX_MLS_STATE_BYTES)}) else{return INVALID};
         let s=unsafe{&mut *s};
         match s.engine.join_from_welcome(w,t){Ok(g)=>{s.group=Some(g);OK},Err(_)=>FAILED}
     })).unwrap_or(PANIC)
@@ -138,7 +144,7 @@ pub unsafe extern "C" fn chat_mls_session_encrypt(s:*mut ChatMlsSession,p:*const
     if s.is_null()||out.is_null(){return INVALID;}
     catch_unwind(AssertUnwindSafe(||{
         // SAFETY: input pointer and exclusive session access are caller obligations.
-        let Some(p)=(unsafe{input(p,n)}) else{return INVALID};
+        let Some(p)=(unsafe{input(p,n,crate::MAX_APPLICATION_MESSAGE_BYTES)}) else{return INVALID};
         let s=unsafe{&mut *s};let Some(g)=s.group.as_mut() else{return NO_GROUP};
         match s.engine.encrypt(g,p){Ok(b)=>if unsafe{output(out,b)}{OK}else{INVALID},Err(_)=>FAILED}
     })).unwrap_or(PANIC)

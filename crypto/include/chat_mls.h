@@ -35,8 +35,10 @@ int32_t chat_mls_session_encrypt(ChatMlsSession *session, const uint8_t *plainte
 int32_t chat_mls_session_decrypt(ChatMlsSession *session, const uint8_t *ciphertext, size_t ciphertext_len, ChatMlsBuffer *out);
 
 /* Calls on a session handle must be serialized. Input pointers must reference
- * readable allocations for the specified lengths. Free each output exactly
- * once with the matching function. Never share handles across threads. */
+ * readable allocations for the specified lengths and remain within the
+ * per-operation limits (identity 255 B, KeyPackage 24 KiB, application/Welcome
+ * 256 KiB, ratchet tree 16 MiB). Free each output with its matching function;
+ * free functions clear the output struct. Never share handles across threads. */
 #ifdef __cplusplus
 }
 #endif

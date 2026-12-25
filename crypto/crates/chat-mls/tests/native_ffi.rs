@@ -90,3 +90,15 @@ fn native_abi_rejects_invalid_identity_and_missing_group() {
         chat_mls_session_free(session);
     }
 }
+
+
+#[test]
+fn native_abi_rejects_oversized_lengths_before_dereferencing_input() {
+    let one_byte = [b'x'];
+    // SAFETY: the ABI must reject the oversized length before constructing a
+    // slice, so the one-byte backing allocation is intentionally insufficient.
+    let invalid = unsafe {
+        chat_mls_session_new(one_byte.as_ptr(), 256)
+    };
+    assert!(invalid.is_null());
+}

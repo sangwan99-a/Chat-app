@@ -122,3 +122,10 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 ## Web bootstrap ordering (2026-12-25)
 
 - The Flutter Web entrypoint now awaits the MLS JavaScript module loader before loading Flutter's bootstrap script, preventing a startup race where Dart could call the WebAssembly bridge before the global bridge is installed.
+
+
+## Native FFI memory-boundary hardening (2026-12-25)
+
+- The C ABI now rejects oversized input lengths before constructing Rust slices, with operation-specific identity, KeyPackage, Welcome/application and ratchet-tree limits.
+- Native buffer-free functions clear their output structs before releasing allocations, making repeated calls with the same cleared struct harmless.
+- Added an ABI regression test that passes an intentionally oversized length backed by a one-byte allocation; it is designed to prove length validation happens before dereference. Test not executed.
