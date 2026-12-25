@@ -292,7 +292,6 @@ export class ConversationsService {
       throw new ForbiddenException('Only the group owner can change member roles');
     }
 
-    const normalizedUsername = this.normalizeMemberUsername(username);
     const updated = await this.prisma.$transaction(async (tx) => {
       // Serialize role changes with member additions and other role changes.
       await tx.$queryRaw`SELECT "id" FROM "Conversation" WHERE "id" = ${conversationId}::uuid FOR UPDATE`;
@@ -328,7 +327,6 @@ export class ConversationsService {
     if (!conversation) throw new NotFoundException('Conversation not found');
     if (conversation.type !== ConversationType.GROUP) throw new BadRequestException('This action is only available in groups');
 
-    const normalizedUsername = username.toLowerCase();
     await this.prisma.$transaction(async (tx) => {
       // Serialize removals/leaves with additions and role changes so the
       // actor's authority and the target's role are checked against one roster.
@@ -390,7 +388,7 @@ export class ConversationsService {
   }
 
   async transferGroupOwnership(ownerId: string, conversationId: string, username: string) {
-    const normalizedUsername = username.toLowerCase();
+    const normalizedUsername = this.normalizeMemberUsername(username);
     await this.prisma.$transaction(async (tx) => {
       // A conversation row lock makes ownership transfer atomic with all
       // other group roster and role mutations.
