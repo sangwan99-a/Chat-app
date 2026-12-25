@@ -9,6 +9,7 @@ use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
 
 pub const MAX_IDENTITY_BYTES: usize = 255;
+pub const MAX_KEY_PACKAGE_BYTES: usize = 24 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentityError {
