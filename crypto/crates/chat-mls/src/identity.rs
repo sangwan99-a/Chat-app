@@ -4,10 +4,9 @@
 //! container. Callers must authenticate and attest the account/device binding
 //! before publishing its KeyPackages or accepting it as a trusted peer.
 
-use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle, MlsGroup, MlsGroupCreateConfig};
+use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle, MlsGroup, MlsGroupCreateConfig, tls_codec::Serialize};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use tls_codec::Serialize;
 
 pub const MAX_IDENTITY_BYTES: usize = 255;
 pub const MAX_KEY_PACKAGE_BYTES: usize = 24 * 1024;
