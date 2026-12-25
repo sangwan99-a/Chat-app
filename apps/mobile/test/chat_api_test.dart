@@ -900,4 +900,46 @@ class _LegacyTokenStore implements TokenStore {
   Future<void> write(String value) async { token = value; }
   @override
   Future<void> clear() async { token = null; }
+
+  test('MLS KeyPackage claim uses a stable idempotency ID and authenticated POST', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final bytes = <int>[1, 2, 3];
+    final encoded = base64Encode(bytes);
+    final digest = sha256.convert(bytes).toString();
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/keys/alice/mls-key-package/claim');
+      expect(request.headers['authorization'], 'Bearer access-token');
+      expect(jsonDecode(request.body), {'claimId': 'claim_token_001'});
+      return jsonResponse(201, {
+        'deviceId': 'device_1',
+        'packageId': 'package_1',
+        'packageHash': digest,
+        'keyPackage': encoded,
+      });
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    final claim = await api.claimMlsKeyPackage(
+      username: 'alice', claimId: 'claim_token_001');
+    expect(claim.serializedPackage, bytes);
+    api.dispose();
+  });
+
+  test('MLS KeyPackage claim rejects an unsafe id before making a request', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    var requests = 0;
+    final client = MockClient((request) async {
+      requests += 1;
+      return jsonResponse(500, {});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+    expect(() => api.claimMlsKeyPackage(
+      username: 'alice', claimId: 'bad/id'), throwsArgumentError);
+    expect(requests, 0);
+    api.dispose();
+  });
+
 }
