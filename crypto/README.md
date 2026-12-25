@@ -1,0 +1,44 @@
+# Shared Rust MLS engine
+
+This workspace is the single cryptographic implementation boundary for all six Chat clients.
+
+## Pinned protocol baseline
+
+- OpenMLS: `=0.9.2` (MIT)
+- `openmls_basic_credential`: `=0.6.0` (MIT)
+- `openmls_rust_crypto`: `=0.6.0` (MIT)
+- `openmls_traits`: `=0.6.0` (MIT)
+- MLS: RFC 9420, version 1.0
+- Initial ciphersuite: `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` (0x0001)
+
+The 0.9.2 release is deliberately pinned as a stable integration baseline rather than adopting the newly published 0.10.0 release before its API and platform matrix have been independently validated. Upgrades require cross-platform interoperability tests and a dependency/license review.
+
+## Workspace
+
+```sh
+cd crypto
+cargo test --workspace
+cargo check --workspace
+cargo check -p chat-mls --features wasm --target wasm32-unknown-unknown
+```
+
+The WASM command requires the target to be installed. Android and Apple builds additionally require their respective Rust targets and native toolchains.
+
+## Platform adapter plan
+
+| Client | Adapter boundary |
+|---|---|
+| Android | Flutter FFI/plugin calling the shared Rust crate |
+| iOS | Flutter FFI/plugin calling the shared Rust crate |
+| Web | WASM build with a Web-specific persistence adapter |
+| Windows | Native Rust FFI/plugin |
+| macOS | Native Rust FFI/plugin |
+| Linux | Native Rust FFI/plugin |
+
+Only the adapter and secret-storage implementation may vary. MLS version, ciphersuite, credentials, key-package policy, group state transitions and message serialization must remain interoperable.
+
+## Security status
+
+**Not production-ready.** This commit pins the protocol dependency and establishes the shared crate boundary only. It does not yet create credentials or key packages, create/join groups, encrypt/decrypt application messages, persist MLS state, or provide secure platform key custody. It must not be used to enable the message composer or attachment uploads.
+
+Do not add debug features that print MLS secrets or message contents. Do not store MLS state in plaintext SQLite, browser localStorage, logs or server-side storage. No plaintext fallback is permitted.

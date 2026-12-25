@@ -1,0 +1,21 @@
+[package]
+name = "chat-mls"
+version = "0.1.0"
+description = "Shared MLS protocol boundary for the Chat application"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = []
+wasm = ["openmls/js"]
+
+[dependencies]
+openmls.workspace = true
+openmls_basic_credential.workspace = true
+openmls_rust_crypto.workspace = true
+openmls_traits.workspace = true
