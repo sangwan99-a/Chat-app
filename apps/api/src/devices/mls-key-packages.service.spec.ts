@@ -107,6 +107,30 @@ describe('MlsKeyPackagesService', () => {
   });
 
 
+
+  it('recovers the winner when identical claim IDs race for the same package', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst
+      .mockResolvedValueOnce({
+        id: 'package-1',
+        deviceId: 'peer-device',
+        packageHash: 'e'.repeat(64),
+        serializedPackage: Buffer.from('opaque-public-package'),
+      })
+      .mockResolvedValueOnce({
+        id: 'package-1',
+        deviceId: 'peer-device',
+        packageHash: 'e'.repeat(64),
+        serializedPackage: Buffer.from('opaque-public-package'),
+        device: { userId: 'peer-user' },
+      });
+    tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
+
+    const result = await service.claimForUser('peer', 'requester-1', 'claim_token_01');
+    expect(result.packageId).toBe('package-1');
+    expect(result.keyPackage).toBe(Buffer.from('opaque-public-package').toString('base64'));
+  });
+
   it('recovers the same KeyPackage when a requester retries a completed claim', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
     prisma.mlsKeyPackage.findFirst.mockResolvedValue({
