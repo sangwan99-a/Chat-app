@@ -179,6 +179,7 @@ impl MlsEngine {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MembershipMessages {
     pub welcome_tls: Vec<u8>,
     pub commit_tls: Vec<u8>,
