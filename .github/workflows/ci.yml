@@ -48,6 +48,15 @@ jobs:
       - run: npm run build
       - run: npm test -- --runInBand
 
+  rust-mls:
+    name: Rust OpenMLS workspace tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run shared MLS unit and interoperability tests
+        run: cargo test --manifest-path crypto/Cargo.toml --workspace
+
   flutter:
     name: Flutter analyze and test
     runs-on: ubuntu-latest
