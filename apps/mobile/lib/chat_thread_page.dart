@@ -1175,7 +1175,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
             TextField(
               controller: _draftController,
               onChanged: _onDraftChanged,
-              enabled: _draftLoaded && !_draftBusy,
+              enabled: _draftLoaded && !_draftBusy && !_sending,
               minLines: 1,
               maxLines: 3,
               maxLength: _selectedAttachment == null ? 4000 : 3500,
