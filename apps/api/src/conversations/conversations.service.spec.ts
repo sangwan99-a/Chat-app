@@ -41,9 +41,10 @@ describe('ConversationsService group management', () => {
 
 
   it('returns per-conversation unread counts for messages after the private read cursor', async () => {
+    const timestamp = new Date('2026-12-25T10:00:00.000Z');
     prisma.conversation.findMany = jest.fn().mockResolvedValue([
-      { id: 'conversation-a', type: ConversationType.DIRECT, title: null, createdAt: new Date(), updatedAt: new Date(), memberships: [], messages: [] },
-      { id: 'conversation-b', type: ConversationType.GROUP, title: 'Team', createdAt: new Date(), updatedAt: new Date(), memberships: [], messages: [] },
+      { id: 'conversation-a', type: ConversationType.DIRECT, title: null, createdAt: timestamp, updatedAt: timestamp, memberships: [], messages: [] },
+      { id: 'conversation-b', type: ConversationType.GROUP, title: 'Team', createdAt: timestamp, updatedAt: timestamp, memberships: [], messages: [] },
     ]);
     prisma.membership.findMany.mockResolvedValue([]);
     prisma.$queryRaw.mockResolvedValue([

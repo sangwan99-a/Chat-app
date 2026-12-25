@@ -148,6 +148,22 @@ describe('MessagesService', () => {
     expect(prisma.messageReceipt.upsert).toHaveBeenCalled();
   });
 
+  it('keeps private unread tracking when peer-visible read receipts are disabled', async () => {
+    const createdAt = new Date('2026-12-25T10:00:00.000Z');
+    prisma.message.findFirst.mockResolvedValue({ id: 'message-1', senderId: 'peer-1', createdAt });
+    prisma.user.findUnique.mockResolvedValue({ readReceiptsEnabled: false });
+    prisma.messageReceipt.upsert.mockResolvedValue({
+      messageId: 'message-1', userId, deliveredAt: createdAt, readAt: null,
+    });
+
+    await service.recordReceipt(userId, conversationId, 'message-1', 'read');
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.messageReceipt.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.not.objectContaining({ readAt: expect.anything() }),
+    }));
+  });
+
   it('rechecks a direct-chat block inside the receipt transaction', async () => {
     prisma.userBlock.findFirst
       .mockResolvedValueOnce(null)
