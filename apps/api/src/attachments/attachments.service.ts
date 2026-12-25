@@ -40,14 +40,6 @@ export class AttachmentsService {
     }
   }
 
-  private async assertMember(userId: string, conversationId: string): Promise<void> {
-    const member = await this.prisma.membership.findFirst({
-      where: { userId, conversationId, leftAt: null },
-      select: { id: true },
-    });
-    if (!member) throw new ForbiddenException('You are not an active member of this conversation');
-  }
-
   async createUpload(userId: string, conversationId: string, sizeBytes: number) {
     this.assertEnabled();
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_OBJECT_BYTES) {
@@ -112,7 +104,6 @@ export class AttachmentsService {
 
   async completeUpload(userId: string, conversationId: string, attachmentId: string) {
     this.assertEnabled();
-    await this.assertMember(userId, conversationId);
     const attachment = await this.prisma.attachment.findFirst({
       where: { id: attachmentId, conversationId, uploaderId: userId },
     });
@@ -133,28 +124,48 @@ export class AttachmentsService {
       if (error instanceof BadRequestException) throw error;
       throw new ConflictException('The encrypted upload is not available or is incomplete.');
     }
-    const updated = await this.prisma.attachment.updateMany({
-      where: { id: attachmentId, uploaderId: userId, conversationId, state: 'PENDING', expiresAt: { gt: new Date() } },
-      data: { state: 'READY', readyAt: new Date() },
+    await this.prisma.$transaction(async (tx) => {
+      const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (membership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      const updated = await tx.attachment.updateMany({
+        where: { id: attachmentId, uploaderId: userId, conversationId, state: 'PENDING', expiresAt: { gt: new Date() } },
+        data: { state: 'READY', readyAt: new Date() },
+      });
+      if (updated.count === 0) {
+        const current = await tx.attachment.findFirst({ where: { id: attachmentId, uploaderId: userId }, select: { state: true } });
+        if (current?.state !== 'READY') throw new ConflictException('Attachment upload could not be finalized.');
+      }
     });
-    if (updated.count === 0) {
-      const current = await this.prisma.attachment.findFirst({ where: { id: attachmentId, uploaderId: userId }, select: { state: true } });
-      if (current?.state !== 'READY') throw new ConflictException('Attachment upload could not be finalized.');
-    }
     return { attachmentId, state: 'READY' as const };
   }
 
   async createDownload(userId: string, conversationId: string, attachmentId: string) {
     this.assertEnabled();
-    await this.assertMember(userId, conversationId);
+    const downloadUrl = await this.prisma.$transaction(async (tx) => {
+      const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (membership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
+      const attachment = await tx.attachment.findFirst({
+        where: { id: attachmentId, conversationId, state: 'READY' },
+        select: { objectKey: true, sizeBytes: true },
+      });
+      if (!attachment) throw new NotFoundException('Attachment not found');
+      return getSignedUrl(this.s3, new GetObjectCommand({
+        Bucket: this.bucket, Key: attachment.objectKey,
+      }), { expiresIn: DOWNLOAD_TTL_SECONDS });
+    });
     const attachment = await this.prisma.attachment.findFirst({
       where: { id: attachmentId, conversationId, state: 'READY' },
-      select: { objectKey: true, sizeBytes: true },
+      select: { sizeBytes: true },
     });
     if (!attachment) throw new NotFoundException('Attachment not found');
-    const downloadUrl = await getSignedUrl(this.s3, new GetObjectCommand({
-      Bucket: this.bucket, Key: attachment.objectKey,
-    }), { expiresIn: DOWNLOAD_TTL_SECONDS });
     return {
       downloadUrl,
       method: 'GET',
