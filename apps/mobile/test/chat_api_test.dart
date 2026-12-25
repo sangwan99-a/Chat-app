@@ -1428,42 +1428,10 @@ void main() {
       baseUrl: 'https://chat.example/api/v1',
     );
 
-    expect(api.newClientMessageId(), matches(RegExp(
-      r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}
-    final store = MemoryTokenStore()..token = 'access-token';
-    var requests = 0;
-    final client = MockClient((request) async {
-      requests++;
-      return jsonResponse(201, {'message': {'id': 'message-1'}});
-    });
-    final api = ChatApi(client: client, tokenStore: store,
-      baseUrl: 'https://chat.example/api/v1');
-
-    await expectLater(
-      api.sendMessage(
-        conversationId: 'conversation-1',
-        content: 'hello',
-        clientMessageId: '../bad-id',
-      ),
-      throwsA(isA<ChatApiException>()),
+    expect(
+      api.newClientMessageId(),
+      matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
     );
-    expect(requests, 0);
-    api.dispose();
-  });
-
-}
-
-class _LegacyTokenStore implements TokenStore {
-  String? token;
-  @override
-  Future<String?> read() async => token;
-  @override
-  Future<void> write(String value) async { token = value; }
-  @override
-  Future<void> clear() async { token = null; }
-}
-,
-    )));
     api.dispose();
   });
 
