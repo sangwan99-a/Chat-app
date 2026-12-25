@@ -30,11 +30,12 @@ describe('AuthService login credential race', () => {
     (argon2.verify as jest.Mock).mockResolvedValue(true);
 
     await expect(service.login({
-      identifier: 'alice',
+      identifier: '  ALICE  ',
       password: 'correct-password',
       installationId: '00000000-0000-4000-8000-000000000001',
     })).rejects.toBeInstanceOf(UnauthorizedException);
 
+    expect(prisma.user.findFirst).toHaveBeenCalledWith({ where: { OR: [{ username: 'alice' }, { email: 'alice' }] } });
     expect(tx.$queryRaw).toHaveBeenCalled();
     expect(tx.clientInstallation.upsert).not.toHaveBeenCalled();
     expect(tx.refreshSession.create).not.toHaveBeenCalled();

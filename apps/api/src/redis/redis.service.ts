@@ -147,7 +147,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   async allowAuthLogin(identifier: string, remoteAddress: string): Promise<boolean> {
     const keyHash = createHash('sha256')
-      .update(identifier.toLowerCase())
+      .update(identifier.trim().toLowerCase())
       .update(String.fromCharCode(0))
       .update(remoteAddress)
       .digest('hex');

@@ -20,7 +20,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
 - [x] API container uses a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and a bounded temporary filesystem.
 - [x] API validates security-sensitive runtime configuration before opening its listener, loads local environment files before validation, and supports graceful SIGTERM/SIGINT shutdown hooks.
-- [x] API DTOs reject whitespace-only messages, edits, profile names, search queries, auth identifiers, installation/device labels, and conversation/group titles; participant arrays validate each username and enforce uniqueness/size limits. User search enforces its 32-character bound at the service boundary, and block/unblock paths normalize and validate usernames before database access.
+- [x] API DTOs reject whitespace-only messages, edits, profile names, search queries, auth identifiers (trimmed and case-normalized for login and throttling), installation/device labels, and conversation/group titles; participant arrays validate each username and enforce uniqueness/size limits. User search enforces its 32-character bound at the service boundary, and block/unblock paths normalize and validate usernames before database access.
 - [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
 
 ## Explicitly not in this MVP

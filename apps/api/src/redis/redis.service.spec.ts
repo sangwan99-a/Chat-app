@@ -117,7 +117,7 @@ describe('RedisService revocation pub/sub', () => {
   });
 
   it('hashes the normalized login identifier and IP before enforcing the shared login limit', async () => {
-    const identifier = 'Alice@Example.com';
+    const identifier = '  Alice@Example.com  ';
     const address = '203.0.113.7';
     const digest = createHash('sha256').update('alice@example.com').update(String.fromCharCode(0)).update(address).digest('hex');
     mockConnections[0].eval.mockResolvedValueOnce(10).mockResolvedValueOnce(11);

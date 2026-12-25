@@ -91,7 +91,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const identifier = dto.identifier.toLowerCase();
+    const identifier = dto.identifier.trim().toLowerCase();
     const user = await this.prisma.user.findFirst({
       where: { OR: [{ username: identifier }, { email: identifier }] },
     });
