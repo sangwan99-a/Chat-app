@@ -116,15 +116,18 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
       if (!mounted || result == null || result.files.isEmpty) return;
       final file = result.files.single;
       if (file.size <= 0 || file.size > 25 * 1024 * 1024) {
+        _wipeAttachmentBytes(file);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Choose a file between 1 byte and 25 MiB.')));
         return;
       }
       if (file.bytes == null || file.bytes!.length != file.size) {
+        _wipeAttachmentBytes(file);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('This platform could not read the selected file into memory.')));
         return;
       }
+      _wipeAttachmentBytes(_selectedAttachment);
       setState(() => _selectedAttachment = file);
     } catch (error) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -134,7 +137,15 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     }
   }
 
+  /// Best-effort clearing of the in-memory file copy. This does not erase the
+  /// original file or guarantee removal of copies held by the platform runtime.
+  void _wipeAttachmentBytes(PlatformFile? file) {
+    final bytes = file?.bytes;
+    if (bytes != null) bytes.fillRange(0, bytes.length, 0);
+  }
+
   void _clearSelectedAttachment() {
+    _wipeAttachmentBytes(_selectedAttachment);
     setState(() => _selectedAttachment = null);
   }
 
@@ -489,6 +500,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     _presenceSnapshotSubscription?.cancel();
     _realtime?.dispose();
     _draftSaveTimer?.cancel();
+    _wipeAttachmentBytes(_selectedAttachment);
+    _selectedAttachment = null;
     if (_draftLoaded) {
       // Persist the latest edit immediately when the page is closed rather
       // than losing edits made inside the debounce window.
