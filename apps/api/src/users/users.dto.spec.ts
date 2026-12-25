@@ -8,7 +8,7 @@ describe('user DTO validation', () => {
   });
 
   it('rejects whitespace-only display names and search queries', async () => {
-    const profile = Object.assign(new UpdateProfileDto(), { displayName: '   \\t' });
+    const profile = Object.assign(new UpdateProfileDto(), { displayName: '   \t' });
     const search = Object.assign(new SearchUsersDto(), { query: '   ' });
     expect((await validate(profile)).map(error => error.property)).toContain('displayName');
     expect((await validate(search)).map(error => error.property)).toContain('query');

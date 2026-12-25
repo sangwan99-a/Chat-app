@@ -11,21 +11,20 @@ export class SendMessageDto {
 
   @IsString()
   @Length(1, 4000)
-  @Matches(/\\S/, { message: 'content must contain a non-whitespace character' })
+  @Matches(/\S/, { message: 'content must contain a non-whitespace character' })
   content!: string;
 }
 
 export class UpdateMessageDto {
   @IsString()
   @Length(1, 4000)
-  @Matches(/\\S/, { message: 'content must contain a non-whitespace character' })
+  @Matches(/\S/, { message: 'content must contain a non-whitespace character' })
   content!: string;
 }
-
 
 export class SearchMessagesDto {
   @IsString()
   @Length(2, 80)
-  @Matches(/\\S/, { message: 'query must contain a non-whitespace character' })
+  @Matches(/\S/, { message: 'query must contain a non-whitespace character' })
   query!: string;
 }

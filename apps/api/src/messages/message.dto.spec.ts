@@ -15,7 +15,7 @@ describe('message DTO validation', () => {
     expect(await validate(dto)).toHaveLength(0);
   });
   it('rejects empty and whitespace-only content', async () => {
-    for (const content of ['', '   \\n\\t']) {
+    for (const content of ['', '   \n\t']) {
       const dto = valid(); dto.content = content;
       expect((await validate(dto)).map(e => e.property)).toContain('content');
     }
