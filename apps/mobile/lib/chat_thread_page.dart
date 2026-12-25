@@ -853,7 +853,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                       color: ownMessage ? theme.colorScheme.primaryContainer : theme.colorScheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(16)),
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.lock_outline_rounded, size: 18),
+                      const Icon(Icons.chat_bubble_outline_rounded, size: 18),
                       const SizedBox(width: 10),
                       Flexible(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(message['deletedAt'] != null ? 'Message deleted' : _kindLabel(message['kind']),
