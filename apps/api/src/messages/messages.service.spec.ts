@@ -667,7 +667,7 @@ describe('MessagesService', () => {
     });
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT', createdAt, deletedAt: null }]);
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT', protocolVersion: 0, createdAt, deletedAt: null }]);
     prisma.message.updateMany.mockResolvedValue({ count: 1 });
     const result = await service.editMessage(userId, conversationId, 'message-1', '  revised text  ');
     expect(result.message).toMatchObject({ id: 'message-1', content: 'revised text' });
@@ -687,7 +687,7 @@ describe('MessagesService', () => {
     });
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'message-1', senderId: 'someone-else', kind: 'TEXT', createdAt: new Date(), deletedAt: null }]);
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: 'someone-else', kind: 'TEXT', protocolVersion: 0, createdAt: new Date(), deletedAt: null }]);
     await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.message.updateMany).not.toHaveBeenCalled();
@@ -699,12 +699,12 @@ describe('MessagesService', () => {
     });
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'FILE', createdAt: new Date(), deletedAt: null }]);
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'FILE', protocolVersion: 0, createdAt: new Date(), deletedAt: null }]);
     await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
       .rejects.toBeInstanceOf(BadRequestException);
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
-      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT', createdAt: new Date(Date.now() - 16 * 60 * 1000), deletedAt: null }]);
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT', protocolVersion: 0, createdAt: new Date(Date.now() - 16 * 60 * 1000), deletedAt: null }]);
     await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.message.updateMany).not.toHaveBeenCalled();
@@ -717,6 +717,20 @@ describe('MessagesService', () => {
     prisma.$queryRaw.mockResolvedValueOnce([]);
     await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
       .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
+  });
+
+
+  it('rejects editing a legacy encrypted text message', async () => {
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId, role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'message-1', senderId: userId, kind: 'TEXT',
+        protocolVersion: 1, createdAt: new Date(), deletedAt: null }]);
+    await expect(service.editMessage(userId, conversationId, 'message-1', 'revised'))
+      .rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.message.updateMany).not.toHaveBeenCalled();
   });
 

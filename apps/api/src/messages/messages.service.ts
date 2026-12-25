@@ -257,14 +257,17 @@ export class MessagesService {
     const updated = await this.prisma.$transaction(async (tx) => {
       await this.lockMessageWriteAuthorization(tx, userId, conversationId,
         membership.conversation.type === 'DIRECT');
-      const rows = await tx.$queryRaw<Array<{ id: string; senderId: string; kind: string; createdAt: Date; deletedAt: Date | null }>>`SELECT "id", "senderId", "kind", "createdAt", "deletedAt" FROM "Message"
+      const rows = await tx.$queryRaw<Array<{ id: string; senderId: string; kind: string; protocolVersion: number; createdAt: Date; deletedAt: Date | null }>>`SELECT "id", "senderId", "kind", "protocolVersion", "createdAt", "deletedAt" FROM "Message"
         WHERE "id" = ${messageId}::uuid AND "conversationId" = ${conversationId}::uuid
           FOR UPDATE`;
       const message = rows[0];
       if (!message || message.deletedAt) throw new NotFoundException('Message not found');
       if (message.senderId !== userId) throw new ForbiddenException('Only the message sender can edit this message');
-      if (message.kind !== 'TEXT') throw new BadRequestException('Only text messages can be edited.');
-      if (Date.now() - message.createdAt.getTime() > 15 * 60 * 1000) {
+      if (message.kind !== 'TEXT' || message.protocolVersion !== 0) {
+        throw new BadRequestException('Only current server-readable text messages can be edited.');
+      }
+      const messageAgeMs = Date.now() - message.createdAt.getTime();
+      if (messageAgeMs < 0 || messageAgeMs > 15 * 60 * 1000) {
         throw new BadRequestException('Messages can only be edited within 15 minutes of sending.');
       }
       const editedAt = new Date();

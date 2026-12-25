@@ -926,7 +926,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
                           else if (action == 'download') _downloadAttachment(message);
                         },
                         itemBuilder: (context) => [
-                          if (ownMessage && message['kind'] == 'TEXT' && message['deletedAt'] == null)
+                          if (ownMessage && message['kind'] == 'TEXT' && message['protocolVersion'] == 0 && message['deletedAt'] == null)
                             const PopupMenuItem(value: 'edit', child: Text('Edit message')),
                           if (message['kind'] == 'FILE')
                             const PopupMenuItem(value: 'download', child: Text('Download file')),
