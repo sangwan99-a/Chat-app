@@ -247,7 +247,7 @@ void main() {
       expect(
         () => MlsRelayEvent.fromJson({
           ...eventJson(),
-          'payload': 'A' * (maxMlsRelayEventBase64Characters + 1),
+          'payload': List<String>.filled(maxMlsRelayEventBase64Characters + 1, 'A').join(),
         }),
         throwsFormatException,
       );
