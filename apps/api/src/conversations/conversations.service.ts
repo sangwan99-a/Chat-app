@@ -111,7 +111,7 @@ export class ConversationsService {
           WHERE m."conversationId" IN (${Prisma.join(conversationIds)})
             AND m."senderId" <> ${userId}::uuid
             AND m."deletedAt" IS NULL
-            AND m."createdAt" > COALESCE(member."lastReadAt", member."joinedAt")
+            AND m."createdAt" > GREATEST(COALESCE(member."lastReadAt", member."joinedAt"), member."joinedAt")
           GROUP BY m."conversationId"
         `,
     ]);
