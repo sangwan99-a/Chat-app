@@ -188,12 +188,13 @@ describe('MessagesService', () => {
   it('rejects a send when the installation is revoked before the transactional recheck', async () => {
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'user-1' }])
       .mockResolvedValueOnce([]);
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ForbiddenException);
 
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
     expect(prisma.message.create).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
@@ -201,13 +202,14 @@ describe('MessagesService', () => {
   it('rejects a send when the device is revoked before the transactional recheck', async () => {
     prisma.$queryRaw
       .mockResolvedValueOnce([{ id: 'membership-1' }])
+      .mockResolvedValueOnce([{ id: 'user-1' }])
       .mockResolvedValueOnce([{ id: 'installation-1' }])
       .mockResolvedValueOnce([]);
 
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ForbiddenException);
 
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
     expect(prisma.message.create).not.toHaveBeenCalled();
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
@@ -240,6 +242,11 @@ describe('MessagesService', () => {
     expect(result).toEqual({ message: saved, duplicate: false });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.$queryRaw).toHaveBeenCalledTimes(4);
+    const lockStatements = tx.$queryRaw.mock.calls.map(([parts]: [TemplateStringsArray]) => parts.join(' '));
+    expect(lockStatements[0]).toContain('"Membership"');
+    expect(lockStatements[1]).toContain('"User"');
+    expect(lockStatements[2]).toContain('"ClientInstallation"');
+    expect(lockStatements[3]).toContain('"Device"');
     expect(tx.message.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         conversationId,
@@ -373,7 +380,7 @@ describe('MessagesService', () => {
     await expect(service.send(userId, 'installation-1', conversationId, dto))
       .rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.message.findUnique).not.toHaveBeenCalled();
-    expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(4);
   });
 
   it('rejects reuse of a client message ID with different ciphertext', async () => {
