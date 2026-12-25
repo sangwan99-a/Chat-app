@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'services/chat_api.dart';
 import 'services/realtime_client.dart';
 import 'services/message_receipt_status.dart';
@@ -45,6 +46,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
   bool _loadingPinned = false;
   late final ConversationDraftStore _draftStore = widget.draftStore ?? SecureConversationDraftStore();
   final TextEditingController _draftController = TextEditingController();
+  PlatformFile? _selectedAttachment;
+  bool _pickingAttachment = false;
   bool _draftLoaded = false;
   bool _draftBusy = false;
   String? _draftError;
@@ -99,6 +102,46 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
       if (mounted) setState(() => _error = error.toString());
       rethrow;
     }
+  }
+
+  Future<void> _pickAttachment() async {
+    if (_pickingAttachment) return;
+    setState(() => _pickingAttachment = true);
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        allowMultiple: false,
+        withData: true,
+        type: FileType.any,
+      );
+      if (!mounted || result == null || result.files.isEmpty) return;
+      final file = result.files.single;
+      if (file.size <= 0 || file.size > 25 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Choose a file between 1 byte and 25 MiB.')));
+        return;
+      }
+      if (file.bytes == null || file.bytes!.length != file.size) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('This platform could not read the selected file into memory.')));
+        return;
+      }
+      setState(() => _selectedAttachment = file);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not select this file: $error')));
+    } finally {
+      if (mounted) setState(() => _pickingAttachment = false);
+    }
+  }
+
+  void _clearSelectedAttachment() {
+    setState(() => _selectedAttachment = null);
+  }
+
+  String _formatAttachmentSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   Future<void> _loadDraft() async {
@@ -1007,6 +1050,27 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                   : const Text('Save draft'),
               ),
             ]),
+            if (_selectedAttachment != null) Container(
+              margin: const EdgeInsets.only(top: 8, bottom: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer.withOpacity(.55),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+              ),
+              child: Row(children: [
+                Icon(Icons.insert_drive_file_outlined, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_selectedAttachment!.name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  Text('${_formatAttachmentSize(_selectedAttachment!.size)} · stored only in this composer',
+                    style: theme.textTheme.labelSmall),
+                ])),
+                IconButton(tooltip: 'Remove selected file', onPressed: _clearSelectedAttachment,
+                  icon: const Icon(Icons.close_rounded)),
+              ]),
+            ),
             const SizedBox(height: 6),
             TextField(
               controller: _draftController,
@@ -1024,6 +1088,21 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             if (_draftError != null) Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Text(_draftError!, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
+            Row(children: [
+              OutlinedButton.icon(
+                onPressed: _pickingAttachment ? null : _pickAttachment,
+                icon: _pickingAttachment
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.attach_file_rounded),
+                label: Text(_pickingAttachment ? 'Opening…' : 'Attach file'),
+              ),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Up to 25 MiB', style: theme.textTheme.labelSmall)),
+            ]),
+            if (_selectedAttachment != null) Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('File selected locally. Encrypted upload is unavailable until E2EE is ready.',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error))),
             Text('Sending stays disabled until end-to-end encryption and device verification are complete.',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ]),
