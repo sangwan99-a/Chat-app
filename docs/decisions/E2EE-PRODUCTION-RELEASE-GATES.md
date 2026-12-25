@@ -26,6 +26,8 @@ This checklist is intentionally strict: a public KeyPackage relay and protocol-s
 
 ## Current activation policy
 
+- The API attachment service contains an immutable source-level `E2EE_PRODUCTION_RELEASE_APPROVED = false` guard. Setting `E2EE_PRODUCTION_READY=true` and `ATTACHMENTS_ENABLED=true` is insufficient to activate transfer. The constant may only change in a reviewed release after all gates above are satisfied.
+
 - Do not enable the message composer or attachment encryption/upload.
 - Do not fall back to plaintext or the legacy Signal/Double-Ratchet interfaces.
 - Do not call the in-memory test store or test credentials from production code.

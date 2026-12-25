@@ -41,4 +41,18 @@ describe('AttachmentsService E2EE activation gate', () => {
       128,
     )).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
+  it('keeps uploads disabled even when both environment flags are set', async () => {
+    config.get.mockImplementation((key: string) =>
+      key === 'ATTACHMENTS_ENABLED' || key === 'E2EE_PRODUCTION_READY'
+        ? 'true'
+        : key === 'S3_ENDPOINT' || key === 'S3_ACCESS_KEY' || key === 'S3_SECRET_KEY'
+          ? 'configured'
+          : undefined);
+    await expect(service.createUpload(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      128,
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
 });
