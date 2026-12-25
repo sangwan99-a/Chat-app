@@ -42,3 +42,6 @@ The local setup scripts generate the missing Flutter platform runners and wait f
 ## Security
 
 Report security issues privately to the repository maintainers. Never commit secrets, signing keys, production credentials, or real user data.
+
+
+Message editing is supported for the sender's own server-readable text messages within 15 minutes; attachment and legacy encrypted messages are not editable.
