@@ -118,4 +118,112 @@ void main() {
     expect(snapshot.groupId, [5, 6]);
     expect(snapshot.serializedState, [7, 8]);
   });
+
+  group('MlsKeyPackageClaim', () {
+    test('accepts only canonical bytes with a matching SHA-256 digest', () {
+      final bytes = <int>[1, 2, 3];
+      final claim = MlsKeyPackageClaim.fromJson({
+        'deviceId': 'device_1',
+        'packageId': 'package_1',
+        'packageHash': sha256.convert(bytes).toString(),
+        'keyPackage': base64Encode(bytes),
+      });
+      expect(claim.serializedPackage, bytes);
+    });
+
+    test('rejects mismatched digests and non-canonical Base64', () {
+      final bytes = <int>[1, 2, 3];
+      final valid = {
+        'deviceId': 'device_1',
+        'packageId': 'package_1',
+        'packageHash': sha256.convert(bytes).toString(),
+        'keyPackage': base64Encode(bytes),
+      };
+      expect(() => MlsKeyPackageClaim.fromJson({
+        ...valid,
+        'packageHash': List.filled(64, '0').join(),
+      }), throwsFormatException);
+      expect(() => MlsKeyPackageClaim.fromJson({
+        ...valid,
+        'keyPackage': 'AQI',
+      }), throwsFormatException);
+    });
+
+    test('defensively copies package bytes', () {
+      final bytes = Uint8List.fromList([1, 2, 3]);
+      final claim = MlsKeyPackageClaim(
+        deviceId: 'device_1',
+        packageId: 'package_1',
+        packageHash: sha256.convert(bytes).toString(),
+        serializedPackage: bytes,
+      );
+      bytes[0] = 9;
+      expect(claim.serializedPackage, [1, 2, 3]);
+    });
+  });
+
+  group('MlsRelayEvent', () {
+    Map<String, dynamic> eventJson({
+      String payload = 'AQID',
+      String? digest,
+    }) => {
+      'id': 'event_1',
+      'conversationId': 'conversation_1',
+      'senderId': 'user_1',
+      'senderDeviceId': 'device_1',
+      'clientEventId': 'client_event_1',
+      'eventType': 'WELCOME',
+      'epoch': 2,
+      'payloadSha256': digest ?? sha256.convert([1, 2, 3]).toString(),
+      'payload': payload,
+      'createdAt': '2026-12-25T10:00:00.000Z',
+    };
+
+    test('rejects relay payloads with a mismatched digest', () {
+      expect(() => MlsRelayEvent.fromJson(eventJson(
+        digest: List.filled(64, 'f').join(),
+      )), throwsFormatException);
+    });
+
+    test('rejects non-canonical Base64 and unsupported event types', () {
+      expect(() => MlsRelayEvent.fromJson(eventJson(payload: 'AQI')),
+        throwsFormatException);
+      expect(() => MlsRelayEvent.fromJson({
+        ...eventJson(),
+        'eventType': 'APPLICATION',
+      }), throwsFormatException);
+    });
+
+    test('defensively copies payload bytes', () {
+      final source = Uint8List.fromList([1, 2, 3]);
+      final digest = sha256.convert(source).toString();
+      final event = MlsRelayEvent(
+        id: 'event_1',
+        conversationId: 'conversation_1',
+        senderId: 'user_1',
+        senderDeviceId: 'device_1',
+        clientEventId: 'client_event_1',
+        eventType: 'COMMIT',
+        epoch: 3,
+        payloadSha256: digest,
+        payload: source,
+        createdAt: DateTime.utc(2026, 12, 25),
+      );
+      source[0] = 9;
+      final returned = event.payload;
+      returned[1] = 8;
+      expect(event.payload, [1, 2, 3]);
+    });
+
+    test('rejects unsafe cursors and pages larger than fifty events', () {
+      expect(() => MlsRelayEventPage(events: const [], nextCursor: '../cursor'),
+        throwsArgumentError);
+      final event = MlsRelayEvent.fromJson(eventJson());
+      expect(() => MlsRelayEventPage(
+        events: List<MlsRelayEvent>.filled(51, event),
+        nextCursor: null,
+      ), throwsArgumentError);
+    });
+  });
+
 }
