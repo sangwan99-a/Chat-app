@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
-  DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
+  DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'node:crypto';
@@ -53,16 +53,25 @@ export class AttachmentsService {
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || sizeBytes > MAX_OBJECT_BYTES) {
       throw new BadRequestException('Encrypted attachment must be between 1 byte and 25 MiB.');
     }
-    await this.assertMember(userId, conversationId);
-
     const result = await this.prisma.$transaction(async (tx) => {
+      // Hold active membership while creating the reservation so a concurrent
+      // leave/removal cannot race the authorization check.
+      const membership = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Membership"
+        WHERE "conversationId" = ${conversationId}::uuid AND "userId" = ${userId}::uuid
+          AND "leftAt" IS NULL FOR SHARE`;
+      if (membership.length === 0) {
+        throw new ForbiddenException('You are not an active member of this conversation');
+      }
       // Serialize quota checks for this account so concurrent upload intents
       // cannot all pass against the same remaining allowance.
       const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "User"
         WHERE "id" = ${userId}::uuid FOR UPDATE`;
       if (locked.length === 0) throw new NotFoundException('Account not found');
       const usage = await tx.attachment.aggregate({
-        where: { uploaderId: userId, state: { in: ['PENDING', 'READY'] } },
+        where: { uploaderId: userId, OR: [
+          { state: 'READY' },
+          { state: 'PENDING', expiresAt: { gt: new Date() } },
+        ] },
         _sum: { sizeBytes: true },
       });
       const used = Number(usage._sum.sizeBytes ?? 0n);
@@ -143,7 +152,7 @@ export class AttachmentsService {
       select: { objectKey: true, sizeBytes: true },
     });
     if (!attachment) throw new NotFoundException('Attachment not found');
-    const downloadUrl = await getSignedUrl(this.s3, new HeadObjectCommand({
+    const downloadUrl = await getSignedUrl(this.s3, new GetObjectCommand({
       Bucket: this.bucket, Key: attachment.objectKey,
     }), { expiresIn: DOWNLOAD_TTL_SECONDS });
     return {

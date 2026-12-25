@@ -23,11 +23,17 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `GET /keys/:username` — retrieve active public device bundles; one available one-time prekey is claimed per device.
 - `POST /conversations` — create a direct or group conversation by participant usernames.
 - `GET /conversations` — list conversations for the caller.
-- `POST /conversations/:conversationId/messages` — submit a base64-encoded ciphertext envelope only.
+- `POST /conversations/:conversationId/messages` — currently fails closed until client E2EE is enabled.
+- `POST /conversations/:conversationId/attachments` — reserve a ciphertext upload slot (disabled by default).
+- `POST /conversations/:conversationId/attachments/:attachmentId/complete` — verify uploaded object size and finalize.
+- `POST /conversations/:conversationId/attachments/:attachmentId/download` — issue a short-lived download URL for a READY attachment.
+- `DELETE /conversations/:conversationId/attachments/:attachmentId` — delete an attachment owned by the caller.
 - `GET /conversations/:conversationId/messages` — fetch ciphertext envelopes, 50 per page; use `before` with the last message ID for pagination.
 - `POST /conversations/:conversationId/messages/:messageId/receipt` — record a recipient's `delivered` or `read` receipt.
 
 Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. Opaque refresh tokens expire after 30 days, are stored server-side only as SHA-256 hashes, and rotate on every successful refresh. Clients must store refresh tokens in platform-secure storage.
+
+Attachment transport is disabled unless `ATTACHMENTS_ENABLED=true` is explicitly set. It requires a private S3-compatible bucket (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`). Local MinIO is provisioned by Docker Compose; see `docs/ATTACHMENTS.md`. Upload slots are limited to 25 MiB each and 500 MiB per uploader. The API handles opaque bytes only; it cannot verify that a client supplied ciphertext. Keep this feature disabled until audited client encryption, recipient key delivery, client integration and cleanup/lifecycle gates are complete.
 
 ## Health checks
 
