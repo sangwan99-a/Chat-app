@@ -293,7 +293,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
     final index = _messages.indexWhere((message) => message['id'] == event['id']);
     if (index < 0) return;
     setState(() {
-      _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'pinnedAt': null, 'pinnedById': null};
+      _messages[index] = {..._messages[index], 'deletedAt': event['deletedAt'], 'ciphertext': '', 'content': '', 'pinnedAt': null, 'pinnedById': null};
     });
   }
 
@@ -985,7 +985,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
             border: Border(top: BorderSide(color: theme.dividerColor))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              const Icon(Icons.lock_outline_rounded, size: 16),
+              const Icon(Icons.chat_bubble_outline_rounded, size: 16),
               const SizedBox(width: 6),
               Expanded(child: Text('Chat message',
                 style: theme.textTheme.labelMedium)),
