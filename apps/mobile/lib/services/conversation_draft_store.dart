@@ -137,8 +137,20 @@ class SecurePendingMessageStore {
     });
   }
 
-  Future<void> clear(String conversationId) {
+  Future<void> clear(String conversationId, {String? expectedId}) {
     final key = _key(conversationId);
-    return _serialized(key, () => _storage.delete(key: key));
+    return _serialized(key, () async {
+      if (expectedId != null) {
+        final existing = await _storage.read(key: key);
+        if (existing == null) return;
+        try {
+          final record = jsonDecode(existing) as Map<String, dynamic>;
+          if (record['id'] != expectedId) return;
+        } catch (_) {
+          // A corrupt record can be cleared because it cannot be retried safely.
+        }
+      }
+      await _storage.delete(key: key);
+    });
   }
 }

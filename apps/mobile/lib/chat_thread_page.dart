@@ -619,7 +619,7 @@ class _ChatThreadPageState extends State<ChatThreadPage> {
           content: content,
           clientMessageId: retryId,
         );
-        await _pendingMessageStore.clear(_conversationId);
+        await _pendingMessageStore.clear(_conversationId, expectedId: retryId);
       }
       if (!mounted) return;
       _appendMessage(message);

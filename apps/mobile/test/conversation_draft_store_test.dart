@@ -103,6 +103,16 @@ void main() {
     expect(jsonDecode(storage.values['chat.pending-message.conversation-a']!)['id'], id);
   });
 
+  test('an older send cannot clear a newer pending retry identity', () async {
+    final pending = SecurePendingMessageStore(storage: storage);
+    final first = await pending.getOrCreate('conversation-a', 'first');
+    final second = await pending.getOrCreate('conversation-a', 'second');
+
+    await pending.clear('conversation-a', expectedId: first);
+
+    expect(await pending.getOrCreate('conversation-a', 'second'), second);
+  });
+
   test('pending retry metadata stores a payload fingerprint, not raw text', () async {
     final pending = SecurePendingMessageStore(storage: storage);
     await pending.getOrCreate('conversation-a', 'private message text');
@@ -114,7 +124,7 @@ void main() {
   test('clearing pending identity starts a new send identity', () async {
     final pending = SecurePendingMessageStore(storage: storage);
     final first = await pending.getOrCreate('conversation-a', 'hello');
-    await pending.clear('conversation-a');
+    await pending.clear('conversation-a', expectedId: first);
     final next = await pending.getOrCreate('conversation-a', 'hello');
 
     expect(next, isNot(first));
