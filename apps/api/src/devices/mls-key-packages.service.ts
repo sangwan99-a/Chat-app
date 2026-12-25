@@ -60,21 +60,26 @@ export class MlsKeyPackagesService {
       where: { claimedByUserId: requesterUserId, claimId },
       select: {
         id: true, deviceId: true, packageHash: true, serializedPackage: true,
-        device: { select: { userId: true } },
+        device: { select: { userId: true, revokedAt: true, installation: { select: { revokedAt: true } } } },
       },
     });
-    const toResult = (record: NonNullable<Awaited<ReturnType<typeof readExisting>>>) => ({
-      deviceId: record.deviceId,
-      packageId: record.id,
-      packageHash: record.packageHash,
-      keyPackage: Buffer.from(record.serializedPackage).toString('base64'),
-    });
+    const toResult = (record: NonNullable<Awaited<ReturnType<typeof readExisting>>>) => {
+      if (record.device.userId !== user.id) {
+        throw new ConflictException('This claim ID has already been used for another recipient.');
+      }
+      if (record.device.revokedAt || record.device.installation?.revokedAt) {
+        throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
+      }
+      return {
+        deviceId: record.deviceId,
+        packageId: record.id,
+        packageHash: record.packageHash,
+        keyPackage: Buffer.from(record.serializedPackage).toString('base64'),
+      };
+    };
     const recover = async () => {
       const prior = await readExisting(this.prisma);
       if (!prior) return null;
-      if (prior.device.userId !== user.id) {
-        throw new ConflictException('This claim ID has already been used for another recipient.');
-      }
       return toResult(prior);
     };
 
@@ -108,12 +113,15 @@ export class MlsKeyPackagesService {
             where: { claimedByUserId: requesterUserId, claimId },
             select: {
               id: true, deviceId: true, packageHash: true, serializedPackage: true,
-              device: { select: { userId: true } },
+              device: { select: { userId: true, revokedAt: true, installation: { select: { revokedAt: true } } } },
             },
           });
           if (concurrent) {
             if (concurrent.device.userId !== user.id) {
               throw new ConflictException('This claim ID has already been used for another recipient.');
+            }
+            if (concurrent.device.revokedAt || concurrent.device.installation?.revokedAt) {
+              throw new ForbiddenException('The device holding this MLS KeyPackage is no longer active.');
             }
             return {
               deviceId: concurrent.deviceId, packageId: concurrent.id,
