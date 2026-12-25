@@ -1,4 +1,4 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { ExecutionContext, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -56,6 +56,14 @@ describe('JwtAuthGuard', () => {
     const { context } = contextFor('Bearer signed-token');
 
     await expect(guard.canActivate(context)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('reports session database failures as temporary service errors', async () => {
+    jwt.verifyAsync.mockResolvedValue({ sub: '00000000-0000-4000-8000-000000000123', username: 'chat_user', typ: 'access', sid: '00000000-0000-4000-8000-000000000456', did: '00000000-0000-4000-8000-000000000789' } as never);
+    prisma.refreshSession.findFirst.mockRejectedValue(new Error('database unavailable'));
+    const { context } = contextFor('Bearer signed-token');
+
+    await expect(guard.canActivate(context)).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
   it('rejects an authorization header containing extra credentials', async () => {
