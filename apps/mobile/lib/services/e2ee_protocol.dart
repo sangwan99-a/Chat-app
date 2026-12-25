@@ -132,7 +132,7 @@ class E2eeDecryptedAttachment {
   Uint8List get plaintext => Uint8List.fromList(_plaintext);
 }
 /// A snapshot of opaque ratchet/session state. It must only be interpreted by
-/// the crypto implementation that created it.
+/// the crypto implementation that created it. State is capped at 16 MiB.
 class E2eeSessionSnapshot {
   E2eeSessionSnapshot({
     required this.sessionId,
@@ -141,8 +141,8 @@ class E2eeSessionSnapshot {
   }) : _opaqueState = Uint8List.fromList(opaqueState) {
     _requireIdentifier(sessionId, 'sessionId');
     if (revision < 0) throw ArgumentError.value(revision, 'revision');
-    if (_opaqueState.isEmpty) {
-      throw ArgumentError('Session state cannot be empty.');
+    if (_opaqueState.isEmpty || _opaqueState.length > 16 * 1024 * 1024) {
+      throw ArgumentError('Session state must contain 1 byte to 16 MiB.');
     }
   }
 

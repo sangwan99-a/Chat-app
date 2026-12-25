@@ -4,6 +4,7 @@ import 'package:chat/services/e2ee_protocol.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  sessionSnapshotBoundsTests();
   test('public key bundle defensively copies constructor inputs and getters', () {
     final identity = Uint8List.fromList([1, 2]);
     final signed = Uint8List.fromList([3, 4]);
@@ -167,5 +168,13 @@ void main() {
       ),
       throwsArgumentError,
     );
+  });
+}
+
+
+void sessionSnapshotBoundsTests() {
+  test('session snapshot rejects empty and oversized opaque state', () {
+    expect(() => E2eeSessionSnapshot(sessionId: 'session-1', revision: 0, opaqueState: Uint8List(0)), throwsArgumentError);
+    expect(() => E2eeSessionSnapshot(sessionId: 'session-1', revision: 0, opaqueState: Uint8List(16 * 1024 * 1024 + 1)), throwsArgumentError);
   });
 }

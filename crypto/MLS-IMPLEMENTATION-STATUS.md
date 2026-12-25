@@ -129,3 +129,11 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - The C ABI now rejects oversized input lengths before constructing Rust slices, with operation-specific identity, KeyPackage, Welcome/application and ratchet-tree limits.
 - Native buffer-free functions clear their output structs before releasing allocations, making repeated calls with the same cleared struct harmless.
 - Added an ABI regression test that passes an intentionally oversized length backed by a one-byte allocation; it is designed to prove length validation happens before dereference. Test not executed.
+
+
+## Encrypted local-store integration (2026-12-25)
+
+- Added a device-scoped 256-bit database-key creation/restoration path using the platform secure-storage plugin and a cryptographically secure random source. Calls are coalesced per vault instance; explicit key/account/device deletion invalidates the in-process key cache.
+- Added an encrypted SQLite store factory that obtains its key from the vault, wipes the temporary key buffer after opening, and retains the fail-closed encrypted-SQLite requirement.
+- Enforced 16 MiB MLS snapshot and 128-character replay identifier limits on writes, reads and snapshot construction. Added source-level tests for key persistence, concurrency, corruption, deletion and size boundaries; tests not run.
+- This stores opaque application snapshots but does not yet serialize OpenMLS complete internal StorageProvider records. It is not yet connected to the Rust engine and does not remove the production release block.

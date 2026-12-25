@@ -117,10 +117,14 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
       [sessionId],
     );
     if (rows.isEmpty) return null;
+    final state = rows.first['opaque_state'] as Uint8List;
+    if (state.isEmpty || state.length > maxEncryptedMlsStateBytes) {
+      throw const FormatException('Stored MLS state is empty or exceeds 16 MiB.');
+    }
     return E2eeSessionSnapshot(
       sessionId: sessionId,
       revision: rows.first['revision'] as int,
-      opaqueState: Uint8List.fromList(rows.first['opaque_state'] as Uint8List),
+      opaqueState: Uint8List.fromList(state),
     );
   }
 
