@@ -5,15 +5,15 @@ import { privateNoStore } from './security/private-no-store.middleware';
 import { loadRuntimeConfig } from './security/runtime-config';
 
 async function bootstrap() {
-  // Configure the parser before Nest initializes routes; message text and file metadata
-  // are small JSON payloads, while file bytes use signed object-storage URLs.
+  // Fail fast on invalid secrets, CORS origins or production storage settings
+  // before opening database and Redis connections through Nest modules.
+  const runtime = loadRuntimeConfig(process.env);
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const expressInstance = app.getHttpAdapter().getInstance();
   expressInstance.disable('x-powered-by');
   expressInstance.use(require('express').json({ limit: '512kb' }));
   app.use(privateNoStore);
   app.setGlobalPrefix('api/v1');
-  const runtime = loadRuntimeConfig(process.env);
   app.enableCors({ origin: runtime.corsOrigins, credentials: true });
   app.useGlobalPipes(
     new ValidationPipe({
@@ -23,6 +23,15 @@ async function bootstrap() {
     }),
   );
 
+  // Allow Nest providers (Prisma, Redis, scheduled jobs and sockets) to close
+  // cleanly when the process receives SIGTERM/SIGINT from Docker or an orchestrator.
+  app.enableShutdownHooks();
   await app.listen(runtime.port, '0.0.0.0');
 }
-bootstrap();
+
+bootstrap().catch((error: unknown) => {
+  // Startup failures must be visible to the container runtime and must not
+  // leave a process alive that never opened its HTTP listener.
+  console.error('Chat API failed to start:', error);
+  process.exit(1);
+});
