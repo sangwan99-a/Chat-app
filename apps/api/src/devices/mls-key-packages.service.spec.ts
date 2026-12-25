@@ -105,7 +105,7 @@ describe('MlsKeyPackagesService', () => {
       serializedPackage: Buffer.from('package'),
     });
     tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.claimForUser('peer')).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01')).rejects.toBeInstanceOf(ConflictException);
   });
 
 
