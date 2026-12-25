@@ -966,6 +966,8 @@ class _ChatThreadPageState extends State<ChatThreadPage> with WidgetsBindingObse
                           else if (action == 'download') _downloadAttachment(message);
                         },
                         itemBuilder: (context) => [
+                          if (message['kind'] == 'FILE')
+                            const PopupMenuItem(value: 'download', child: Text('Download file')),
                           for (final emoji in _reactionEmojis) PopupMenuItem(value: 'react:$emoji', child: Text('React $emoji')),
                           PopupMenuItem(value: 'pin', child: Text(message['pinnedAt'] == null ? 'Pin message' : 'Unpin message')),
                           if (ownMessage) const PopupMenuItem(value: 'delete', child: Text('Delete for everyone')),
