@@ -200,6 +200,20 @@ describe('MlsKeyPackagesService', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
+
+  it('does not recover a claim from a revoked installation', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-1',
+      deviceId: 'peer-device',
+      packageHash: '7'.repeat(64),
+      serializedPackage: Buffer.from('opaque-public-package'),
+      device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: new Date() } },
+    });
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_token_01'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('does not let a requester reuse a claim ID for a different recipient', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'another-user' });
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
