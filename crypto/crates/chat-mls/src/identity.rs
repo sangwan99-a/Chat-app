@@ -77,6 +77,13 @@ mod tests {
     }
 
     #[test]
+    fn rejects_empty_and_oversized_serialized_key_packages() {
+        assert_eq!(validate_key_package_bytes(&[]), Err(IdentityError::InvalidKeyPackageSize));
+        assert_eq!(validate_key_package_bytes(&vec![0; MAX_KEY_PACKAGE_BYTES + 1]), Err(IdentityError::InvalidKeyPackageSize));
+        assert!(validate_key_package_bytes(&[1, 2, 3]).is_ok());
+    }
+
+    #[test]
     fn creates_a_signing_credential_for_a_bounded_identity() {
         let provider = OpenMlsRustCrypto::default();
         let (_credential, signer) = create_basic_credential(&provider, b"test-account:device-1").unwrap();
