@@ -401,4 +401,10 @@ mod tests {
         assert_eq!(store.commit_group_state(&b, 0, b"b", b"shared-id").unwrap(), StoreCommitResult::Committed);
     }
 
+
+    #[test]
+    fn successful_commits_increment_revision_monotonically() {
+let store=MemoryStore::default(); let id=MlsGroupId::new(vec![40]).unwrap(); store.commit_group_state(&id,0,b"one",b"m1").unwrap(); assert_eq!(store.commit_group_state(&id,1,b"two",b"m2").unwrap(),StoreCommitResult::Committed); assert_eq!(store.load_group(&id).unwrap().unwrap().revision(),2);
+    }
+
 }
