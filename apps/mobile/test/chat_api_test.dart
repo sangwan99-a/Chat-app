@@ -1293,7 +1293,7 @@ void main() {
     final calls = <String>[];
     final client = MockClient((request) async {
       calls.add('${request.method} ${request.url.path}');
-      if (request.url.path == '/api/v1/protected') {
+      if (request.url.path == '/api/v1/auth/me') {
         if (request.headers['authorization'] == 'Bearer expired-access') {
           return jsonResponse(401, {'message': 'expired'});
         }

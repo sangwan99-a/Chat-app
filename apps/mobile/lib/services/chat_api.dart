@@ -854,14 +854,18 @@ class ChatApi {
         }
       }
     } finally {
-      await tokenStore.clear();
-      _loggingOut = false;
+      try {
+        await tokenStore.clear();
+      } finally {
+        _loggingOut = false;
+      }
     }
   }
 
   /// Returns a usable access token for a new realtime handshake.
   /// Refreshes shortly before expiry so reconnects never reuse a stale JWT.
   Future<String?> realtimeAccessToken({Duration refreshSkew = const Duration(seconds: 60)}) async {
+    if (_loggingOut) return null;
     var token = await tokenStore.read();
     if (token == null || token.isEmpty) return null;
     var expiry = _jwtExpiry(token);
