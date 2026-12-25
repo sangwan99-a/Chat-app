@@ -165,6 +165,29 @@ describe('AttachmentsService MVP transfer', () => {
     });
   });
 
+  it('does not delete an attachment already referenced by a sent FILE message', async () => {
+    const tx = {
+      $queryRaw: jest.fn()
+        .mockResolvedValueOnce([{ id: 'member' }])
+        .mockResolvedValueOnce([{ id: 'file-id' }])
+        .mockResolvedValueOnce([{ id: 'message-id' }]),
+      attachment: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'file-id', objectKey: 'objects/file-id', state: 'READY' }),
+        updateMany: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await expect(service.remove(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toMatchObject({ status: 409 });
+
+    expect(tx.attachment.updateMany).not.toHaveBeenCalled();
+    expect(storage.send).not.toHaveBeenCalled();
+  });
+
   it('keeps a failed user deletion in DELETING state for the scheduled retry', async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),

@@ -183,14 +183,16 @@ export class AttachmentsService {
     const expired = await this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<Array<{ id: string; objectKey: string }>>`
         SELECT a."id", a."objectKey" FROM "Attachment" a
-        WHERE a."state" = 'DELETING'
-          OR (a."state" = 'PENDING' AND a."expiresAt" <= ${now})
-          OR (a."state" = 'READY' AND a."readyAt" <= ${orphanCutoff}
-            AND NOT EXISTS (
-              SELECT 1 FROM "Message" m
-              WHERE m."kind" = 'FILE'
-                AND (m."content"::jsonb ->> 'attachmentId') = a."id"::text
-            ))
+        WHERE (
+            a."state" = 'DELETING'
+            OR (a."state" = 'PENDING' AND a."expiresAt" <= ${now})
+            OR (a."state" = 'READY' AND a."readyAt" <= ${orphanCutoff})
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM "Message" m
+            WHERE m."kind" = 'FILE'
+              AND (m."content"::jsonb ->> 'attachmentId') = a."id"::text
+          )
         ORDER BY a."expiresAt" ASC
         LIMIT 100
         FOR UPDATE OF a SKIP LOCKED`;
@@ -234,11 +236,25 @@ export class AttachmentsService {
       if (membership.length === 0) {
         throw new ForbiddenException('You are not an active member of this conversation');
       }
+      // Lock the attachment row before checking message references. FILE sends
+      // take FOR SHARE on this same row before inserting their message, so this
+      // serializes deletion against the send transaction.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Attachment"
+        WHERE "id" = ${attachmentId}::uuid AND "conversationId" = ${conversationId}::uuid
+          AND "uploaderId" = ${userId}::uuid FOR UPDATE`;
+      if (locked.length === 0) throw new NotFoundException('Attachment not found');
       const existing = await tx.attachment.findFirst({
         where: { id: attachmentId, conversationId, uploaderId: userId },
         select: { id: true, objectKey: true, state: true },
       });
       if (!existing) throw new NotFoundException('Attachment not found');
+      const referenced = await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Message"
+        WHERE "kind" = 'FILE'
+          AND ("content"::jsonb ->> 'attachmentId') = ${attachmentId}
+        LIMIT 1`;
+      if (referenced.length > 0) {
+        throw new ConflictException('This file is attached to a sent message. Delete the message instead.');
+      }
 
       const claimed = await tx.attachment.updateMany({
         where: {
