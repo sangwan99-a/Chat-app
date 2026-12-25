@@ -78,8 +78,13 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     }
 
     const authorization = client.handshake.headers.authorization;
-    const headerToken = typeof authorization === 'string' ? authorization.replace(/^Bearer\s+/i, '') : undefined;
-    const authToken = typeof client.handshake.auth?.token === 'string' ? client.handshake.auth.token : undefined;
+    const bearerMatch = typeof authorization === 'string'
+      ? /^Bearer ([^\\s]+)$/i.exec(authorization)
+      : null;
+    const headerToken = bearerMatch?.[1];
+    const authToken = typeof client.handshake.auth?.token === 'string'
+      ? client.handshake.auth.token
+      : undefined;
     const token = authToken ?? headerToken;
     const secret = this.config.get<string>('JWT_ACCESS_SECRET');
     if (!token || !secret || secret.length < 32) { client.disconnect(true); return; }
@@ -90,7 +95,17 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
         issuer: 'chat-api',
         audience: 'chat-clients',
       });
-      if (payload.typ !== 'access' || !payload.sub || !payload.username || !payload.sid || !payload.did) { client.disconnect(true); return; }
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+      if (
+        payload.typ !== 'access' ||
+        !payload.sub || !uuidPattern.test(payload.sub) ||
+        !payload.sid || !uuidPattern.test(payload.sid) ||
+        !payload.did || !uuidPattern.test(payload.did) ||
+        !payload.username || !/^[a-z0-9_]{3,32}$/.test(payload.username)
+      ) {
+        client.disconnect(true);
+        return;
+      }
       const activeFamily = await this.prisma.refreshSession.findFirst({
         where: { familyId: payload.sid, userId: payload.sub, installationId: payload.did, revokedAt: null, expiresAt: { gt: new Date() }, installation: { is: { revokedAt: null } } },
         select: { id: true },
