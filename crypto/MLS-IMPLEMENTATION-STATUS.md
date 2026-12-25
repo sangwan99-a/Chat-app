@@ -94,3 +94,11 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 - Added a target-specific native build helper and documented required platform toolchains and runner packaging.
 - Dart FFI bindings now use pointer-based output-free functions to avoid passing C structs by value across Dart FFI.
 - Tests and builds remain unexecuted. Platform runner packaging, Web Dart JS interop, protected state persistence, and identity attestation remain incomplete.
+
+
+## Flutter native and Web runtime facades (2026-12-25)
+
+- Added a conditional Dart runtime facade that selects native Dart FFI on Android/iOS/Windows/macOS/Linux and the WebAssembly JS-interop binding on Web.
+- Added a Web loader that initializes the wasm-bindgen package and exposes the same KeyPackage, group, Welcome/Commit, ratchet-tree and application-message operations.
+- Added a Flutter Web entrypoint and PWA manifest so the Web adapter has a defined loading surface.
+- The generated wasm-pack package and native runner libraries are build artifacts and are not committed. This is an adapter source integration, not an enabled production message path; secure persistent state and authenticated device credentials remain release blockers.

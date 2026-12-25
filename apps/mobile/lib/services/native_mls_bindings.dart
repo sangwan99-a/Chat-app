@@ -42,8 +42,8 @@ typedef _JoinD = int Function(Pointer<Void>, Pointer<Uint8>, int, Pointer<Uint8>
 /// Dart FFI binding to the shared OpenMLS C ABI. This is for native targets;
 /// Web uses the separate wasm-bindgen build. The Rust library must be bundled
 /// by the platform runner before this binding can be opened.
-class NativeMlsBindings {
-  NativeMlsBindings._(DynamicLibrary lib)
+class MlsBindings {
+  MlsBindings._(DynamicLibrary lib)
       : _version = lib.lookupFunction<_VersionN, _VersionD>('chat_mls_abi_version'),
         _suite = lib.lookupFunction<_SuiteN, _SuiteD>('chat_mls_ciphersuite_id'),
         _new = lib.lookupFunction<_NewN, _NewD>('chat_mls_session_new'),
@@ -71,7 +71,7 @@ class NativeMlsBindings {
   final _JoinD _join;
   final _InputOutputD _encrypt, _decrypt;
 
-  static NativeMlsBindings open() {
+  static MlsBindings open() {
     final lib = Platform.isAndroid || Platform.isLinux
         ? DynamicLibrary.open('libchat_mls.so')
         : Platform.isWindows
@@ -81,14 +81,14 @@ class NativeMlsBindings {
                 : Platform.isIOS
                     ? DynamicLibrary.process()
                     : throw UnsupportedError('Native MLS is unavailable on this platform.');
-    final result = NativeMlsBindings._(lib);
+    final result = MlsBindings._(lib);
     if (result._version() != 1 || result._suite() != 0x0001) {
       throw StateError('The native MLS library has an incompatible ABI or ciphersuite.');
     }
     return result;
   }
 
-  NativeMlsSession createSession(Uint8List identity) {
+  MlsSession createSession(Uint8List identity) {
     if (identity.isEmpty || identity.length > 255) {
       throw ArgumentError('MLS identity must contain 1 to 255 bytes.');
     }
@@ -97,16 +97,16 @@ class NativeMlsBindings {
       input.asTypedList(identity.length).setAll(0, identity);
       final handle = _new(input, identity.length);
       if (handle == nullptr) throw StateError('OpenMLS identity creation failed.');
-      return NativeMlsSession._(this, handle);
+      return MlsSession._(this, handle);
     } finally {
       calloc.free(input);
     }
   }
 }
 
-class NativeMlsSession {
-  NativeMlsSession._(this._api, this._handle);
-  final NativeMlsBindings _api;
+class MlsSession {
+  MlsSession._(this._api, this._handle);
+  final MlsBindings _api;
   final Pointer<Void> _handle;
   bool _closed = false;
 
