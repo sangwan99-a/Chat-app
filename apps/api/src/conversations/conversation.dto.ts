@@ -36,7 +36,7 @@ export class AddGroupMembersDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(99)
-  @ArrayUnique((username: string) => username.toLowerCase())
+  @ArrayUnique((username: unknown) => typeof username === 'string' ? username.toLowerCase() : username)
   @Matches(/^[a-zA-Z0-9_]{3,32}$/, { each: true })
   usernames!: string[];
 }

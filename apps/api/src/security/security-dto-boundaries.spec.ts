@@ -55,6 +55,13 @@ describe('security-sensitive request DTO boundaries', () => {
     expect((await validate(oversized)).map(error => error.property)).toContain('usernames');
   });
 
+  it('rejects non-string group invitees without throwing during uniqueness validation', async () => {
+    const dto = Object.assign(new AddGroupMembersDto(), { usernames: ['valid_user', null, 42] });
+    await expect(validate(dto)).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ property: 'usernames' }),
+    ]));
+  });
+
   it('rejects whitespace-only conversation and group titles', async () => {
     const create = Object.assign(new CreateConversationDto(), { type: 'GROUP', title: '   ', participantUsernames: ['alice'] });
     const update = Object.assign(new UpdateGroupDto(), { title: ' \t ' });
