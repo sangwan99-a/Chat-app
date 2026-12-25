@@ -30,15 +30,15 @@ Start the local stack with `docker compose up -d`. MinIO is available at `http:/
 
 Set `ATTACHMENTS_ENABLED=true` only in an isolated development environment after the bucket and server credentials are configured. Production must use operator-managed self-hosted storage, TLS, strong secrets, private networking and backups.
 
-## Client flow (not yet wired)
+## Client flow (transport methods added; UI and cryptography not wired)
 
 1. Validate a selected file locally; encrypt the complete file and private manifest locally using the approved audited E2EE library.
-2. Request an upload slot and PUT only ciphertext bytes to the returned URL with the exact returned headers.
+2. Use the Flutter API transport to request an upload slot and PUT only ciphertext bytes to the returned URL with the exact returned headers.
 3. Call completion and receive the opaque attachment ID.
 4. Include that ID, encrypted manifest and wrapped attachment key only inside the recipient-specific E2EE message envelope.
-5. The recipient obtains the opaque ID from the decrypted envelope, requests a download URL, downloads ciphertext, then authenticates/decrypts locally before rendering.
+5. The recipient obtains the opaque ID from the decrypted envelope, uses the Flutter API transport to download ciphertext, then authenticates/decrypts locally before rendering.
 
-The Flutter picker, encryption, upload/download integration, message-envelope reference, authenticated manifest, streaming large-file handling, integrity verification and message-deletion lifecycle are not implemented. The message composer remains disabled. Do not pass filenames or plaintext metadata to this API.
+The Flutter API client now has bounded ciphertext-byte transport methods, but the picker, approved encryption/decryption adapter, upload/download UI, message-envelope reference, authenticated manifest, streaming large-file handling, integrity verification and message-deletion lifecycle are not implemented. The message composer remains disabled. Do not pass filenames or plaintext metadata to this API.
 
 ## Required before release
 

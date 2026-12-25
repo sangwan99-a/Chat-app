@@ -384,6 +384,99 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
+
+  /// Reserves storage for bytes already encrypted by the approved local E2EE provider.
+  Future<Map<String, dynamic>> createAttachmentUpload({
+    required String conversationId,
+    required int ciphertextSizeBytes,
+  }) async {
+    if (ciphertextSizeBytes < 1 || ciphertextSizeBytes > 25 * 1024 * 1024) {
+      throw const ChatApiException('Encrypted attachment must be between 1 byte and 25 MiB.');
+    }
+    final result = await _request(
+      'POST',
+      '/conversations/${Uri.encodeComponent(conversationId)}/attachments',
+      body: {'sizeBytes': ciphertextSizeBytes},
+    );
+    if (result['attachmentId'] is! String || result['uploadUrl'] is! String || result['headers'] is! Map) {
+      throw const ChatApiException('The server returned an invalid attachment upload reservation.');
+    }
+    return result;
+  }
+
+  /// Uploads opaque ciphertext bytes only; never pass source-file/plaintext bytes.
+  Future<void> putAttachmentCiphertext({
+    required String uploadUrl,
+    required Map<String, String> headers,
+    required List<int> ciphertext,
+  }) async {
+    if (ciphertext.isEmpty || ciphertext.length > 25 * 1024 * 1024) {
+      throw const ChatApiException('Encrypted attachment size is invalid.');
+    }
+    final uri = Uri.tryParse(uploadUrl);
+    if (uri == null || !(uri.scheme == 'https' || uri.host == 'localhost' || uri.host == 'minio')) {
+      throw const ChatApiException('The attachment upload URL is not HTTPS or a local development URL.');
+    }
+    try {
+      final response = await _client.put(uri, headers: headers, body: ciphertext)
+          .timeout(const Duration(minutes: 2));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ChatApiException('Encrypted attachment upload failed (${response.statusCode}).',
+          retryable: response.statusCode == 429 || response.statusCode >= 500);
+      }
+    } on ChatApiException {
+      rethrow;
+    } catch (_) {
+      throw const ChatApiException('Could not upload encrypted attachment bytes.', retryable: true);
+    }
+  }
+
+  Future<void> completeAttachmentUpload({
+    required String conversationId,
+    required String attachmentId,
+  }) async {
+    await _request('POST',
+      '/conversations/${Uri.encodeComponent(conversationId)}/attachments/${Uri.encodeComponent(attachmentId)}/complete');
+  }
+
+  /// Downloads opaque ciphertext. The caller must authenticate/decrypt locally before rendering.
+  Future<List<int>> downloadAttachmentCiphertext({
+    required String conversationId,
+    required String attachmentId,
+  }) async {
+    final result = await _request('POST',
+      '/conversations/${Uri.encodeComponent(conversationId)}/attachments/${Uri.encodeComponent(attachmentId)}/download');
+    final url = result['downloadUrl'];
+    if (url is! String) throw const ChatApiException('The server returned an invalid attachment download URL.');
+    final uri = Uri.tryParse(url);
+    if (uri == null || !(uri.scheme == 'https' || uri.host == 'localhost' || uri.host == 'minio')) {
+      throw const ChatApiException('The attachment download URL is not HTTPS or a local development URL.');
+    }
+    try {
+      final response = await _client.get(uri).timeout(const Duration(minutes: 2));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ChatApiException('Encrypted attachment download failed (${response.statusCode}).',
+          retryable: response.statusCode == 429 || response.statusCode >= 500);
+      }
+      if (response.bodyBytes.isEmpty || response.bodyBytes.length > 25 * 1024 * 1024) {
+        throw const ChatApiException('Downloaded encrypted attachment has an invalid size.');
+      }
+      return response.bodyBytes;
+    } on ChatApiException {
+      rethrow;
+    } catch (_) {
+      throw const ChatApiException('Could not download encrypted attachment bytes.', retryable: true);
+    }
+  }
+
+  Future<void> deleteAttachment({
+    required String conversationId,
+    required String attachmentId,
+  }) async {
+    await _request('DELETE',
+      '/conversations/${Uri.encodeComponent(conversationId)}/attachments/${Uri.encodeComponent(attachmentId)}');
+  }
+
   String _messagePath(String conversationId, {String? messageId, String? action}) {
     final base = '/conversations/${Uri.encodeComponent(conversationId)}/messages';
     final message = messageId == null ? '' : '/${Uri.encodeComponent(messageId)}';

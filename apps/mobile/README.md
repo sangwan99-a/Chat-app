@@ -64,3 +64,8 @@ This creates the Android Gradle/manifest, iOS Runner, Web, Windows, macOS and Li
 ## Notifications
 
 No third-party push SDK or Firebase project is required. The app receives realtime messages while connected and synchronizes history after reconnect. Background push notifications are not enabled: reliable delivery on iOS and many Android configurations depends on platform push infrastructure or vendor credentials. We will not add an account-dependent provider under the current zero-account requirement.
+
+
+## Attachment ciphertext transport (not enabled in the UI)
+
+The Flutter API client now exposes bounded transport methods to reserve an upload slot, PUT caller-supplied ciphertext bytes to the short-lived object URL, finalize the upload, download ciphertext, and delete an uploader-owned attachment. The transport accepts opaque bytes only; it does not select files, encrypt, decrypt, authenticate attachment manifests, or create message envelopes. Callers must only supply output from the audited E2EE attachment-encryption API and must authenticate/decrypt downloaded bytes before rendering. The composer and attachment picker remain disabled until that adapter and message-envelope integration are implemented. The 25 MiB limit currently requires the complete ciphertext to be held in memory; production streaming/resumable transfer remains a separate requirement.
