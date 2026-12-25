@@ -11,7 +11,7 @@ The first release prioritizes a working messaging product over custom end-to-end
 - Message history is available to active conversation members.
 - Direct-message blocking and membership authorization remain enabled.
 - Text messages are limited to 4,000 characters.
-- The existing database byte column is temporarily reused for UTF-8 content to avoid a destructive schema migration. New MVP rows use protocolVersion 0; prior version-1 rows are not treated as readable plaintext.
+- New MVP messages use a dedicated nullable TEXT content column and protocolVersion 0. The legacy byte column remains for older rows; those payloads are not treated as readable plaintext.
 - The product must clearly state that messages are not end-to-end encrypted.
 
 ## Deferred
