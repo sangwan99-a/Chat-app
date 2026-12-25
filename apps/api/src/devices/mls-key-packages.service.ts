@@ -93,19 +93,23 @@ export class MlsKeyPackagesService {
   @Cron(CronExpression.EVERY_HOUR)
   async purgeExpiredPackages(): Promise<void> {
     const now = new Date();
-    const expired = await this.prisma.mlsKeyPackage.findMany({
-      where: { OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }] },
-      orderBy: { createdAt: 'asc' },
-      take: 500,
-      select: { id: true },
-    });
-    if (expired.length === 0) return;
-    await this.prisma.mlsKeyPackage.deleteMany({
-      where: {
-        id: { in: expired.map((item) => item.id) },
-        OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }],
-      },
-    });
+    // Keep each run bounded, but drain a backlog over several batches.
+    for (let batch = 0; batch < 10; batch += 1) {
+      const expired = await this.prisma.mlsKeyPackage.findMany({
+        where: { OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }] },
+        orderBy: { createdAt: 'asc' },
+        take: 500,
+        select: { id: true },
+      });
+      if (expired.length === 0) return;
+      await this.prisma.mlsKeyPackage.deleteMany({
+        where: {
+          id: { in: expired.map((item) => item.id) },
+          OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }],
+        },
+      });
+      if (expired.length < 500) return;
+    }
   }
 
 }
