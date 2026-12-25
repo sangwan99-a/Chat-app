@@ -4,6 +4,8 @@ import { PrismaService } from '../database/prisma.service';
 import { SendMessageDto } from './message.dto';
 import { SetMessageReactionDto } from './reaction.dto';
 
+const MAX_MLS_APPLICATION_ENVELOPE_BYTES = 256 * 1024;
+
 @Injectable()
 export class MessagesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -128,6 +130,16 @@ export class MessagesService {
   }
 
   async send(userId: string, installationId: string, conversationId: string, dto: SendMessageDto) {
+    // Buffer.from is permissive: reject malformed/non-canonical Base64 and
+    // oversized envelopes before any database lookup or write.
+    const ciphertext = Buffer.from(dto.ciphertext, 'base64');
+    if (ciphertext.length === 0 || ciphertext.length > MAX_MLS_APPLICATION_ENVELOPE_BYTES ||
+        ciphertext.toString('base64') !== dto.ciphertext) {
+      throw new BadRequestException('MLS ciphertext must be canonical Base64 and no larger than 256 KiB.');
+    }
+    if (dto.protocolVersion !== 1) {
+      throw new BadRequestException('Unsupported MLS application envelope version.');
+    }
     const membership = await this.assertMember(userId, conversationId);
     await this.assertNotBlockedInDirectConversation(userId, conversationId);
     const existing = await this.prisma.message.findUnique({
@@ -205,7 +217,7 @@ export class MessagesService {
             senderDeviceId: device.id,
             clientMessageId: dto.clientMessageId,
             kind: dto.kind as MessageKind,
-            ciphertext: Buffer.from(dto.ciphertext, 'base64'),
+            ciphertext,
             protocolVersion: dto.protocolVersion,
           },
           select: { id: true, conversationId: true, senderId: true, senderDeviceId: true, kind: true, protocolVersion: true, createdAt: true },

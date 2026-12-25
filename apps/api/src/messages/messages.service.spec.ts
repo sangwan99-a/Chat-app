@@ -657,4 +657,31 @@ describe('MessagesService', () => {
       expect(prisma.messageReceipt.upsert).not.toHaveBeenCalled();
     });
   });
+  it('rejects non-canonical Base64 ciphertext before database access', async () => {
+    await expect(service.send(userId, 'installation-1', conversationId, {
+      ...dto,
+      ciphertext: 'YQ',
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+    expect(prisma.message.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects oversized ciphertext before database access', async () => {
+    await expect(service.send(userId, 'installation-1', conversationId, {
+      ...dto,
+      ciphertext: Buffer.alloc(256 * 1024 + 1).toString('base64'),
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+    expect(prisma.message.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects unsupported application envelope versions before database access', async () => {
+    await expect(service.send(userId, 'installation-1', conversationId, {
+      ...dto,
+      protocolVersion: 2,
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+    expect(prisma.message.create).not.toHaveBeenCalled();
+  });
+
 });
