@@ -14,7 +14,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Typing indicators with server-side membership/session checks and expiry.
 - [x] Reactions, message pins, deletion tombstones, 15-minute sender-only text editing, per-user conversation preferences, and scoped conversation text search.
 - [x] Blocking and privacy controls.
-- [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, and UUID route validation.
+- [x] Private MinIO/S3-compatible attachment upload/download path with limits, signed URLs, safe-integer size validation, UUID route validation, and recoverable expired-upload cleanup.
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
 - [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
 

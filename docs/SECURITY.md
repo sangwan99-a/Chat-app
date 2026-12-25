@@ -66,3 +66,6 @@ The repository may retain experimental OpenMLS, device-key, fingerprint, and ros
 ## Conversation search and attachment route validation
 
 Message search checks active membership both before the query and in the database relation filter, so a stale preflight membership result cannot expose matches after a concurrent leave. Attachment endpoints validate conversation and attachment identifiers as UUIDs before service work. Upload sizes must be positive safe integers and are capped at 25 MiB before quota reservation.
+
+
+Expired upload cleanup claims reservations by moving them from PENDING to DELETING under row locks before deleting object storage. DELETING is durable and retried by later cleanup passes, preventing upload finalization from racing an object deletion and leaving a READY database record pointing at a missing object.

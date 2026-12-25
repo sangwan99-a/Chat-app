@@ -172,20 +172,35 @@ export class AttachmentsService {
   async purgeExpiredUploadSlots(): Promise<void> {
     // Abandoned PUT reservations are removed in bounded batches. A failed
     // object deletion leaves its row for the next pass rather than orphaning it.
-    const expired = await this.prisma.attachment.findMany({
-      where: { state: 'PENDING', expiresAt: { lte: new Date() } },
-      orderBy: { expiresAt: 'asc' },
-      take: 100,
-      select: { id: true, objectKey: true },
+    const now = new Date();
+    // Claim rows before touching object storage. DELETING is durable so a
+    // process crash after the claim is recoverable by the next scheduled pass.
+    const expired = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string; objectKey: string }>>`
+        SELECT "id", "objectKey" FROM "Attachment"
+        WHERE "state" = 'DELETING'
+          OR ("state" = 'PENDING' AND "expiresAt" <= ${now})
+        ORDER BY "expiresAt" ASC
+        LIMIT 100
+        FOR UPDATE SKIP LOCKED`;
+      const pendingIds = rows.map((row) => row.id);
+      if (pendingIds.length > 0) {
+        await tx.attachment.updateMany({
+          where: { id: { in: pendingIds }, state: 'PENDING', expiresAt: { lte: now } },
+          data: { state: 'DELETING' },
+        });
+      }
+      return rows;
     });
     for (const item of expired) {
       try {
         await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: item.objectKey }));
         await this.prisma.attachment.deleteMany({
-          where: { id: item.id, state: 'PENDING', expiresAt: { lte: new Date() } },
+          where: { id: item.id, state: 'DELETING' },
         });
       } catch {
-        // Retry on the next scheduled pass. Never log object URLs or payload data.
+        // Keep DELETING for retry after a transient storage/database failure.
+        // Never log object URLs or payload data.
       }
     }
   }

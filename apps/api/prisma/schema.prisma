@@ -21,6 +21,7 @@ enum MemberRole {
 enum AttachmentState {
   PENDING
   READY
+  DELETING
 }
 
 enum MessageKind {

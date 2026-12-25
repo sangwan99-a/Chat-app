@@ -1,9 +1,11 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
+import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { AttachmentsService } from './attachments.service';
 
 describe('AttachmentsService MVP transfer', () => {
   const config = { get: jest.fn() };
-  const prisma = { $transaction: jest.fn() };
+  const prisma = { $transaction: jest.fn(), attachment: { deleteMany: jest.fn() } };
+  const storage = { send: jest.fn() };
   let service: AttachmentsService;
 
   beforeEach(() => {
@@ -12,7 +14,7 @@ describe('AttachmentsService MVP transfer', () => {
       key === 'ATTACHMENTS_ENABLED' ? 'true' :
       key === 'S3_ENDPOINT' || key === 'S3_ACCESS_KEY' || key === 'S3_SECRET_KEY'
         ? 'configured' : undefined);
-    service = new AttachmentsService(prisma as never, config as never, {} as never, {} as never);
+    service = new AttachmentsService(prisma as never, config as never, storage as never, {} as never);
   });
 
   it('requires the attachment feature switch', async () => {
