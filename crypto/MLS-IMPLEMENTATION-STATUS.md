@@ -150,3 +150,8 @@ The Rust crate now exposes `engine::MlsEngine` backed by the pinned OpenMLS impl
 
 - Updated the Flutter and root project READMEs to distinguish the source-level OpenMLS runtime adapters from production integration, and to describe the new vault-backed encrypted snapshot-store factory accurately.
 - The repository intentionally does not commit generated Flutter runner folders. The local setup scripts create them, but no platform-specific Rust library packaging or target build has been verified.
+
+
+## In-memory key lifetime reduction (2026-12-25)
+
+- The secure database-key loader now coalesces only in-flight requests and drops the completed Future from its cache, avoiding indefinite retention of the database key in a completed Future. The generated temporary key buffer is zeroed after the secure-storage round-trip. Dart heap zeroization cannot guarantee erasure of all runtime copies; platform secure storage remains the persistent key boundary.

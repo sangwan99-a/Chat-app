@@ -78,47 +78,61 @@ class E2eePrivateMaterialVault {
     _validateScope(accountId, 'accountId');
     _validateScope(deviceId, 'deviceId');
     final scope = '$accountId.$deviceId';
-    return _databaseKeyLoads.putIfAbsent(scope, () async {
-      const recordId = 'session-database';
-      final existing = await read(
-        accountId: accountId,
-        deviceId: deviceId,
-        kind: PrivateMaterialKind.databaseEncryptionKey,
-        recordId: recordId,
-      );
-      if (existing != null) {
-        if (existing.length != 32) {
-          throw const FormatException(
-            'Stored E2EE database key must be exactly 32 bytes.',
-          );
-        }
-        return existing;
-      }
+    final pending = _databaseKeyLoads[scope];
+    if (pending != null) {
+      return pending.then((key) => Uint8List.fromList(key));
+    }
 
-      final key = Uint8List.fromList(
-        List<int>.generate(32, (_) => Random.secure().nextInt(256)),
-      );
-      await write(
-        accountId: accountId,
-        deviceId: deviceId,
-        kind: PrivateMaterialKind.databaseEncryptionKey,
-        recordId: recordId,
-        bytes: key,
-      );
-      final restored = await read(
-        accountId: accountId,
-        deviceId: deviceId,
-        kind: PrivateMaterialKind.databaseEncryptionKey,
-        recordId: recordId,
-      );
-      if (restored == null || restored.length != 32) {
-        throw StateError('E2EE database key could not be persisted securely.');
+    final creation = _loadOrCreateDatabaseKey(accountId, deviceId);
+    _databaseKeyLoads[scope] = creation;
+    return creation.whenComplete(() {
+      if (identical(_databaseKeyLoads[scope], creation)) {
+        _databaseKeyLoads.remove(scope);
       }
-      return restored;
-    }).catchError((Object error) {
-      _databaseKeyLoads.remove(scope);
-      throw error;
     }).then((key) => Uint8List.fromList(key));
+  }
+
+  Future<Uint8List> _loadOrCreateDatabaseKey(
+    String accountId,
+    String deviceId,
+  ) async {
+    const recordId = 'session-database';
+    final existing = await read(
+      accountId: accountId,
+      deviceId: deviceId,
+      kind: PrivateMaterialKind.databaseEncryptionKey,
+      recordId: recordId,
+    );
+    if (existing != null) {
+      if (existing.length != 32) {
+        throw const FormatException(
+          'Stored E2EE database key must be exactly 32 bytes.',
+        );
+      }
+      return existing;
+    }
+
+    final key = Uint8List.fromList(
+      List<int>.generate(32, (_) => Random.secure().nextInt(256)),
+    );
+    await write(
+      accountId: accountId,
+      deviceId: deviceId,
+      kind: PrivateMaterialKind.databaseEncryptionKey,
+      recordId: recordId,
+      bytes: key,
+    );
+    final restored = await read(
+      accountId: accountId,
+      deviceId: deviceId,
+      kind: PrivateMaterialKind.databaseEncryptionKey,
+      recordId: recordId,
+    );
+    if (restored == null || restored.length != 32) {
+      throw StateError('E2EE database key could not be persisted securely.');
+    }
+    key.fillRange(0, key.length, 0);
+    return restored;
   }
 
   Future<void> write({
