@@ -109,8 +109,12 @@ class SqliteE2eeSessionStore implements E2eeSessionStore {
     _ensureOpen();
     _validateIdentifier(sessionId, 'sessionId');
     _validateIdentifier(processedEnvelopeId, 'processedEnvelopeId');
-    if (expectedRevision < 0) {
-      throw ArgumentError.value(expectedRevision, 'expectedRevision');
+    if (expectedRevision < 0 || expectedRevision >= 9_223_372_036_854_775_807) {
+      throw ArgumentError.value(
+        expectedRevision,
+        'expectedRevision',
+        'Must be non-negative and leave room for the next signed 64-bit revision',
+      );
     }
     if (nextOpaqueState.isEmpty) {
       throw ArgumentError.value(
