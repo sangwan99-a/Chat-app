@@ -419,4 +419,30 @@ describe('ConversationsService group management', () => {
       .rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.membership.update).not.toHaveBeenCalled();
   });
+
+  it('rejects leaving a direct conversation through the group leave endpoint', async () => {
+    prisma.conversation.findUnique.mockResolvedValueOnce({
+      id: conversationId, type: ConversationType.DIRECT,
+    });
+    await expect(service.leaveGroup('member-1', conversationId))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects transferring ownership to the current owner', async () => {
+    prisma.membership.findFirst
+      .mockResolvedValueOnce({ id: 'owner-membership', role: MemberRole.OWNER })
+      .mockResolvedValueOnce({ id: 'owner-membership', userId: ownerId, role: MemberRole.OWNER });
+    await expect(service.transferGroupOwnership(ownerId, conversationId, 'owner'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects ownership transfer when the caller is no longer an active owner', async () => {
+    prisma.membership.findFirst.mockResolvedValueOnce(null);
+    await expect(service.transferGroupOwnership(ownerId, conversationId, 'alice'))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.membership.update).not.toHaveBeenCalled();
+  });
+
 });
