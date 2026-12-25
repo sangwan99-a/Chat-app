@@ -3,6 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+const int maxPrivateMaterialBytes = 1024 * 1024;
+const int _maxPrivateMaterialBase64Characters =
+    ((maxPrivateMaterialBytes + 2) ~/ 3) * 4;
+
 /// The only storage operations the E2EE vault needs. Kept injectable so
 /// lifecycle and isolation behavior can be tested without real key material.
 abstract interface class SecretStorage {
@@ -65,8 +69,12 @@ class E2eePrivateMaterialVault {
     _validateScope(accountId, 'accountId');
     _validateScope(deviceId, 'deviceId');
     _validateScope(recordId, 'recordId');
-    if (bytes.isEmpty) {
-      throw ArgumentError.value(bytes, 'bytes', 'Private material cannot be empty');
+    if (bytes.isEmpty || bytes.length > maxPrivateMaterialBytes) {
+      throw ArgumentError.value(
+        bytes.length,
+        'bytes',
+        'Private material must contain 1 byte to 1 MiB.',
+      );
     }
     final key = _storageKey(accountId, deviceId, kind, recordId);
     await _storage.write(key, base64Encode(bytes));
@@ -85,10 +93,16 @@ class E2eePrivateMaterialVault {
       _storageKey(accountId, deviceId, kind, recordId),
     );
     if (encoded == null) return null;
+    if (encoded.isEmpty ||
+        encoded.length > _maxPrivateMaterialBase64Characters) {
+      throw const FormatException('Stored private material is empty or oversized.');
+    }
     try {
       final decoded = base64Decode(encoded);
-      if (decoded.isEmpty) {
-        throw const FormatException('Stored private material is empty.');
+      if (decoded.isEmpty ||
+          decoded.length > maxPrivateMaterialBytes ||
+          base64Encode(decoded) != encoded) {
+        throw const FormatException('Stored private material is not canonical.');
       }
       return Uint8List.fromList(decoded);
     } on FormatException {
@@ -151,7 +165,11 @@ class E2eePrivateMaterialVault {
     if (value.isEmpty ||
         value.length > 128 ||
         !RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(value)) {
-      throw ArgumentError.value(value, name, 'Must be a safe 1–128 character identifier');
+      throw ArgumentError.value(
+        value,
+        name,
+        'Must be a safe 1–128 character identifier',
+      );
     }
   }
 }
