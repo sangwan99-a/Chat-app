@@ -128,12 +128,12 @@ mod tests {
             if processed.contains(&marker) {
                 return Ok(StoreCommitResult::AlreadyProcessed);
             }
+            let next_revision = expected_revision.checked_add(1).ok_or(StoreError::RevisionOverflow)?;
             let current_revision = groups.get(group_id).map(|(revision, _)| *revision);
             let expected_current = if current_revision.is_none() { 0 } else { expected_revision };
             if current_revision.unwrap_or(0) != expected_current {
                 return Ok(StoreCommitResult::RevisionConflict);
             }
-            let next_revision = expected_revision.checked_add(1).ok_or(StoreError::RevisionOverflow)?;
             // Both in-memory mutations are performed while both locks are held.
             // This is a test double only, not a production durable transaction.
             groups.insert(group_id.clone(), (next_revision, next_state.to_vec()));
@@ -215,7 +215,7 @@ mod tests {
     fn rejects_revision_overflow_without_writing_state_or_replay_marker() {
         let store = MemoryStore::default();
         let id = MlsGroupId::new(vec![11]).unwrap();
-        assert_eq!(store.commit_group_state(&id, u64::MAX, b"state", b"env-overflow").unwrap(), StoreCommitResult::RevisionConflict);
+        assert_eq!(store.commit_group_state(&id, u64::MAX, b"state", b"env-overflow"), Err(StoreError::RevisionOverflow));
         assert!(store.load_group(&id).unwrap().is_none());
         assert!(!store.has_processed_envelope(&id, b"env-overflow").unwrap());
     }
