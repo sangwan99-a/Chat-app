@@ -193,4 +193,61 @@ describe('AttachmentsService MVP transfer', () => {
     });
   });
 
+
+  it('creates a download URL only for an active member and a READY attachment', async () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const conversationId = '00000000-0000-4000-8000-000000000002';
+    const attachmentId = '00000000-0000-4000-8000-000000000003';
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),
+      attachment: {
+        findFirst: jest.fn().mockResolvedValue({ objectKey: 'objects/private-file', sizeBytes: BigInt(512) }),
+      },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await expect(service.createDownload(userId, conversationId, attachmentId)).resolves.toMatchObject({
+      method: 'GET',
+      sizeBytes: 512,
+      expiresInSeconds: 300,
+    });
+    expect(tx.attachment.findFirst).toHaveBeenCalledWith({
+      where: { id: attachmentId, conversationId, state: 'READY' },
+      select: { objectKey: true, sizeBytes: true },
+    });
+    expect(getSignedUrl).toHaveBeenCalled();
+  });
+
+  it('does not sign an attachment download for a former conversation member', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      attachment: { findFirst: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await expect(service.createDownload(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toMatchObject({ status: 403 });
+
+    expect(tx.attachment.findFirst).not.toHaveBeenCalled();
+    expect(getSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it('does not sign an attachment that is not READY', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'member' }]),
+      attachment: { findFirst: jest.fn().mockResolvedValue(null) },
+    };
+    prisma.$transaction.mockImplementation(async (callback: (client: any) => unknown) => callback(tx));
+
+    await expect(service.createDownload(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toMatchObject({ status: 404 });
+
+    expect(getSignedUrl).not.toHaveBeenCalled();
+  });
 });
