@@ -409,6 +409,12 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
     return true;
   }
 
+  publishMessageEdited(conversationId: string, message: Record<string, unknown>): boolean {
+    if (!this.server) return false;
+    this.server.to(this.room(conversationId)).emit('message:edited', message);
+    return true;
+  }
+
   publishMessageDeleted(conversationId: string, message: Record<string, unknown>): boolean {
     if (!this.server) return false;
     this.server.to(this.room(conversationId)).emit('message:deleted', message);

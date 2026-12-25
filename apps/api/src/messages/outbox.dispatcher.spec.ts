@@ -16,6 +16,7 @@ describe('OutboxDispatcher', () => {
       publishMessage: jest.fn().mockReturnValue(true),
       publishReceipt: jest.fn().mockReturnValue(true),
       publishMessageDeleted: jest.fn().mockReturnValue(true),
+      publishMessageEdited: jest.fn().mockReturnValue(true),
       publishReaction: jest.fn().mockReturnValue(true),
       publishPinned: jest.fn().mockReturnValue(true),
     };
@@ -70,6 +71,7 @@ describe('OutboxDispatcher', () => {
   });
 
   it.each([
+    ['message:edited', 'publishMessageEdited'],
     ['message:deleted', 'publishMessageDeleted'],
     ['message:reaction', 'publishReaction'],
     ['message:pinned', 'publishPinned'],

@@ -46,6 +46,8 @@ export class OutboxDispatcher implements OnModuleInit, OnModuleDestroy {
             published = this.realtime.publishMessage(event.aggregateId, payload);
           } else if (event.eventType === 'message:receipt') {
             published = this.realtime.publishReceipt(event.aggregateId, payload);
+          } else if (event.eventType === 'message:edited') {
+            published = this.realtime.publishMessageEdited(event.aggregateId, payload);
           } else if (event.eventType === 'message:deleted') {
             published = this.realtime.publishMessageDeleted(event.aggregateId, payload);
           } else if (event.eventType === 'message:reaction') {
