@@ -5,6 +5,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   MinLength,
@@ -31,6 +32,7 @@ export class RegisterDeviceDto {
   @IsOptional()
   @IsString()
   @MaxLength(80)
+  @Matches(/\S/, { message: 'deviceLabel must contain a non-whitespace character' })
   deviceLabel?: string;
 
   @IsString()
@@ -63,7 +65,6 @@ export class RegisterDeviceDto {
   oneTimePreKeys!: OneTimePreKeyDto[];
 }
 
-
 export class RotateSignedPreKeyDto {
   @IsString()
   @IsCanonicalBase64()
@@ -93,7 +94,6 @@ export class RotateSignedPreKeyDto {
   @MinLength(4)
   signedPreKeySignature!: string;
 }
-
 
 export class UploadOneTimePreKeysDto {
   @IsArray()
