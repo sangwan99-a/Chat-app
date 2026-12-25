@@ -366,4 +366,15 @@ mod tests {
         assert!(store.load_group(&id).unwrap().is_none());
     }
 
+
+    #[test]
+    fn rejects_oversized_replay_id_before_mutation() {
+
+        let store = MemoryStore::default();
+        let id = MlsGroupId::new(vec![36]).unwrap();
+        let marker = vec![0; MAX_ENVELOPE_ID_BYTES + 1];
+        assert_eq!(store.commit_group_state(&id, 0, b"state", &marker), Err(StoreError::InvalidEnvelopeId));
+        assert!(store.load_group(&id).unwrap().is_none());
+    }
+
 }
