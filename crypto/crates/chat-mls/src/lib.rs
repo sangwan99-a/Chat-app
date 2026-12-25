@@ -69,6 +69,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn application_envelope_rejects_invalid_ids_versions_and_sizes() {
+        assert_eq!(
+            MlsApplicationEnvelope::new(vec![], MLS_PROTOCOL_VERSION, vec![1]),
+            Err(EnvelopeError::InvalidId),
+        );
+        assert_eq!(
+            MlsApplicationEnvelope::new(vec![1], MLS_PROTOCOL_VERSION + 1, vec![1]),
+            Err(EnvelopeError::UnsupportedVersion),
+        );
+        assert_eq!(
+            MlsApplicationEnvelope::new(vec![1], MLS_PROTOCOL_VERSION, vec![]),
+            Err(EnvelopeError::InvalidMessageSize),
+        );
+        assert_eq!(
+            MlsApplicationEnvelope::new(
+                vec![1],
+                MLS_PROTOCOL_VERSION,
+                vec![0; MAX_APPLICATION_MESSAGE_BYTES + 1],
+            ),
+            Err(EnvelopeError::InvalidMessageSize),
+        );
+    }
+
+    #[test]
+    fn application_envelope_preserves_opaque_bytes_and_version() {
+        let message = vec![0, 1, 2, 255];
+        let envelope = MlsApplicationEnvelope::new(
+            b"event-123".to_vec(),
+            MLS_PROTOCOL_VERSION,
+            message.clone(),
+        ).unwrap();
+        assert_eq!(envelope.envelope_id(), b"event-123");
+        assert_eq!(envelope.protocol_version(), MLS_PROTOCOL_VERSION);
+        assert_eq!(envelope.serialized_message(), message);
+    }
+
+    #[test]
     fn protocol_profile_is_pinned() {
         assert_eq!(MLS_PROTOCOL_VERSION, 1);
         assert_eq!(MLS_CIPHERSUITE_ID, 0x0001);
