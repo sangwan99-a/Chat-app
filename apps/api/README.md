@@ -23,17 +23,17 @@ NestJS API for Chat. The API is a modular monolith; PostgreSQL is the source of 
 - `GET /keys/:username` — retrieve active public device bundles; one available one-time prekey is claimed per device.
 - `POST /conversations` — create a direct or group conversation by participant usernames.
 - `GET /conversations` — list conversations for the caller.
-- `POST /conversations/:conversationId/messages` — currently fails closed until client E2EE is enabled.
-- `POST /conversations/:conversationId/attachments` — reserve a ciphertext upload slot (disabled by default).
+- `POST /conversations/:conversationId/messages` — send authenticated TEXT or FILE messages (up to 4,000 characters of text/metadata).
+- `POST /conversations/:conversationId/attachments` — reserve a private file upload slot (enabled in the local development environment).
 - `POST /conversations/:conversationId/attachments/:attachmentId/complete` — verify uploaded object size and finalize.
 - `POST /conversations/:conversationId/attachments/:attachmentId/download` — issue a short-lived download URL for a READY attachment.
 - `DELETE /conversations/:conversationId/attachments/:attachmentId` — delete an attachment owned by the caller.
-- `GET /conversations/:conversationId/messages` — fetch ciphertext envelopes, 50 per page; use `before` with the last message ID for pagination.
+- `GET /conversations/:conversationId/messages` — fetch readable MVP message content, 50 per page; use `before` with the last message ID for pagination.
 - `POST /conversations/:conversationId/messages/:messageId/receipt` — record a recipient's `delivered` or `read` receipt.
 
 Protected endpoints require `Authorization: Bearer <accessToken>`. Access tokens expire after 15 minutes. Opaque refresh tokens expire after 30 days, are stored server-side only as SHA-256 hashes, and rotate on every successful refresh. Clients must store refresh tokens in platform-secure storage.
 
-Attachment transport is disabled unless `ATTACHMENTS_ENABLED=true` is explicitly set. It requires a private S3-compatible bucket (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`). Local MinIO is provisioned by Docker Compose; see `docs/ATTACHMENTS.md`. Upload slots are limited to 25 MiB each and 500 MiB per uploader. Expired incomplete upload reservations are purged every ten minutes. The API handles opaque bytes only; it cannot verify that a client supplied ciphertext. Keep this feature disabled until audited client encryption, recipient key delivery, client integration and cleanup/lifecycle gates are complete.
+File attachment transfer is enabled when `ATTACHMENTS_ENABLED=true` and a private S3-compatible bucket is configured (`S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`). Local MinIO is provisioned by Docker Compose; see `docs/ATTACHMENTS.md`. Upload slots are limited to 25 MiB each and 500 MiB per uploader. Expired incomplete upload reservations are purged every ten minutes. Files are stored server-side and are readable by the server; they are not end-to-end encrypted.
 
 ## Health checks
 
@@ -46,7 +46,7 @@ Socket.IO namespace: `/realtime`. Authenticate with `auth: { token: accessToken 
 
 ## Security boundaries
 
-The API stores public key material and opaque ciphertext. It does not encrypt/decrypt message content and does not implement the Signal Protocol itself. Clients must verify signed prekeys and peer identities and encrypt all content and attachments before sending. Do not send plaintext or private keys to these endpoints. E2EE is not enabled until a supported, reviewed client cryptography implementation is integrated.
+The MVP stores message text and file bytes on the server. Message content is not end-to-end encrypted and may be read by the API/database operators. Baseline protections remain enabled: password hashing, expiring access tokens, rotating refresh sessions, JWT authentication, conversation membership checks, block enforcement, input validation, request throttling and private object storage. E2EE is deferred to a later release; experimental OpenMLS endpoints are not part of the MVP message path.
 
 ## CI and migrations
 

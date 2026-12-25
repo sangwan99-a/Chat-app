@@ -6,33 +6,34 @@ Chat is a premium messaging product targeting Android, iOS, Web, Windows, macOS 
 
 ## High-level design
 
-- **Flutter clients** own presentation, local encrypted storage, device identity and client-side encryption.
+- **Flutter clients** own presentation, session storage, local drafts, file selection and API/realtime integration. E2EE is deferred.
 - **NestJS API** provides authentication, user/profile, conversation, message metadata, upload authorization and administration endpoints.
 - **Socket.IO gateway** delivers realtime events. PostgreSQL remains the source of truth; a transactional outbox records events in the same transaction as message/receipt changes and retries gateway publication. Sockets remain a delivery channel, not a durable per-device delivery guarantee.
-- **PostgreSQL** stores accounts, devices, conversations, membership, message envelopes and delivery metadata.
+- **PostgreSQL** stores accounts, conversations, membership, server-readable message content, attachment metadata and delivery metadata.
 - **Redis** is connected to the API and backs the global NestJS request throttle, Socket.IO cross-instance room broadcasts, multi-device presence leases and shared handshake rate limiting. Redis is required for API startup; rate limits and realtime room events are consistent across API instances.
-- **MinIO (local/self-hosted)** is available as the planned S3-compatible store for encrypted media blobs. Media upload/download APIs and client-side attachment encryption are not yet implemented.
+- **MinIO (local/self-hosted)** stores private file attachments. The MVP supports signed upload/download URLs and FILE message references; file bytes are server-readable and not end-to-end encrypted.
 - **WebRTC calling** is a planned feature. Use a self-hosted open-source SFU only after selecting and validating a solution; no hosted LiveKit account is assumed.
 - **Notifications:** Socket.IO delivers events while clients are connected; REST synchronization recovers missed messages after reconnect. Background push is not implemented, and no third-party push SDK or provider account is required.
 
-## User profile\n\nAuthenticated users can update their display name through `PATCH /api/v1/users/me`. The API trims and validates the value (1–80 characters), scopes the write to the authenticated account, and returns only public profile fields. The Flutter conversations screen exposes this through its profile action. The conversation list supports local search across conversation titles and participant names/usernames. List previews expose only message kind and timestamp; they never inspect ciphertext or search plaintext. Email changes, avatar uploads and account recovery are not part of this endpoint.\n\n## Architecture approach
+## User profile\n\nAuthenticated users can update their display name through `PATCH /api/v1/users/me`. The API trims and validates the value (1–80 characters), scopes the write to the authenticated account, and returns only public profile fields. The Flutter conversations screen exposes this through its profile action. The conversation list supports local search across conversation titles and participant names/usernames. List previews show the latest server-readable text or file name and its timestamp. Email changes, avatar uploads and account recovery are not part of this endpoint.\n\n## Architecture approach
 
 Start with a modular monolith for the API. Keep module boundaries explicit so high-load components can be extracted later. Use REST for durable commands and queries, Socket.IO for realtime delivery, and background jobs for media processing and other durable asynchronous tasks.
 
 ## Security model
 
-End-to-end encryption is a client-side property. The server stores and routes ciphertext and public key material, not plaintext message bodies or private identity keys. Use a well-reviewed, maintained Signal Protocol implementation and its supported multi-device design. Do not implement cryptographic primitives ourselves.
+## MVP security model
 
-Before enabling E2EE in production, implement and test:
-1. Per-device identity and signed prekeys.
-2. One-time prekey replenishment and authenticated key bundles.
-3. Session establishment and ratcheting using the audited protocol library.
-4. Safety-number / identity verification and key-change warnings.
-5. Multi-device session fan-out and device revocation.
-6. Encrypted attachments, backup policy and recovery UX.
-7. Replay, downgrade, key-substitution and lost-device tests.
+The first release uses authenticated server-side messaging rather than E2EE. The API stores message content and file bytes in readable form. Do not describe this MVP as end-to-end encrypted.
 
-The initial repository scaffold is not yet an E2EE-secure messaging product. Do not advertise E2EE until the protocol is integrated, independently reviewed and verified end to end.
+Baseline protections retained:
+- Password hashing, short-lived access JWTs and rotating refresh sessions.
+- Authenticated API and Socket.IO connections.
+- Active conversation membership checks for message and attachment access.
+- Direct-message block enforcement.
+- DTO validation, message/file size limits and rate limiting.
+- Private MinIO bucket with short-lived signed URLs.
+
+E2EE, device key attestation, cryptographic identity verification and encrypted attachments are deferred. If added later, use a maintained and independently reviewed protocol implementation rather than custom cryptographic primitives.
 
 ## Reliability and scale
 
@@ -44,7 +45,7 @@ The initial repository scaffold is not yet an E2EE-secure messaging product. Do 
 - Add metrics, structured logs, tracing, backups and restore drills before production.
 ## Delivery and read receipts
 
-The Flutter thread summarizes receipts against the other active members returned with the conversation. Direct chats show Sent, Delivered or Seen; groups show recipient progress (for example, Seen by 2/5) and only say Seen by everyone when every active recipient has a read receipt. Receipts are delivery metadata only and never contain message plaintext. A departed member's stale receipt cannot inflate the current active-recipient count.
+The Flutter thread summarizes receipts against the other active members returned with the conversation. Direct chats show Sent, Delivered or Seen; groups show recipient progress (for example, Seen by 2/5) and only say Seen by everyone when every active recipient has a read receipt. Receipts are delivery metadata only and are stored separately from message content. A departed member's stale receipt cannot inflate the current active-recipient count.
 \n## Privacy controls\n\nUsers can turn off read receipts from the profile privacy settings. The API enforces this preference when persisting receipts, so a modified client cannot force new read timestamps while the preference is disabled. Delivery acknowledgements remain available; previously emitted read receipts are not retroactively erased.\n
 
 ## Presence privacy
@@ -64,12 +65,12 @@ The Flutter client can save an unsent draft per conversation using the platform 
 
 ## HTTP cache policy
 
-All API responses carry private no-store cache headers. This applies to authenticated user data, conversation/message metadata, ciphertext envelopes and public-key bundles so browser and intermediary caches do not persist responses.
+All API responses carry private no-store cache headers. This applies to authenticated user data, conversation/message metadata, message content and public-key bundles so browser and intermediary caches do not persist responses.
 
 
 ## Realtime reconnect and token renewal
 
-The Flutter Socket.IO client disables automatic reconnect and retries with capped exponential backoff. Each new handshake asks the API client for a current access JWT; tokens nearing expiry are refreshed through the existing serialized refresh-token rotation before the socket is recreated. A transient refresh outage preserves a still-valid access token and refresh session; an expired or malformed token does not start an unauthenticated reconnect loop. Successful reconnects rejoin the active conversation, after which the thread performs cursor-based history and pinned-message reconciliation. This is transport/session recovery only and does not enable message composition or establish E2EE.
+The Flutter Socket.IO client disables automatic reconnect and retries with capped exponential backoff. Each new handshake asks the API client for a current access JWT; tokens nearing expiry are refreshed through the existing serialized refresh-token rotation before the socket is recreated. A transient refresh outage preserves a still-valid access token and refresh session; an expired or malformed token does not start an unauthenticated reconnect loop. Successful reconnects rejoin the active conversation, after which the thread performs cursor-based history and pinned-message reconciliation. This is transport/session recovery for the active MVP message composer; it does not establish E2EE.
 
 
 ## Device-key bundle lifecycle

@@ -17,12 +17,15 @@ For the Android emulator use `http://10.0.2.2:3000/api/v1`. For a physical devic
 - Sign-up and sign-in against the NestJS API.
 - Access-token storage using `flutter_secure_storage`.
 - Session restoration through `GET /auth/me`.
-- Conversation list and direct-conversation creation.
+- Searchable conversation list, direct and group conversations.
+- Authenticated text messaging with REST history and Socket.IO realtime delivery.
+- Read receipts, reactions, pins, message deletion and reconnect synchronization.
+- Private MinIO file uploads/downloads (25 MiB per file) and local draft auto-save.
 - API error and retry states.
 
 ## Security status
 
-The shared OpenMLS/Rust protocol engine and native/Web adapter source are present, but they are not yet wired into the app's message lifecycle. Device credential attestation, peer identity verification, durable OpenMLS provider storage, encrypted message composition/decryption and encrypted attachment cryptography are not production-integrated. The attachment crypto interface defines ciphertext, encrypted-manifest and per-device key-envelope contracts only; no production provider implements it. The current conversation list is metadata-only. Do not send plaintext through the ciphertext message endpoint or describe this client as E2EE-ready until the audited cryptography milestone is completed.
+The current release is an authenticated server-side messaging MVP. Message text and uploaded file bytes are stored on the server and are not end-to-end encrypted. The OpenMLS/Rust code and device-key transport remain experimental and are not used by the message lifecycle. Do not describe the current app as E2EE-enabled.
 
 Access tokens expire after 15 minutes. The Flutter client stores both access and refresh tokens with flutter_secure_storage, rotates refresh tokens automatically after an authenticated request receives 401, retries that request once, and revokes the refresh session on sign-out. Web secure storage requires HTTPS or localhost.
 
@@ -49,7 +52,7 @@ No production UI currently calls these registration methods; device registration
 
 ## Realtime Flutter client
 
-The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays envelope metadata only; it intentionally does not decode or display payloads as plaintext. The API cannot cryptographically verify that a submitted base64 payload is ciphertext. Message composition remains disabled until verified client-side encryption keys and a reviewed protocol implementation are available.
+The client connects to the `/realtime` Socket.IO namespace with its bearer access token, joins the selected conversation, listens for `message:new`, and refreshes REST history after reconnect. The thread UI displays server-readable text and file messages. New messages are stored by the API and broadcast through the transactional outbox. Message content is not end-to-end encrypted.
 
 ## Native platform generation
 
@@ -66,15 +69,11 @@ This creates the Android Gradle/manifest, iOS Runner, Web, Windows, macOS and Li
 No third-party push SDK or Firebase project is required. The app receives realtime messages while connected and synchronizes history after reconnect. Background push notifications are not enabled: reliable delivery on iOS and many Android configurations depends on platform push infrastructure or vendor credentials. We will not add an account-dependent provider under the current zero-account requirement.
 
 
-## Attachment selection UI (local staging only)
+## File attachment transfer
 
-The conversation composer includes a cross-platform file picker, a staged-file preview, remove action and 25 MiB size guard. Selection is local to the open composer; it is not uploaded, persisted as a draft, or transmitted. The attachment upload action remains intentionally unavailable until an approved E2EE engine can encrypt the file, authenticate its manifest, and bind it to an encrypted message envelope. This UI is not a claim that encrypted attachments are ready.
-
-## Attachment ciphertext transport (not enabled for sending)
-
-The Flutter API client now exposes bounded transport methods to reserve an upload slot, PUT caller-supplied ciphertext bytes to the short-lived object URL, finalize the upload, download ciphertext, and delete an uploader-owned attachment. The transport accepts opaque bytes only; it does not select files, encrypt, decrypt, authenticate attachment manifests, or create message envelopes. Callers must only supply output from the audited E2EE attachment-encryption API and must authenticate/decrypt downloaded bytes before rendering. The composer and attachment picker remain disabled until that adapter and message-envelope integration are implemented. The 25 MiB limit currently requires the complete ciphertext to be held in memory; production streaming/resumable transfer remains a separate requirement.
+The conversation composer supports a cross-platform file picker, a staged-file preview, a 25 MiB size guard, upload through a short-lived private MinIO URL, FILE message metadata, and download/save through the platform file picker. The file bytes and display metadata are server-readable and are not end-to-end encrypted. The full file is held in memory during transfer; streaming/resumable transfer is deferred.
 
 
 ## OpenMLS runtime adapter source (not yet release-enabled)
 
-The shared OpenMLS engine is exposed through a native C ABI and a WebAssembly adapter source. Flutter selects the Dart FFI or JS-interop facade through lib/services/mls_runtime.dart. The native library must be compiled and packaged by each generated platform runner; the Web wasm-pack package must be generated before Web builds. The current Rust session provider is still in-memory, so process restarts lose MLS state. The encrypted SQLite store above is not yet an OpenMLS StorageProvider. Messaging remains disabled until durable OpenMLS storage, server-attested device credentials, all runner builds, and interoperability tests are complete.
+The shared OpenMLS engine is exposed through a native C ABI and a WebAssembly adapter source. Flutter selects the Dart FFI or JS-interop facade through lib/services/mls_runtime.dart. The native library must be compiled and packaged by each generated platform runner; the Web wasm-pack package must be generated before Web builds. The current Rust session provider is still in-memory, so process restarts lose MLS state. The encrypted SQLite store above is not yet an OpenMLS StorageProvider. OpenMLS remains experimental and is not a dependency of the current MVP message lifecycle. Durable MLS storage, server-attested device credentials and interoperability tests are deferred.
