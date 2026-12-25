@@ -177,7 +177,7 @@ describe('MlsRelayService', () => {
     tx.mlsRelayEvent.findFirst.mockResolvedValueOnce({
       id: 'event-1', senderId: 'user-1', senderDeviceId: dto.senderDeviceId,
       clientEventId: dto.clientEventId, eventType: dto.eventType, epoch: dto.epoch,
-      payloadSha256: 'a'.repeat(64), payload: Buffer.from('different'),
+      payloadSha256: createHash('sha256').update(Buffer.from('different')).digest('hex'), payload: Buffer.from('different'),
       conversationId: '00000000-0000-4000-8000-000000000020',
       createdAt: new Date(),
     });
