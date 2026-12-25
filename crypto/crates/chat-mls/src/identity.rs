@@ -53,3 +53,22 @@ pub fn build_key_package(
         )
         .map_err(|_| IdentityError::KeyGenerationFailed)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_empty_and_oversized_identity_before_key_generation() {
+        let provider = OpenMlsRustCrypto::default();
+        assert!(matches!(create_basic_credential(&provider, b""), Err(IdentityError::InvalidIdentity)));
+        assert!(matches!(create_basic_credential(&provider, &vec![0; MAX_IDENTITY_BYTES + 1]), Err(IdentityError::InvalidIdentity)));
+    }
+
+    #[test]
+    fn creates_a_signing_credential_for_a_bounded_identity() {
+        let provider = OpenMlsRustCrypto::default();
+        let (credential, signer) = create_basic_credential(&provider, b"test-account:device-1").unwrap();
+        assert_eq!(credential.signature_key, signer.public().into());
+    }
+}
