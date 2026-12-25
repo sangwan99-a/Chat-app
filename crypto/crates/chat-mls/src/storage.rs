@@ -430,4 +430,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![40]).unwrap(); store.commit_group_state(&id,0,b"one",b"m1").unwrap(); assert_eq!(store.commit_group_state(&id,1,b"two",b"m2").unwrap(),StoreCommitResult::Committed); assert_eq!(store.load_group(&id).unwrap().unwrap().revision(),2);
     }
 
+    #[test]
+    fn second_stale_writer_cannot_overwrite_committed_state() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![41]).unwrap(); store.commit_group_state(&id,0,b"winner",b"winner-id").unwrap(); assert_eq!(store.commit_group_state(&id,0,b"loser",b"loser-id").unwrap(),StoreCommitResult::RevisionConflict); assert_eq!(store.load_group(&id).unwrap().unwrap().serialized_state(),b"winner");
+    }
+
 }
