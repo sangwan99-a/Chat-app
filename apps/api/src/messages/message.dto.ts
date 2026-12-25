@@ -14,7 +14,7 @@ export class SendMessageDto {
 
   @IsString()
   @IsBase64()
-  @Length(4, 350_000)
+  @Length(4, 349_528)
   ciphertext!: string;
 
   @IsIn([1])

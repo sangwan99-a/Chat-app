@@ -37,6 +37,27 @@ describe('MessagesService', () => {
     service = new MessagesService(prisma);
   });
 
+  it('rejects an application envelope larger than 256 KiB before database access', async () => {
+    const oversized = { ...dto, ciphertext: Buffer.alloc(256 * 1024 + 1, 0x5a).toString('base64') };
+    await expect(service.send(userId, 'installation-1', conversationId, oversized))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.membership.findFirst).not.toHaveBeenCalled();
+    expect(prisma.device.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('accepts the exact 256 KiB transport boundary during preflight validation', async () => {
+    const exact = { ...dto, ciphertext: Buffer.alloc(256 * 1024, 0x5a).toString('base64') };
+    // Continue far enough to prove the byte limit itself accepts the boundary.
+    // The controller intentionally remains fail-closed; this service test uses
+    // the dormant path only and mocks its authorization/persistence dependencies.
+    prisma.membership.findFirst.mockResolvedValue({
+      id: 'membership-1', userId: 'peer-1', role: 'MEMBER', conversation: { type: 'GROUP' },
+    });
+    prisma.message.create.mockResolvedValue({ id: 'message-at-limit' });
+    await expect(service.send(userId, 'installation-1', conversationId, exact))
+      .resolves.toMatchObject({ message: { id: 'message-at-limit' }, duplicate: false });
+  });
+
   it('rejects message submissions from users outside the conversation', async () => {
     prisma.membership.findFirst.mockResolvedValue(null);
 

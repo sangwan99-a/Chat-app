@@ -37,3 +37,11 @@ E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachm
 - Added a shared OpenMLS KeyPackage TLS serializer that enforces the same 24 KiB boundary before bytes are handed to the relay client.
 - Clarified the durable store contract: group state and replay marker must commit atomically, survive crashes together, enforce monotonic revisions, and authenticate stored state.
 - These changes remain protocol-boundary improvements. They do not implement platform key custody, production persistence, authenticated account/device credentials, or application message encryption.
+
+
+## Transport envelope limit alignment (2026-12-25)
+
+- The Rust application-envelope maximum now matches the API's 256 KiB binary payload limit.
+- The API message DTO's Base64 character limit is tightened to 349,528 characters, the canonical Base64 representation of 256 KiB.
+- Added Rust exact-boundary and one-byte-over tests, plus API service tests for the same byte boundary.
+- This is transport validation only; the message controller still returns 503 until the reviewed MLS engine and production state lifecycle are integrated.

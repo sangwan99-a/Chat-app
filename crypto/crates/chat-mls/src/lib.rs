@@ -20,7 +20,8 @@ pub const MLS_HPKE_KEM: &str = "DHKEM(X25519, HKDF-SHA256)";
 pub const MLS_AEAD: &str = "AES-128-GCM";
 pub const CHAT_ENVELOPE_VERSION: u16 = 1;
 
-pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+/// Matches the API's 256 KiB opaque MLS application-envelope limit.
+pub const MAX_APPLICATION_MESSAGE_BYTES: usize = 256 * 1024;
 pub const MAX_ENVELOPE_ID_BYTES: usize = 128;
 
 /// Bounded, opaque application-message envelope shared by all six clients.
@@ -105,6 +106,28 @@ mod tests {
                 vec![1],
                 MLS_PROTOCOL_VERSION,
                 vec![0; MAX_APPLICATION_MESSAGE_BYTES + 1],
+            ),
+            Err(EnvelopeError::InvalidMessageSize),
+        );
+    }
+
+    #[test]
+    fn application_envelope_accepts_exact_transport_limit() {
+        let envelope = MlsApplicationEnvelope::new(
+            b"max-envelope".to_vec(),
+            MLS_PROTOCOL_VERSION,
+            vec![0xA5; MAX_APPLICATION_MESSAGE_BYTES],
+        ).unwrap();
+        assert_eq!(envelope.serialized_message().len(), 256 * 1024);
+    }
+
+    #[test]
+    fn application_envelope_rejects_one_byte_over_transport_limit() {
+        assert_eq!(
+            MlsApplicationEnvelope::new(
+                b"oversized-envelope".to_vec(),
+                MLS_PROTOCOL_VERSION,
+                vec![0xA5; MAX_APPLICATION_MESSAGE_BYTES + 1],
             ),
             Err(EnvelopeError::InvalidMessageSize),
         );
