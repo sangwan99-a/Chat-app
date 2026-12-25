@@ -54,3 +54,13 @@ E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachm
 - Conversation participant and group-invite arrays now reject case-insensitive duplicate usernames at DTO validation as well as in service logic.
 - Mute-expiry input now requires a valid ISO date string; explicit null remains supported to clear a mute.
 - Added validator and DTO regression tests. These checks validate request syntax only; they do not verify cryptographic key authenticity or make the legacy key interfaces production E2EE.
+
+
+## Client boundary repair and storage limits (2026-12-25)
+
+- Repaired the Flutter MLS protocol boundary source: removed duplicated relay-event declarations and malformed UUID helper fragments so the file has one coherent implementation.
+- Aligned Flutter MLS application envelopes with the API/Rust 256 KiB transport limit. The separate serialized group-state snapshot limit remains 16 MiB.
+- MLS relay-event parsing now rejects decoded payloads above 256 KiB before constructing an event and continues to require canonical Base64 and a matching SHA-256 digest.
+- The private-material vault now accepts 1 byte through 1 MiB per record, rejects oversized writes before encoding, and rejects oversized/non-canonical persisted Base64 before returning bytes.
+- Added boundary regression coverage for 256 KiB application/control messages, 24 KiB KeyPackages, 16 MiB group snapshots, credential expiry, relay UUIDs/epochs/timestamps/cursors, and vault storage corruption/size/scope behavior.
+- These are client-side input and storage-boundary improvements only. They do not implement an OpenMLS runtime, server credential attestation, or production key custody.

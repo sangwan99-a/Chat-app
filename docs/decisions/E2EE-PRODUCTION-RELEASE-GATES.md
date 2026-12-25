@@ -41,3 +41,8 @@ This checklist is intentionally strict: a public KeyPackage relay and protocol-s
 - Do not fall back to plaintext or the legacy Signal/Double-Ratchet interfaces.
 - Do not call the in-memory test store or test credentials from production code.
 - Do not mark any platform supported until its native/WASM build and interoperability tests pass.
+
+
+## Client protocol boundary consistency
+
+The Flutter MLS application envelope is capped at 256 KiB, matching the Rust envelope and API transport limit. MLS group snapshots remain a separate 16 MiB local-state limit. Relay control events are capped at 256 KiB after Base64 decoding. The Flutter private-material vault rejects empty or greater-than-1-MiB records and validates canonical Base64 on read. These limits do not change the blocked release decision or activate messaging/attachments.
