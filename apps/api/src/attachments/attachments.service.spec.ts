@@ -55,4 +55,23 @@ describe('AttachmentsService E2EE activation gate', () => {
     )).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
+  it('keeps every attachment transfer operation disabled before touching storage or persistence', async () => {
+    const guarded = new AttachmentsService(prisma as never, config as never, {} as never);
+    await expect(guarded.completeUpload(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(guarded.createDownload(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(guarded.remove(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+      '00000000-0000-4000-8000-000000000003',
+    )).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
 });
