@@ -440,4 +440,9 @@ let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); ass
         let store=MemoryStore::default(); let id=MlsGroupId::new(vec![42]).unwrap(); assert_eq!(store.has_processed_envelope(&id,&[]),Err(StoreError::InvalidEnvelopeId));
     }
 
+    #[test]
+    fn processed_marker_is_false_for_unseen_valid_id() {
+        let store=MemoryStore::default(); let id=MlsGroupId::new(vec![43]).unwrap(); assert!(!store.has_processed_envelope(&id,b"unseen").unwrap());
+    }
+
 }
