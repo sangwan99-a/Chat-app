@@ -78,6 +78,10 @@ pub enum StoreError {
     RollbackDetected,
 }
 
+/// Implementations MUST commit the next group snapshot and replay marker in
+/// one durable transaction. A successful return means both survive a crash;
+/// a conflict or error must leave neither partially updated. Implementations
+/// must also enforce monotonic revisions and authenticated integrity on load.
 pub trait MlsStateStore: Send + Sync {
     fn load_group(&self, group_id: &MlsGroupId) -> Result<Option<MlsGroupSnapshot>, StoreError>;
     fn commit_group_state(

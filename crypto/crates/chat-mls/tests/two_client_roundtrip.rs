@@ -1,7 +1,7 @@
 use openmls::prelude::{*, tls_codec::*};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
-use chat_mls::identity::{build_key_package, create_basic_credential, create_group, validate_key_package_bytes, MAX_KEY_PACKAGE_BYTES};
+use chat_mls::identity::{build_key_package, create_basic_credential, create_group, serialize_key_package, validate_key_package_bytes, MAX_KEY_PACKAGE_BYTES};
 
 fn make_credential(
     identity: &[u8],
@@ -108,10 +108,21 @@ fn shared_identity_helper_builds_a_serializable_key_package() {
     let provider = OpenMlsRustCrypto::default();
     let (credential, signer) = create_basic_credential(&provider, b"integration-test:device").unwrap();
     let key_package = build_key_package(&provider, &signer, credential).unwrap();
-    let bytes = key_package.key_package().tls_serialize_detached().unwrap();
+    let bytes = serialize_key_package(&key_package).unwrap();
     assert!(!bytes.is_empty());
     assert!(bytes.len() <= MAX_KEY_PACKAGE_BYTES);
     validate_key_package_bytes(&bytes).unwrap();
+}
+
+#[test]
+fn shared_key_package_serializer_rejects_only_after_wire_serialization_limit() {
+    let provider = OpenMlsRustCrypto::default();
+    let (credential, signer) = create_basic_credential(&provider, b"serializer-test:device").unwrap();
+    let key_package = build_key_package(&provider, &signer, credential).unwrap();
+    let serialized = serialize_key_package(&key_package).unwrap();
+    assert!(!serialized.is_empty());
+    assert!(serialized.len() <= MAX_KEY_PACKAGE_BYTES);
+    validate_key_package_bytes(&serialized).unwrap();
 }
 
 #[test]

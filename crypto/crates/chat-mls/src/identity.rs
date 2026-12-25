@@ -7,6 +7,7 @@
 use openmls::prelude::{BasicCredential, CredentialWithKey, Ciphersuite, KeyPackage, KeyPackageBundle, MlsGroup, MlsGroupCreateConfig};
 use openmls_basic_credential::SignatureKeyPair;
 use openmls_rust_crypto::OpenMlsRustCrypto;
+use tls_codec::Serialize;
 
 pub const MAX_IDENTITY_BYTES: usize = 255;
 pub const MAX_KEY_PACKAGE_BYTES: usize = 24 * 1024;
@@ -23,6 +24,8 @@ pub enum IdentityError {
     GroupCreationFailed,
     /// Serialized KeyPackage bytes violate the shared relay boundary.
     InvalidKeyPackageSize,
+    /// OpenMLS could not serialize the KeyPackage to TLS wire format.
+    KeyPackageSerializationFailed,
 }
 
 /// Creates a local Ed25519 signing key and a BasicCredential for the pinned
@@ -43,6 +46,18 @@ pub fn create_basic_credential(
         credential: credential.into(),
         signature_key: signer.public().into(),
     }, signer))
+}
+
+/// Serializes a built KeyPackage using the MLS TLS wire format and enforces
+/// the exact byte limit shared with the authenticated API relay.
+pub fn serialize_key_package(
+    bundle: &KeyPackageBundle,
+) -> Result<Vec<u8>, IdentityError> {
+    let bytes = bundle.key_package()
+        .tls_serialize_detached()
+        .map_err(|_| IdentityError::KeyPackageSerializationFailed)?;
+    validate_key_package_bytes(&bytes)?;
+    Ok(bytes)
 }
 
 /// Validates serialized KeyPackage bytes before they cross the relay boundary.

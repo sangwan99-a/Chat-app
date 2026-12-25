@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+use core::fmt;
+
 pub mod storage;
 pub mod identity;
 
@@ -29,6 +31,16 @@ pub struct MlsApplicationEnvelope {
     envelope_id: Vec<u8>,
     protocol_version: u16,
     serialized_message: Vec<u8>,
+}
+
+impl fmt::Debug for MlsApplicationEnvelope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MlsApplicationEnvelope")
+            .field("envelope_id", &"[opaque]")
+            .field("protocol_version", &self.protocol_version)
+            .field("serialized_message", &"[ciphertext]")
+            .finish()
+    }
 }
 
 impl MlsApplicationEnvelope {
@@ -109,6 +121,30 @@ mod tests {
         assert_eq!(envelope.envelope_id(), b"event-123");
         assert_eq!(envelope.protocol_version(), MLS_PROTOCOL_VERSION);
         assert_eq!(envelope.serialized_message(), message);
+    }
+
+    #[test]
+    fn application_envelope_debug_redacts_ids_and_ciphertext() {
+        let envelope = MlsApplicationEnvelope::new(
+            b"private-envelope-id".to_vec(),
+            MLS_PROTOCOL_VERSION,
+            b"secret-ciphertext".to_vec(),
+        ).unwrap();
+        let rendered = format!("{envelope:?}");
+        assert!(!rendered.contains("private-envelope-id"));
+        assert!(!rendered.contains("secret-ciphertext"));
+        assert!(rendered.contains("[opaque]"));
+        assert!(rendered.contains("[ciphertext]"));
+    }
+
+    #[test]
+    fn application_envelope_accepts_maximum_identifier_length() {
+        let envelope = MlsApplicationEnvelope::new(
+            vec![b'x'; MAX_ENVELOPE_ID_BYTES],
+            MLS_PROTOCOL_VERSION,
+            vec![1],
+        ).unwrap();
+        assert_eq!(envelope.envelope_id().len(), MAX_ENVELOPE_ID_BYTES);
     }
 
     #[test]

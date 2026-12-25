@@ -29,3 +29,11 @@ This file records what is implemented in the shared Rust crate and what remains 
 ## Release rule
 
 E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachment upload disabled. Never substitute plaintext messaging when the MLS engine is unavailable. Refer to docs/decisions/E2EE-PRODUCTION-RELEASE-GATES.md for the complete release checklist.
+
+
+## Shared Rust boundary hardening (2026-12-25)
+
+- Added redacted Debug output for opaque application envelopes so envelope IDs and serialized ciphertext are never formatted into logs by the standard Debug implementation.
+- Added a shared OpenMLS KeyPackage TLS serializer that enforces the same 24 KiB boundary before bytes are handed to the relay client.
+- Clarified the durable store contract: group state and replay marker must commit atomically, survive crashes together, enforce monotonic revisions, and authenticate stored state.
+- These changes remain protocol-boundary improvements. They do not implement platform key custody, production persistence, authenticated account/device credentials, or application message encryption.
