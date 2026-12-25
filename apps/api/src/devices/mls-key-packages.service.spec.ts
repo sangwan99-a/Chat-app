@@ -7,6 +7,7 @@ describe('MlsKeyPackagesService', () => {
     mlsKeyPackage: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
+      count: jest.fn(),
       findFirst: jest.fn(),
       updateMany: jest.fn(),
     },
@@ -24,6 +25,7 @@ describe('MlsKeyPackagesService', () => {
     tx.$queryRaw.mockResolvedValue([{ id: 'device-1' }]);
     tx.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
     tx.mlsKeyPackage.createMany.mockResolvedValue({ count: 1 });
+    tx.mlsKeyPackage.count.mockResolvedValue(0);
     prisma.mlsKeyPackage.findFirst.mockResolvedValue(null);
     prisma.mlsKeyPackage.findMany.mockResolvedValue([]);
     prisma.mlsKeyPackage.deleteMany.mockResolvedValue({ count: 0 });
@@ -74,6 +76,18 @@ describe('MlsKeyPackagesService', () => {
         serializedPackage: bytes,
       })],
     }));
+  });
+
+  it('caps unclaimed packages per device while holding the device lock', async () => {
+    tx.mlsKeyPackage.count.mockResolvedValue(95);
+    await expect(service.publish('user-1', 'installation-1', 'device-1', {
+      keyPackages: Array.from({ length: 6 }, (_, index) =>
+        Buffer.from(`package-${index}`).toString('base64')),
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.mlsKeyPackage.count).toHaveBeenCalledWith({
+      where: { deviceId: 'device-1', consumedAt: null, expiresAt: { gt: expect.any(Date) } },
+    });
+    expect(tx.mlsKeyPackage.createMany).not.toHaveBeenCalled();
   });
 
   it('rejects a package larger than the relay limit', async () => {
