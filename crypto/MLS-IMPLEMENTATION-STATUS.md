@@ -1,0 +1,31 @@
+# MLS implementation status
+
+This file records what is implemented in the shared Rust crate and what remains blocked. It is not a security certification.
+
+## Implemented primitives
+
+- OpenMLS 0.9.2 and support crates are pinned in the Rust workspace.
+- The initial profile is MLS 1.0 ciphersuite 0x0001: X25519/HKDF-SHA256, AES-128-GCM, SHA-256 and Ed25519.
+- A bounded identity helper creates a local Ed25519 signer and BasicCredential.
+- A KeyPackage builder uses the same ciphersuite and credential.
+- A local group factory creates an epoch-zero in-memory group.
+- KeyPackage relay bytes have a non-empty 24 KiB validation boundary.
+- The integration test contains a two-provider Welcome/join and application-message round trip.
+- A state-store trait describes revisioned state commits and replay-marker semantics; its in-memory implementation is test-only.
+
+## Not implemented
+
+- The BasicCredential identity is not an authenticated account/device credential.
+- Server attestation, proof-of-possession and pinned trust roots are absent.
+- There is no production key-package publication/claim adapter from Rust.
+- There is no exported C ABI or WebAssembly API.
+- There is no platform secure-key provider or encrypted durable MLS state store.
+- The group factory does not save or restore group state.
+- Application-message encryption/decryption is not exposed through a production adapter.
+- MLS Commit/Welcome relay orchestration and multi-device lifecycle are incomplete.
+- Encrypted attachment key wrapping and ciphertext transfer are not integrated.
+- No six-platform build/interoperability matrix or independent security review has passed.
+
+## Release rule
+
+E2EE_PRODUCTION_READY must remain false. Keep the composer and encrypted attachment upload disabled. Never substitute plaintext messaging when the MLS engine is unavailable. Refer to docs/decisions/E2EE-PRODUCTION-RELEASE-GATES.md for the complete release checklist.
