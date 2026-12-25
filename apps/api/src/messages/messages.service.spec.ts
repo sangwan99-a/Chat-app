@@ -176,6 +176,19 @@ describe('MessagesService', () => {
     expect(prisma.outboxEvent.create).not.toHaveBeenCalled();
   });
 
+  it('advances the private read cursor when loading the latest visible page', async () => {
+    const createdAt = new Date('2026-12-25T10:00:00.000Z');
+    prisma.message.findMany.mockResolvedValue([
+      { id: 'message-1', senderId: userId, kind: 'TEXT', ciphertext: Buffer.alloc(0),
+        content: 'Sent by me', protocolVersion: 0, createdAt, deletedAt: null,
+        receipts: [], reactions: [], pinnedAt: null, pinnedById: null },
+    ]);
+
+    await service.list(userId, conversationId);
+
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+  });
+
   describe('deleteMessage', () => {
     it('allows only the author to delete a message', async () => {
       prisma.message.findFirst.mockResolvedValue({

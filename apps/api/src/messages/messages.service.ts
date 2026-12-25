@@ -451,6 +451,18 @@ export class MessagesService {
     });
     const hasMore = messages.length > 50;
     const page = hasMore ? messages.slice(0, 50) : messages;
+    if (!before) {
+      // Opening/synchronizing the latest page advances the private read cursor
+      // even when the newest visible messages were sent by this user or public
+      // read receipts are disabled. Older-page pagination never moves it.
+      const newestVisible = page.find((message) => message.deletedAt === null);
+      if (newestVisible) {
+        await this.prisma.$executeRaw`UPDATE "Membership"
+          SET "lastReadAt" = GREATEST(COALESCE("lastReadAt", "joinedAt"), ${newestVisible.createdAt})
+          WHERE "conversationId" = ${conversationId}::uuid
+            AND "userId" = ${userId}::uuid AND "leftAt" IS NULL`;
+      }
+    }
     return {
       messages: page.map((message) => {
         const { ciphertext, content, ...metadata } = message;
