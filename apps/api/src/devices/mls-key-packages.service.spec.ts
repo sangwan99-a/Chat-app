@@ -1,4 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, GoneException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, GoneException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
+
+const packageHash = (value: string) => createHash('sha256').update(Buffer.from(value)).digest('hex');
 import { MlsKeyPackagesService } from './mls-key-packages.service';
 
 describe('MlsKeyPackagesService', () => {
@@ -129,12 +132,12 @@ describe('MlsKeyPackagesService', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         id: 'package-1', deviceId: 'peer-device',
-        packageHash: 'e'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
       })
       .mockResolvedValueOnce({
         id: 'package-2', deviceId: 'other-device',
-        packageHash: 'f'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
         expiresAt: new Date(Date.now() + 60_000),
         device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
@@ -153,12 +156,12 @@ describe('MlsKeyPackagesService', () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({
         id: 'package-1', deviceId: 'peer-device',
-        packageHash: 'e'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
       })
       .mockResolvedValueOnce({
         id: 'package-2', deviceId: 'other-device',
-        packageHash: 'f'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
         device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
       });
@@ -174,7 +177,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: 'a'.repeat(64),
+      packageHash: packageHash('opaque-public-package'),
       serializedPackage: Buffer.from('opaque-public-package'),
     });
     tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 1 });
@@ -199,7 +202,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: '8'.repeat(64),
+      packageHash: packageHash('opaque-public-package'),
       serializedPackage: Buffer.from('opaque-public-package'),
     });
     tx.$queryRaw.mockResolvedValueOnce([]);
@@ -213,7 +216,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: 'b'.repeat(64),
+      packageHash: packageHash('package'),
       serializedPackage: Buffer.from('package'),
     });
     tx.mlsKeyPackage.updateMany.mockResolvedValue({ count: 0 });
@@ -231,7 +234,7 @@ describe('MlsKeyPackagesService', () => {
       .mockResolvedValueOnce({
         id: 'package-1',
         deviceId: 'peer-device',
-        packageHash: '9'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
         device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
       });
@@ -249,13 +252,13 @@ describe('MlsKeyPackagesService', () => {
       .mockResolvedValueOnce({
         id: 'package-1',
         deviceId: 'peer-device',
-        packageHash: 'e'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
       })
       .mockResolvedValueOnce({
         id: 'package-1',
         deviceId: 'peer-device',
-        packageHash: 'e'.repeat(64),
+        packageHash: packageHash('opaque-public-package'),
         serializedPackage: Buffer.from('opaque-public-package'),
         device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
       });
@@ -271,7 +274,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: 'c'.repeat(64),
+      packageHash: packageHash('opaque-public-package'),
       serializedPackage: Buffer.from('opaque-public-package'),
       device: { userId: 'peer-user' },
     });
@@ -282,12 +285,26 @@ describe('MlsKeyPackagesService', () => {
   });
 
 
+  it('fails closed when a stored KeyPackage hash no longer matches its bytes', async () => {
+    prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
+    tx.mlsKeyPackage.findFirst.mockResolvedValue({
+      id: 'package-corrupt',
+      deviceId: 'peer-device',
+      packageHash: '0'.repeat(64),
+      serializedPackage: Buffer.from('opaque-public-package'),
+      expiresAt: new Date(Date.now() + 60_000),
+      device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
+    });
+    await expect(service.claimForUser('peer', 'requester-1', 'claim_corrupt_01'))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
   it('does not return an expired KeyPackage when recovering a lost claim response', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'peer-user' });
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-expired',
       deviceId: 'peer-device',
-      packageHash: '1'.repeat(64),
+      packageHash: packageHash('expired-package'),
       serializedPackage: Buffer.from('expired-package'),
       expiresAt: new Date(Date.now() - 1),
       device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: null } },
@@ -302,7 +319,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: 'f'.repeat(64),
+      packageHash: packageHash('opaque-public-package'),
       serializedPackage: Buffer.from('opaque-public-package'),
       device: { userId: 'peer-user', revokedAt: new Date(), installation: { revokedAt: null } },
     });
@@ -316,7 +333,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: '7'.repeat(64),
+      packageHash: packageHash('opaque-public-package'),
       serializedPackage: Buffer.from('opaque-public-package'),
       device: { userId: 'peer-user', revokedAt: null, installation: { revokedAt: new Date() } },
     });
@@ -329,7 +346,7 @@ describe('MlsKeyPackagesService', () => {
     tx.mlsKeyPackage.findFirst.mockResolvedValue({
       id: 'package-1',
       deviceId: 'peer-device',
-      packageHash: 'd'.repeat(64),
+      packageHash: packageHash('opaque-public-package'),
       serializedPackage: Buffer.from('opaque-public-package'),
       device: { userId: 'peer-user' },
     });
