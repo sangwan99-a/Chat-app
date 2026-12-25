@@ -79,7 +79,32 @@ void main() {
       expect(value.serverAttestation, [3, 4]);
     });
 
-    test('rejects unsafe identifiers and missing attestation', () {
+
+    test('rejects credential expiry outside supported epoch range', () {
+      expect(
+        () => MlsDeviceCredential(
+          accountId: 'account_1',
+          deviceId: 'device_1',
+          credentialVersion: 1,
+          mlsCredential: Uint8List.fromList([1]),
+          serverAttestation: Uint8List.fromList([2]),
+          expiresAtEpochSeconds: 0,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => MlsDeviceCredential(
+          accountId: 'account_1',
+          deviceId: 'device_1',
+          credentialVersion: 1,
+          mlsCredential: Uint8List.fromList([1]),
+          serverAttestation: Uint8List.fromList([2]),
+          expiresAtEpochSeconds: 253402300800,
+        ),
+        throwsArgumentError,
+      );
+    });
+\n    test('rejects unsafe identifiers and missing attestation', () {
       expect(
         () => MlsDeviceCredential(
           accountId: '../account',
@@ -119,7 +144,18 @@ void main() {
     expect(snapshot.serializedState, [7, 8]);
   });
 
-  group('MlsKeyPackageClaim', () {
+
+  test('rejects an MLS group snapshot larger than 16 MiB', () {
+    expect(
+      () => MlsGroupSnapshot(
+        groupId: Uint8List.fromList([1]),
+        revision: 0,
+        serializedState: Uint8List((16 * 1024 * 1024) + 1),
+      ),
+      throwsArgumentError,
+    );
+  });
+\n  group('MlsKeyPackageClaim', () {
     test('accepts only canonical bytes with a matching SHA-256 digest', () {
       final bytes = <int>[1, 2, 3];
       final claim = MlsKeyPackageClaim.fromJson({
@@ -287,7 +323,34 @@ void main() {
       ), throwsArgumentError);
     });
 
-    test('requires next cursor to match the final returned event', () {
+
+    test('rejects invalid timestamps and negative MLS epochs', () {
+      expect(
+        () => MlsRelayEvent.fromJson({
+          ...eventJson(),
+          'createdAt': 'not-a-timestamp',
+        }),
+        throwsFormatException,
+      );
+      expect(
+        () => MlsRelayEvent.fromJson({
+          ...eventJson(),
+          'epoch': -1,
+        }),
+        throwsFormatException,
+      );
+    });
+
+    test('rejects a cursor on an empty event page', () {
+      expect(
+        () => MlsRelayEventPage(
+          events: const [],
+          nextCursor: '00000000-0000-4000-8000-000000000001',
+        ),
+        throwsArgumentError,
+      );
+    });
+\n    test('requires next cursor to match the final returned event', () {
       final event = MlsRelayEvent.fromJson(eventJson());
       expect(() => MlsRelayEventPage(
         events: [event],
