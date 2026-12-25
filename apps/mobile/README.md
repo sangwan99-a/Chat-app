@@ -10,7 +10,7 @@ flutter pub get
 flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:3000/api/v1
 ```
 
-For the Android emulator use `http://10.0.2.2:3000/api/v1`. For a physical device use the development machine's LAN IP and allow the API port. Web builds require an API origin allowed by backend `CORS_ORIGINS`.
+For the Android emulator use `http://10.0.2.2:3000/api/v1`. For a physical device use the development machine's LAN IP and allow the API port. If you use file sharing from an Android emulator or physical device, set `S3_ENDPOINT` to a host/LAN address reachable by that device (for example `http://10.0.2.2:9000` for the Android emulator, or the machine's LAN IP for a phone). Web builds require an API origin allowed by backend `CORS_ORIGINS`.
 
 ## Implemented
 

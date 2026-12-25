@@ -619,7 +619,7 @@ class ChatApi {
       throw const ChatApiException('Attachment size is invalid.');
     }
     final uri = Uri.tryParse(uploadUrl);
-    if (uri == null || !(uri.scheme == 'https' || uri.host == 'localhost' || uri.host == 'minio')) {
+    if (uri == null || !_isAllowedAttachmentUrl(uri)) {
       throw const ChatApiException('The attachment upload URL is not HTTPS or a local development URL.');
     }
     try {
@@ -680,6 +680,16 @@ class ChatApi {
   }) async {
     await _request('DELETE',
       '/conversations/${Uri.encodeComponent(conversationId)}/attachments/${Uri.encodeComponent(attachmentId)}');
+  }
+
+  bool _isAllowedAttachmentUrl(Uri uri) {
+    if (uri.scheme == 'https') return true;
+    if (uri.scheme != 'http') return false;
+    final host = uri.host.toLowerCase();
+    return host == 'localhost' || host == '127.0.0.1' || host == '::1' ||
+        host == 'minio' || host == '10.0.2.2' ||
+        host.startsWith('10.') || host.startsWith('192.168.') ||
+        RegExp(r'^172\\.(1[6-9]|2[0-9]|3[01])\\.').hasMatch(host);
   }
 
   String _messagePath(String conversationId, {String? messageId, String? action}) {
