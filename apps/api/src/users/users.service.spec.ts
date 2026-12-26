@@ -12,6 +12,7 @@ describe('UsersService', () => {
       clientInstallation: { findMany: jest.fn().mockResolvedValue([]) },
       device: { findMany: jest.fn().mockResolvedValue([]) },
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'me' }, { id: 'alice-id' }]),
       $transaction: jest.fn(async (callback: (tx: any) => unknown) => callback(prisma)) };
     service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
   });
