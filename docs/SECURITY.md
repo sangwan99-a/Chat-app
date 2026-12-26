@@ -40,6 +40,7 @@ Do not describe the MVP as E2EE, zero-knowledge, or inaccessible to the server. 
 - Production deployments must terminate TLS at a trusted ingress and use HTTPS/WSS. Do not expose development HTTP endpoints to the public internet.
 - Set unique high-entropy secrets per environment; never commit .env files, production credentials, signing keys, or real user data.
 - Production startup requires an explicit PostgreSQL `DATABASE_URL` with a non-example password; the local Compose default (`chat_dev_password`) and common placeholder passwords are rejected before Nest opens database providers.
+- Production startup also requires an authenticated Redis URL (`redis://` or `rediss://`) with a unique, non-example password. Unauthenticated local Redis defaults are development-only; keep Redis on a private network and prefer `rediss://` when traffic crosses an untrusted network.
 - Restrict CORS to explicitly trusted production origins. Startup rejects wildcard/malformed origins, requires HTTPS origins in production, validates the API port, and refuses missing/example JWT secrets (including local-only secrets in production).
 - API responses set no-store caching, MIME-sniffing, framing, referrer, and browser-permission protections; HSTS must be configured at the TLS ingress.
 - Keep PostgreSQL, Redis, and MinIO on private networks. Expose only the API and the required client-facing signed-URL endpoint.

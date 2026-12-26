@@ -69,6 +69,33 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     }
   }
 
+  // Redis backs shared throttles, presence and cross-replica session revocation.
+  // Do not allow production to silently connect to an unauthenticated local Redis.
+  if (production) {
+    const rawRedisUrl = env.REDIS_URL;
+    if (!rawRedisUrl) {
+      throw new Error('Production requires an explicit authenticated REDIS_URL.');
+    }
+    let redis: URL;
+    try {
+      redis = new URL(rawRedisUrl);
+    } catch {
+      throw new Error('Production REDIS_URL must be a valid Redis connection URL.');
+    }
+    let redisPassword = '';
+    try {
+      redisPassword = decodeURIComponent(redis.password);
+    } catch {
+      throw new Error('Production REDIS_URL contains an invalid encoded password.');
+    }
+    const weakRedisPasswords = new Set(['redis', 'password', 'changeme', 'replace-with', 'local-only']);
+    if (!['redis:', 'rediss:'].includes(redis.protocol) || !redis.hostname ||
+      !redisPassword || weakRedisPasswords.has(redisPassword.toLowerCase()) ||
+      /replace-with|local-only|change-me/i.test(redisPassword)) {
+      throw new Error('Production REDIS_URL must use Redis with a unique, non-example password.');
+    }
+  }
+
   // Production file transfer must never sign client URLs to a plaintext endpoint
   // or use the well-known local MinIO credentials.
   if (production && env.ATTACHMENTS_ENABLED === 'true') {
