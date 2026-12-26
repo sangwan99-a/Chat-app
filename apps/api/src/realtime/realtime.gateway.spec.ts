@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { realtimeCorsOrigins, RealtimeGateway } from './realtime.gateway';
+import { isRealtimeCorsOriginAllowed, realtimeCorsOrigins, RealtimeGateway } from './realtime.gateway';
 
 describe('realtimeCorsOrigins', () => {
   it('normalizes configured origins like runtime CORS validation', () => {
@@ -20,6 +20,17 @@ describe('realtimeCorsOrigins', () => {
       'http://localhost:5173',
       'http://localhost:3000',
     ]);
+  });
+
+  it('evaluates the configured allowlist at request time for deployed origins', () => {
+    const env = { CORS_ORIGINS: ' https://chat.example/ , https://admin.example ' } as NodeJS.ProcessEnv;
+    expect(isRealtimeCorsOriginAllowed('https://chat.example', env)).toBe(true);
+    expect(isRealtimeCorsOriginAllowed('https://admin.example', env)).toBe(true);
+    expect(isRealtimeCorsOriginAllowed('http://localhost:5173', env)).toBe(false);
+  });
+
+  it('allows clients without an Origin header without treating CORS as authentication', () => {
+    expect(isRealtimeCorsOriginAllowed(undefined, { CORS_ORIGINS: 'https://chat.example' } as NodeJS.ProcessEnv)).toBe(true);
   });
 });
 

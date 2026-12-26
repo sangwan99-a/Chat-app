@@ -20,10 +20,9 @@ import { PrismaService } from '../database/prisma.service';
 const MAX_JOINED_CONVERSATION_ROOMS_PER_SOCKET = 50;
 
 /**
- * Socket.IO reads CORS options when this gateway class is evaluated, before
- * Nest injects the validated runtime config. Normalize origins here too so a
- * trailing slash/whitespace cannot make socket handshakes disagree with HTTP.
- * Invalid values remain unchanged; runtime config rejects them at startup.
+ * Normalize origins like the HTTP runtime config. The allowlist itself is
+ * evaluated by the Socket.IO CORS callback at handshake time, after main.ts
+ * has loaded .env; invalid values remain unchanged and fail startup validation.
  */
 export function realtimeCorsOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
   return (env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:3000')
@@ -39,12 +38,23 @@ export function realtimeCorsOrigins(env: NodeJS.ProcessEnv = process.env): strin
     });
 }
 
+/** Evaluate the allowlist at handshake time, after dotenv has loaded in main.ts. */
+export function isRealtimeCorsOriginAllowed(
+  origin: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  // Native clients and non-browser clients may omit Origin; CORS is not auth.
+  return origin === undefined || realtimeCorsOrigins(env).includes(origin);
+}
+
 type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: string; did?: string };
 
 @WebSocketGateway({
   namespace: '/realtime',
   cors: {
-    origin: realtimeCorsOrigins(),
+    origin: (origin, callback) => {
+      callback(null, isRealtimeCorsOriginAllowed(origin));
+    },
     credentials: true,
   },
 })
