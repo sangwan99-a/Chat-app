@@ -266,6 +266,42 @@ class _ConversationsPageState extends State<ConversationsPage> {
     }
   }
 
+  Future<void> _showPrivacyNotice() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Your privacy in Chat'),
+        content: const SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('Messages are not end-to-end encrypted. Message text and file contents are sent to and stored by the Chat server so the service can deliver and display them.'),
+              SizedBox(height: 12),
+              Text('Who can access content?'),
+              SizedBox(height: 4),
+              Text('Conversation members can see messages shared with them. The server operator and anyone with authorized access to the server or its backups may also be able to access stored content. Use a deployment you trust.'),
+              SizedBox(height: 12),
+              Text('Files and account data'),
+              SizedBox(height: 4),
+              Text('Attachments are stored in private object storage. The API issues short-lived upload and download links after checking your account and conversation access. Account exports include message content and private conversation metadata.'),
+              SizedBox(height: 12),
+              Text('Connection security'),
+              SizedBox(height: 4),
+              Text('Use Chat only through a deployment configured with HTTPS. Transport encryption protects data in transit, but it does not make server-stored messages end-to-end encrypted.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _managePrivacy() async {
     if (_profileBusy) return;
     setState(() => _profileBusy = true);
@@ -953,7 +989,7 @@ class _ConversationsPageState extends State<ConversationsPage> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Chat', style: TextStyle(fontWeight: FontWeight.w800)),
-        actions: [IconButton(tooltip: 'Privacy settings', icon: const Icon(Icons.privacy_tip_outlined), onPressed: _profileBusy ? null : _managePrivacy),
+        actions: [IconButton(tooltip: 'How Chat handles your data', icon: const Icon(Icons.info_outline_rounded), onPressed: _showPrivacyNotice), IconButton(tooltip: 'Privacy settings', icon: const Icon(Icons.privacy_tip_outlined), onPressed: _profileBusy ? null : _managePrivacy),
           IconButton(tooltip: 'Export account data', icon: const Icon(Icons.download_rounded), onPressed: _profileBusy ? null : _exportAccountData),
           IconButton(tooltip: 'Edit profile', icon: const Icon(Icons.account_circle_outlined), onPressed: _profileBusy ? null : _editProfile),
           IconButton(tooltip: 'Change password', icon: const Icon(Icons.lock_reset_rounded), onPressed: _profileBusy ? null : _changePassword),

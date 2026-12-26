@@ -39,6 +39,10 @@ The project follows a zero-cost, no-new-account rule: no paid services, required
 
 The local setup scripts generate the missing Flutter platform runners and wait for healthy local services before migrations/tests. See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for prerequisites and local setup, [docs/DOCKER-DEPLOYMENT.md](docs/DOCKER-DEPLOYMENT.md) for the full containerized backend, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system design. The file-transfer setup and behavior are in [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md). The current security model is documented in [docs/SECURITY.md](docs/SECURITY.md), and implementation versus release-validation status is tracked in [docs/MVP-RELEASE-CHECKLIST.md](docs/MVP-RELEASE-CHECKLIST.md).
 
+## Privacy notice
+
+The in-app privacy notice and [docs/PRIVACY-NOTICE.md](docs/PRIVACY-NOTICE.md) explain that message and file contents are server-readable, how private attachment storage and account exports work, and why deployments must use HTTPS. This MVP does not provide end-to-end encryption.
+
 ## Security
 
 Report security issues privately to the repository maintainers. Never commit secrets, signing keys, production credentials, or real user data.

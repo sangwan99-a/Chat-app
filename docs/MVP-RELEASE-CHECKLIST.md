@@ -23,6 +23,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] API JSON request bodies are capped at 768 KiB (enough for the maximum valid 20-package MLS publication batch); API responses are private/no-store and include anti-sniffing, frame-denial, restrictive permissions, and data-only Content Security Policy headers. File bytes bypass the API and use the private object-storage transfer path.
 - [x] API DTOs reject whitespace-only messages, edits, profile names, search queries, auth identifiers (trimmed and case-normalized for login and throttling), installation/device labels, and conversation/group titles; participant arrays validate each username and enforce uniqueness/size limits. User search enforces its 32-character bound at the service boundary, and block/unblock paths normalize and validate usernames before database access.
 - [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
+- [x] In-app privacy notice explains server-readable messages and files, server-operator access, private object storage, account exports, and the need for HTTPS.
 
 ## Explicitly not in this MVP
 
