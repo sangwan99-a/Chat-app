@@ -19,15 +19,32 @@ import { PrismaService } from '../database/prisma.service';
 
 const MAX_JOINED_CONVERSATION_ROOMS_PER_SOCKET = 50;
 
+/**
+ * Socket.IO reads CORS options when this gateway class is evaluated, before
+ * Nest injects the validated runtime config. Normalize origins here too so a
+ * trailing slash/whitespace cannot make socket handshakes disagree with HTTP.
+ * Invalid values remain unchanged; runtime config rejects them at startup.
+ */
+export function realtimeCorsOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  return (env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:3000')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean)
+    .map((origin) => {
+      try {
+        return new URL(origin).origin;
+      } catch {
+        return origin;
+      }
+    });
+}
+
 type AccessPayload = { sub?: string; username?: string; typ?: string; sid?: string; did?: string };
 
 @WebSocketGateway({
   namespace: '/realtime',
   cors: {
-    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://localhost:3000')
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean),
+    origin: realtimeCorsOrigins(),
     credentials: true,
   },
 })

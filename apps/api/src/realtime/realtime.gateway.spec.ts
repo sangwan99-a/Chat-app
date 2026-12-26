@@ -3,7 +3,25 @@ import { JwtService } from '@nestjs/jwt';
 import type { Socket } from 'socket.io';
 import { PrismaService } from '../database/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { RealtimeGateway } from './realtime.gateway';
+import { realtimeCorsOrigins, RealtimeGateway } from './realtime.gateway';
+
+describe('realtimeCorsOrigins', () => {
+  it('normalizes configured origins like runtime CORS validation', () => {
+    expect(realtimeCorsOrigins({
+      CORS_ORIGINS: ' https://chat.example/ , http://localhost:5173/ ',
+    } as NodeJS.ProcessEnv)).toEqual([
+      'https://chat.example',
+      'http://localhost:5173',
+    ]);
+  });
+
+  it('uses explicit localhost defaults in development', () => {
+    expect(realtimeCorsOrigins({} as NodeJS.ProcessEnv)).toEqual([
+      'http://localhost:5173',
+      'http://localhost:3000',
+    ]);
+  });
+});
 
 describe('RealtimeGateway', () => {
   const userId = '00000000-0000-4000-8000-000000000001';
