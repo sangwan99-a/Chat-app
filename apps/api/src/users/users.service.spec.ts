@@ -12,13 +12,7 @@ describe('UsersService', () => {
       clientInstallation: { findMany: jest.fn().mockResolvedValue([]) },
       device: { findMany: jest.fn().mockResolvedValue([]) },
       userBlock: { upsert: jest.fn(), deleteMany: jest.fn().mockResolvedValue({ count: 0 }), findMany: jest.fn().mockResolvedValue([]) },
-      $transaction: jest.fn(async (callback: (tx: any) => unknown) => callback({
-        $queryRaw: jest.fn().mockResolvedValue([{ id: 'me' }, { id: 'alice-id' }]),
-        userBlock: {
-          upsert: prisma.userBlock.upsert,
-          deleteMany: prisma.userBlock.deleteMany,
-        },
-      })) };
+      $transaction: jest.fn(async (callback: (tx: any) => unknown) => callback(prisma)) };
     service = new UsersService(prisma, { refreshUserPresence: jest.fn().mockResolvedValue(undefined) } as any);
   });
 
@@ -32,6 +26,9 @@ describe('UsersService', () => {
       { id: 'deleted-legacy', createdAt: new Date('2026-12-04T10:00:00.000Z'), deletedAt: new Date('2026-12-04T11:00:00.000Z'), ciphertext: Buffer.from('deleted-legacy-payload'), content: null, protocolVersion: 1, receipts: [], reactions: [] },
     ]);
     const result = await service.exportMyData('me');
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: 'RepeatableRead', maxWait: 5000, timeout: 15000,
+    });
     expect(result.account).not.toHaveProperty('passwordHash');
     expect(result.memberships[0].pinnedAt).toEqual(new Date(1));
     expect(result).not.toHaveProperty('refreshSessions');
@@ -217,6 +214,9 @@ describe('UsersService', () => {
     }]);
 
     await service.exportMyData('me');
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: 'RepeatableRead', maxWait: 5000, timeout: 15000,
+    });
 
     const expectedWindow = {
       conversationId: 'conversation-1',
