@@ -6,7 +6,7 @@ This checklist separates repository implementation from release evidence. A chec
 
 - [x] Account registration and sign-in with Argon2id password hashing.
 - [x] Shared per-normalized-identifier/client-IP login throttling and per-IP registration throttling across API replicas; both fail closed if Redis protection is unavailable.
-- [x] Short-lived access tokens and rotating refresh sessions.
+- [x] Short-lived access tokens and rotating refresh sessions, with individual and bulk remote installation revocation that also revokes associated sessions and cryptographic device registrations.
 - [x] Flutter sign-out waits for an in-flight refresh rotation before revoking the current refresh session; concurrent sign-out callers share completion and realtime token retrieval rechecks sign-out state.
 - [x] Direct and group conversations with membership/role enforcement.
 - [x] Server-readable text message send and history APIs.

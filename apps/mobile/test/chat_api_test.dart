@@ -92,6 +92,31 @@ void main() {
     api.dispose();
   });
 
+  test('revoking other installations uses the authenticated bulk endpoint', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((request) async {
+      expect(request.method, 'POST');
+      expect(request.url.path, '/api/v1/installations/revoke-others');
+      expect(request.headers['Authorization'], 'Bearer access-token');
+      return jsonResponse(200, {'revoked': true, 'installationsRevoked': 3});
+    });
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    expect(await api.revokeOtherInstallations(), 3);
+    api.dispose();
+  });
+
+  test('rejects malformed bulk installation revocation responses', () async {
+    final store = MemoryTokenStore()..token = 'access-token';
+    final client = MockClient((_) async => jsonResponse(200, {'installationsRevoked': -1}));
+    final api = ChatApi(client: client, tokenStore: store,
+      baseUrl: 'https://chat.example/api/v1');
+
+    await expectLater(api.revokeOtherInstallations(), throwsA(isA<ChatApiException>()));
+    api.dispose();
+  });
+
   test('blocked user list, block and unblock use authenticated endpoints', () async {
     final store = MemoryTokenStore()..token = 'access-token';
     final client = MockClient((request) async {

@@ -133,6 +133,15 @@ class ChatApi {
     return items is List ? items.whereType<Map<String, dynamic>>().toList() : const [];
   }
 
+  Future<int> revokeOtherInstallations() async {
+    final result = await _request('POST', '/installations/revoke-others');
+    final count = result['installationsRevoked'];
+    if (count is! int || count < 0) {
+      throw const ChatApiException('The server returned an invalid revocation result.');
+    }
+    return count;
+  }
+
   Future<void> revokeInstallation(String installationId) async {
     await _request('DELETE', '/installations/${Uri.encodeComponent(installationId)}');
   }

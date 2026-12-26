@@ -54,6 +54,12 @@ export class DevicesController {
     return this.devices.listInstallations(user.id);
   }
 
+  @Post('installations/revoke-others')
+  @Throttle({ default: { limit: 2, ttl: 60_000 } })
+  revokeOtherInstallations(@CurrentUser() user: AuthenticatedUser) {
+    return this.devices.revokeOtherInstallations(user.id, user.installationId);
+  }
+
   @Delete('installations/:installationId')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   revokeInstallation(

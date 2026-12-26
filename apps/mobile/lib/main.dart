@@ -1119,6 +1119,7 @@ class InstallationsPage extends StatefulWidget {
 class _InstallationsPageState extends State<InstallationsPage> {
   late Future<List<Map<String, dynamic>>> _installations;
   late Future<String> _currentId;
+  bool _revoking = false;
 
   @override
   void initState() {
@@ -1133,10 +1134,44 @@ class _InstallationsPageState extends State<InstallationsPage> {
     await next;
   }
 
+  Future<void> _revokeOtherInstallations() async {
+    if (_revoking) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out other devices?'),
+        content: const Text('Every other active installation will be signed out and its sessions and cryptographic device keys revoked. This device will stay signed in.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sign out others')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _revoking = true);
+    try {
+      final count = await widget.api.revokeOtherInstallations();
+      await _refresh();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(count == 0
+          ? 'No other active installations were found.'
+          : 'Signed out $count other ${count == 1 ? 'installation' : 'installations'}.')));
+    } on ChatApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _revoking = false);
+    }
+  }
+
   Future<void> _revoke(Map<String, dynamic> item) async {
+    if (_revoking) return;
     final id = item['id'] as String?;
     if (id == null) return;
     final label = item['label'] as String? ?? 'This installation';
+    setState(() => _revoking = true);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -1150,7 +1185,7 @@ class _InstallationsPageState extends State<InstallationsPage> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (confirmed != true || !mounted) { if (mounted) setState(() => _revoking = false); return; }
     try {
       await widget.api.revokeInstallation(id);
       await _refresh();
@@ -1159,6 +1194,8 @@ class _InstallationsPageState extends State<InstallationsPage> {
     } on ChatApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.message)));
+    } finally {
+      if (mounted) setState(() => _revoking = false);
     }
   }
 
@@ -1200,6 +1237,14 @@ class _InstallationsPageState extends State<InstallationsPage> {
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant)),
                 const SizedBox(height: 18),
+                SizedBox(width: double.infinity, child: OutlinedButton.icon(
+                  onPressed: _revoking ? null : _revokeOtherInstallations,
+                  icon: _revoking
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.logout_rounded),
+                  label: const Text('Sign out other devices'),
+                )),
+                const SizedBox(height: 8),
                 for (final item in items) ...[
                   Card(
                     child: ListTile(
@@ -1217,7 +1262,7 @@ class _InstallationsPageState extends State<InstallationsPage> {
                         : IconButton(
                             tooltip: 'Revoke installation',
                             color: theme.colorScheme.error,
-                            onPressed: () => _revoke(item),
+                            onPressed: _revoking ? null : () => _revoke(item),
                             icon: const Icon(Icons.remove_circle_outline_rounded)),
                     ),
                   ),

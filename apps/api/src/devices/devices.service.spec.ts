@@ -731,4 +731,91 @@ describe('DevicesService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('revokes every other active installation, its sessions and devices, but preserves the current installation', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      clientInstallation: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'old-installation-1' }, { id: 'old-installation-2' }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 3 }) },
+      device: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'device-1' }, { id: 'device-2' }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
+      user: { update: jest.fn().mockResolvedValue({}) },
+      oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 5 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.revokeOtherInstallations('user-1', 'current-installation'))
+      .resolves.toEqual({ revoked: true, installationsRevoked: 2 });
+
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.clientInstallation.findMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', revokedAt: null, id: { not: 'current-installation' } },
+      select: { id: true },
+    });
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', id: { in: ['old-installation-1', 'old-installation-2'] }, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.refreshSession.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', installationId: { in: ['old-installation-1', 'old-installation-2'] }, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.device.updateMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', installationId: { in: ['old-installation-1', 'old-installation-2'] }, revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' }, data: { deviceRosterVersion: { increment: 1 } },
+    });
+    expect(tx.oneTimePreKey.deleteMany).toHaveBeenCalledWith({
+      where: { deviceId: { in: ['device-1', 'device-2'] } },
+    });
+    expect(redis.publishInstallationRevoked).toHaveBeenNthCalledWith(1, 'user-1', 'old-installation-1');
+    expect(redis.publishInstallationRevoked).toHaveBeenNthCalledWith(2, 'user-1', 'old-installation-2');
+  });
+
+  it('does not change the device roster or publish events when there are no other installations', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      clientInstallation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
+      refreshSession: { updateMany: jest.fn() },
+      device: { findMany: jest.fn(), updateMany: jest.fn() },
+      user: { update: jest.fn() },
+      oneTimePreKey: { deleteMany: jest.fn() },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+
+    await expect(service.revokeOtherInstallations('user-1', 'current-installation'))
+      .resolves.toEqual({ revoked: true, installationsRevoked: 0 });
+
+    expect(tx.clientInstallation.updateMany).not.toHaveBeenCalled();
+    expect(tx.refreshSession.updateMany).not.toHaveBeenCalled();
+    expect(tx.device.findMany).not.toHaveBeenCalled();
+    expect(tx.user.update).not.toHaveBeenCalled();
+    expect(redis.publishInstallationRevoked).not.toHaveBeenCalled();
+  });
+
+  it('keeps bulk revocation committed when an individual Redis notification fails', async () => {
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'user-1' }]),
+      clientInstallation: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'old-installation' }]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      refreshSession: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      device: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      user: { update: jest.fn() },
+      oneTimePreKey: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    };
+    prisma.$transaction.mockImplementation((callback: (transaction: typeof tx) => unknown) => callback(tx));
+    redis.publishInstallationRevoked.mockRejectedValue(new Error('Redis unavailable'));
+
+    await expect(service.revokeOtherInstallations('user-1', 'current-installation'))
+      .resolves.toEqual({ revoked: true, installationsRevoked: 1 });
+    expect(tx.clientInstallation.updateMany).toHaveBeenCalledTimes(1);
+  });
 });

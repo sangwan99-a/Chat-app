@@ -271,6 +271,59 @@ export class DevicesService {
     return { revoked: true, installationSessionsRevoked: true };
   }
 
+  async revokeOtherInstallations(userId: string, currentInstallationId: string) {
+    const now = new Date();
+    const revokedInstallationIds = await this.prisma.$transaction(async (tx) => {
+      // Serialize the bulk operation with login, refresh, and individual
+      // installation revocation using the account-first lock order.
+      await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      const otherInstallations = await tx.clientInstallation.findMany({
+        where: { userId, revokedAt: null, id: { not: currentInstallationId } },
+        select: { id: true },
+      });
+      const installationIds = otherInstallations.map((item) => item.id);
+      if (installationIds.length === 0) return [];
+
+      await tx.clientInstallation.updateMany({
+        where: { userId, id: { in: installationIds }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.refreshSession.updateMany({
+        where: { userId, installationId: { in: installationIds }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      const devices = await tx.device.findMany({
+        where: { userId, installationId: { in: installationIds }, revokedAt: null },
+        select: { id: true },
+      });
+      await tx.device.updateMany({
+        where: { userId, installationId: { in: installationIds }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      if (devices.length > 0) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { deviceRosterVersion: { increment: 1 } },
+        });
+      }
+      await tx.oneTimePreKey.deleteMany({
+        where: { deviceId: { in: devices.map((device) => device.id) } },
+      });
+      return installationIds;
+    });
+
+    // The database revocation is authoritative. Publish only after commit;
+    // each API replica disconnects its sockets for the affected installations.
+    for (const installationId of revokedInstallationIds) {
+      try {
+        await this.redis.publishInstallationRevoked(userId, installationId);
+      } catch (error) {
+        this.logger.warn(`Bulk installation revocation event could not be published: ${error instanceof Error ? error.message : 'unknown error'}`);
+      }
+    }
+    return { revoked: true, installationsRevoked: revokedInstallationIds.length };
+  }
+
   private normalizeLookupUsername(rawUsername: unknown): string {
     if (typeof rawUsername !== 'string') {
       throw new BadRequestException('Username must contain 3 to 32 letters, numbers, or underscores.');
