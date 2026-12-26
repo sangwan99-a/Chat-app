@@ -31,16 +31,23 @@ export class AuthService {
     });
 
     try {
-      const user = await this.prisma.user.create({
-        data: {
-          username: dto.username.toLowerCase(),
-          displayName: dto.displayName.trim(),
-          email: dto.email?.toLowerCase(),
-          passwordHash,
-        },
-        select: { id: true, username: true, displayName: true, createdAt: true },
+      // Account creation and the first installation/session are one unit:
+      // never leave a registered account behind if session setup fails.
+      return await this.prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            username: dto.username.toLowerCase(),
+            displayName: dto.displayName.trim(),
+            email: dto.email?.toLowerCase(),
+            passwordHash,
+          },
+          select: { id: true, username: true, displayName: true, createdAt: true },
+        });
+        const session = await this.createSession(
+          user.id, user.username, dto.installationId, dto.installationLabel, undefined, tx,
+        );
+        return { user, ...session };
       });
-      return { user, ...(await this.createSession(user.id, user.username, dto.installationId, dto.installationLabel)) };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException('Username or email is already in use');
@@ -209,11 +216,12 @@ export class AuthService {
     installationId: string,
     installationLabel?: string,
     expectedPasswordHash?: string,
+    transaction?: Prisma.TransactionClient,
   ) {
     const refreshToken = randomBytes(48).toString('base64url');
     const expiresAt = new Date(Date.now() + REFRESH_SESSION_MS);
     const familyId = randomUUID();
-    await this.prisma.$transaction(async (tx) => {
+    const persist = async (tx: Prisma.TransactionClient) => {
       // The same account-row lock is used by changePassword. If login's
       // password verification predates a password change, fail closed.
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
@@ -246,7 +254,9 @@ export class AuthService {
           expiresAt,
         },
       });
-    });
+    };
+    if (transaction) await persist(transaction);
+    else await this.prisma.$transaction(persist);
     return {
       ...(await this.issueAccessToken(userId, username, familyId, installationId)),
       refreshToken,

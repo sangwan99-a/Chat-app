@@ -8,7 +8,7 @@ Do not describe the MVP as E2EE, zero-knowledge, or inaccessible to the server. 
 
 ## Authentication and sessions
 
-- Passwords are hashed with Argon2id; plaintext passwords are never persisted.
+- Passwords are hashed with Argon2id; plaintext passwords are never persisted. Account registration creates the account, initial installation, and first refresh session in one database transaction, so a failed initial session setup cannot leave a partially registered account.
 - Authenticated password changes require the current password, enforce the configured password policy, and revoke active refresh sessions.
 - Access JWTs are short-lived (15 minutes), signed with a deployment secret of at least 32 characters, and validated for issuer and audience.
 - Refresh tokens are opaque random values; only SHA-256 digests are stored. Rotation consumes the presented token and inserts its replacement transactionally. Replayed tokens revoke the token family.
