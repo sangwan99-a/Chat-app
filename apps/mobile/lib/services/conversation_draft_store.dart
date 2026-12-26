@@ -178,19 +178,29 @@ class PendingAttachmentRecord {
     final size = value['sizeBytes'], hash = value['sha256'];
     final caption = value['caption'], started = value['submissionStarted'];
     final uploaded = value['uploaded'], attachmentId = value['attachmentId'];
+    final validAttachmentId = attachmentId == null ||
+        (attachmentId is String &&
+            RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$')
+                .hasMatch(attachmentId));
     if (id is! String || !RegExp(r'^[A-Za-z0-9_-]{8,64}$').hasMatch(id) ||
         name is! String || name.isEmpty || name.length > 255 ||
         size is! int || size < 1 || size > 25 * 1024 * 1024 ||
         hash is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(hash) ||
         caption is! String || caption.length > 3500 ||
         started is! bool || uploaded is! bool ||
-        (attachmentId != null &&
-            (attachmentId is! String ||
-                !RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}
-    return PendingAttachmentRecord(clientMessageId: id, fileName: name,
-      sizeBytes: size, sha256: hash, caption: caption,
-      submissionStarted: started, uploaded: uploaded,
-      attachmentId: attachmentId as String?);
+        !validAttachmentId || (uploaded && attachmentId is! String)) {
+      return null;
+    }
+    return PendingAttachmentRecord(
+      clientMessageId: id,
+      fileName: name,
+      sizeBytes: size,
+      sha256: hash,
+      caption: caption,
+      submissionStarted: started,
+      uploaded: uploaded,
+      attachmentId: attachmentId as String?,
+    );
   }
 }
 
