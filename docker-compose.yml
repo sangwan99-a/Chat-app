@@ -97,7 +97,7 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-development}
       API_PORT: 3000
-      DATABASE_URL: postgresql://${POSTGRES_USER:-chat}:${POSTGRES_PASSWORD:-chat_dev_password}@postgres:5432/${POSTGRES_DB:-chat}?schema=public
+      DATABASE_URL: ${COMPOSE_DATABASE_URL:-postgresql://chat:chat_dev_password@postgres:5432/chat?schema=public}
       REDIS_URL: ${COMPOSE_REDIS_URL:-redis://redis:6379}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-local-only-access-secret-change-before-deploy-123456789}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
