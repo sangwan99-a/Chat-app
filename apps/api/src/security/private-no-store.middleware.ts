@@ -12,5 +12,10 @@ export function privateNoStore(_request: Request, response: Response, next: Next
   response.setHeader('X-Frame-Options', 'DENY');
   response.setHeader('Referrer-Policy', 'no-referrer');
   response.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // API endpoints return data only; never allow a response to become an
+  // executable document if it is opened or interpreted in a browser.
+  response.setHeader('Content-Security-Policy', "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+  response.setHeader('X-DNS-Prefetch-Control', 'off');
+  response.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   next();
 }

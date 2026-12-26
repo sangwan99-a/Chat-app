@@ -15,6 +15,9 @@ describe('privateNoStore middleware', () => {
     expect(response.setHeader).toHaveBeenNthCalledWith(5, 'X-Frame-Options', 'DENY');
     expect(response.setHeader).toHaveBeenNthCalledWith(6, 'Referrer-Policy', 'no-referrer');
     expect(response.setHeader).toHaveBeenNthCalledWith(7, 'Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    expect(response.setHeader).toHaveBeenNthCalledWith(8, 'Content-Security-Policy', "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+    expect(response.setHeader).toHaveBeenNthCalledWith(9, 'X-DNS-Prefetch-Control', 'off');
+    expect(response.setHeader).toHaveBeenNthCalledWith(10, 'X-Permitted-Cross-Domain-Policies', 'none');
     expect(next).toHaveBeenCalledTimes(1);
   });
 });
