@@ -1,5 +1,5 @@
 import { BadRequestException, ServiceUnavailableException } from '@nestjs/common';
-import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { AttachmentsService } from './attachments.service';
 
@@ -352,6 +352,14 @@ describe('AttachmentsService MVP transfer', () => {
       select: { objectKey: true, sizeBytes: true },
     });
     expect(getSignedUrl).toHaveBeenCalled();
+    const signedCommand = (getSignedUrl as jest.Mock).mock.calls[0][1] as GetObjectCommand;
+    expect(signedCommand.input).toMatchObject({
+      Bucket: 'chat-attachments',
+      Key: 'objects/private-file',
+      ResponseContentType: 'application/octet-stream',
+      ResponseContentDisposition: 'attachment',
+      ResponseCacheControl: 'private, no-store',
+    });
   });
 
   it('does not sign an attachment download for a former conversation member', async () => {

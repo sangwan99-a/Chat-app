@@ -195,7 +195,13 @@ export class AttachmentsService {
       });
       if (!attachment) throw new NotFoundException('Attachment not found');
       const downloadUrl = await getSignedUrl(this.publicS3, new GetObjectCommand({
-        Bucket: this.bucket, Key: attachment.objectKey,
+        Bucket: this.bucket,
+        Key: attachment.objectKey,
+        // Treat every user-supplied file as an opaque download. Never let a
+        // browser infer an executable/inline content type from stored bytes.
+        ResponseContentType: 'application/octet-stream',
+        ResponseContentDisposition: 'attachment',
+        ResponseCacheControl: 'private, no-store',
       }), { expiresIn: DOWNLOAD_TTL_SECONDS });
       return { downloadUrl, sizeBytes: Number(attachment.sizeBytes) };
     });
