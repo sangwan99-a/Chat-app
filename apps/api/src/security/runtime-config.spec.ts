@@ -1,5 +1,8 @@
 import { loadRuntimeConfig } from './runtime-config';
 
+const databasePassword = 'd'.repeat(48);
+const redisPassword = 'r'.repeat(48);
+
 const baseEnv = {
   NODE_ENV: 'development',
   JWT_ACCESS_SECRET: 'a'.repeat(48),
@@ -43,8 +46,8 @@ describe('loadRuntimeConfig', () => {
     })).toThrow('HTTPS');
     expect(loadRuntimeConfig({
       ...baseEnv, NODE_ENV: 'production', CORS_ORIGINS: 'https://chat.example',
-      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
-      REDIS_URL: 'rediss://:unique-production-redis-secret@redis.example:6379',
+      DATABASE_URL: `postgresql://chat:${databasePassword}@db.example/chat?schema=public`,
+      REDIS_URL: `rediss://:${redisPassword}@redis.example:6379`,
     }).corsOrigins).toEqual(['https://chat.example']);
   });
 
@@ -60,8 +63,8 @@ describe('loadRuntimeConfig', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://chat.example',
-      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
-      REDIS_URL: 'rediss://:unique-production-redis-secret@redis.example:6379',
+      DATABASE_URL: `postgresql://chat:${databasePassword}@db.example/chat?schema=public`,
+      REDIS_URL: `rediss://:${redisPassword}@redis.example:6379`,
     };
     expect(loadRuntimeConfig(production).port).toBe(3000);
     for (const databaseUrl of [
@@ -72,6 +75,7 @@ describe('loadRuntimeConfig', () => {
       'postgresql://chat:replace-with-a-secret@db.example/chat',
       'mysql://chat:unique-secret@db.example/chat',
       'postgresql://chat@db.example/chat',
+      'postgresql://chat:short-secret@db.example/chat',
     ]) {
       expect(() => loadRuntimeConfig({ ...production, DATABASE_URL: databaseUrl }))
         .toThrow('DATABASE_URL');
@@ -83,8 +87,8 @@ describe('loadRuntimeConfig', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://chat.example',
-      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
-      REDIS_URL: 'rediss://:unique-production-redis-secret@redis.example:6379',
+      DATABASE_URL: `postgresql://chat:${databasePassword}@db.example/chat?schema=public`,
+      REDIS_URL: `rediss://:${redisPassword}@redis.example:6379`,
     };
     expect(loadRuntimeConfig(production).port).toBe(3000);
     for (const redisUrl of [
@@ -93,6 +97,7 @@ describe('loadRuntimeConfig', () => {
       'redis://redis.example:6379',
       'redis://:password@redis.example:6379',
       'redis://:replace-with-a-secret@redis.example:6379',
+      'redis://:short-secret@redis.example:6379',
       'https://:secret@redis.example:6379',
     ]) {
       expect(() => loadRuntimeConfig({ ...production, REDIS_URL: redisUrl }))
@@ -105,8 +110,8 @@ describe('loadRuntimeConfig', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://chat.example',
-      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
-      REDIS_URL: 'rediss://:unique-production-redis-secret@redis.example:6379',
+      DATABASE_URL: `postgresql://chat:${databasePassword}@db.example/chat?schema=public`,
+      REDIS_URL: `rediss://:${redisPassword}@redis.example:6379`,
       ATTACHMENTS_ENABLED: 'true',
       S3_ENDPOINT: 'https://objects.internal.example',
       S3_PUBLIC_ENDPOINT: 'https://files.example',
@@ -131,8 +136,8 @@ describe('loadRuntimeConfig', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://chat.example',
-      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
-      REDIS_URL: 'rediss://:unique-production-redis-secret@redis.example:6379',
+      DATABASE_URL: `postgresql://chat:${databasePassword}@db.example/chat?schema=public`,
+      REDIS_URL: `rediss://:${redisPassword}@redis.example:6379`,
       ATTACHMENTS_ENABLED: 'false',
     }).port).toBe(3000);
   });

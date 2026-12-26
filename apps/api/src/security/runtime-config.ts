@@ -62,7 +62,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     }
     const weakPasswords = new Set(['chat_dev_password', 'postgres', 'password', 'changeme', 'minioadmin']);
     if (!['postgres:', 'postgresql:'].includes(database.protocol) ||
-      !database.hostname || !database.username || !databasePassword ||
+      !database.hostname || !database.username || databasePassword.length < 32 ||
       weakPasswords.has(databasePassword.toLowerCase()) ||
       /replace-with|local-only|change-me/i.test(databasePassword)) {
       throw new Error('Production DATABASE_URL must use PostgreSQL with a unique, non-example password.');
@@ -90,7 +90,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
     }
     const weakRedisPasswords = new Set(['redis', 'password', 'changeme', 'replace-with', 'local-only']);
     if (!['redis:', 'rediss:'].includes(redis.protocol) || !redis.hostname ||
-      !redisPassword || weakRedisPasswords.has(redisPassword.toLowerCase()) ||
+      redisPassword.length < 32 || weakRedisPasswords.has(redisPassword.toLowerCase()) ||
       /replace-with|local-only|change-me/i.test(redisPassword)) {
       throw new Error('Production REDIS_URL must use Redis with a unique, non-example password.');
     }
