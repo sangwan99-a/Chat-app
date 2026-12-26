@@ -138,14 +138,19 @@ export class MessagesService {
     if (dto.kind === 'FILE') {
       let metadata: unknown;
       try { metadata = JSON.parse(content); } catch { throw new BadRequestException('Invalid file message metadata.'); }
-      if (!metadata || typeof metadata !== 'object' ||
-          !isUUID((metadata as any).attachmentId) ||
-          typeof (metadata as any).name !== 'string' || !(metadata as any).name.trim() ||
-          (metadata as any).name.length > 255 ||
-          !Number.isSafeInteger((metadata as any).sizeBytes) ||
-          (metadata as any).sizeBytes < 1 || (metadata as any).sizeBytes > 25 * 1024 * 1024 ||
-          ((metadata as any).caption != null &&
-            (typeof (metadata as any).caption !== 'string' || (metadata as any).caption.length > 4000))) {
+      const file = metadata as Record<string, unknown> | null;
+      const allowedFields = new Set(['attachmentId', 'name', 'sizeBytes', 'caption']);
+      const hasUnknownFields = !!file && Object.keys(file).some((key) => !allowedFields.has(key));
+      const fileName = file?.name;
+      const unsafeFileName = typeof fileName !== 'string' ||
+        !fileName.trim() || fileName.length > 255 ||
+        /[\\\\/\\u0000-\\u001f\\u007f]/u.test(fileName);
+      if (!file || typeof file !== 'object' || Array.isArray(file) || hasUnknownFields ||
+          !isUUID(file.attachmentId) || unsafeFileName ||
+          !Number.isSafeInteger(file.sizeBytes) ||
+          (file.sizeBytes as number) < 1 || (file.sizeBytes as number) > 25 * 1024 * 1024 ||
+          (file.caption != null &&
+            (typeof file.caption !== 'string' || file.caption.length > 4000))) {
         throw new BadRequestException('Invalid file message metadata.');
       }
     }

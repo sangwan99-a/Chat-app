@@ -70,6 +70,18 @@ describe('MessagesService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['path separators in filenames', { attachmentId: '00000000-0000-4000-8000-000000000099', name: '../notes.pdf', sizeBytes: 1234 }],
+    ['control characters in filenames', { attachmentId: '00000000-0000-4000-8000-000000000099', name: 'notes\\n.pdf', sizeBytes: 1234 }],
+    ['unknown metadata fields', { attachmentId: '00000000-0000-4000-8000-000000000099', name: 'notes.pdf', sizeBytes: 1234, downloadUrl: 'https://untrusted.example' }],
+    ['non-string captions', { attachmentId: '00000000-0000-4000-8000-000000000099', name: 'notes.pdf', sizeBytes: 1234, caption: { html: '<script>' } }],
+  ])('rejects %s', async (_label, metadata) => {
+    await expect(service.send(userId, conversationId, {
+      clientMessageId: 'file-message-123', kind: 'FILE', content: JSON.stringify(metadata),
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('rejects empty message content before database access', async () => {
     await expect(service.send(userId, conversationId, {
       clientMessageId: 'client-message-123', kind: 'TEXT', content: '   ',

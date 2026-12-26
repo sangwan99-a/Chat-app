@@ -41,7 +41,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [ ] Verify registration, login, refresh rotation, logout, and remote installation revocation.
 - [ ] Verify REST and Socket.IO reject malformed bearer headers, malformed access-token identity claims, and revoked sessions; verify database outages fail closed without misclassifying credentials.
 - [ ] Verify direct and group message send, history pagination, realtime delivery, reconnect sync, and unread counts on two clients.
-- [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, 15-minute text editing (including realtime sync and expiry), and typing expiry.
+- [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, 15-minute text editing (including realtime sync and expiry), typing expiry, and rejection of unsafe FILE metadata (path/control-character filenames, unknown fields, invalid captions).
 - [ ] Verify attachment upload, exact-size completion with automatic cleanup of wrong-sized uploads, download authorization and forced `application/octet-stream` / attachment / private-no-store response headers, quota/size boundaries, expiry cleanup, orphaned READY-upload reconciliation after its grace period, failed-send cleanup, and app-restart attachment recovery.
 - [ ] Verify Android emulator, physical Android device, web, and desktop platform configurations that are intended for the first release.
 - [ ] Deploy behind HTTPS with non-example secrets, restricted CORS, private data services, backups, and monitoring.
