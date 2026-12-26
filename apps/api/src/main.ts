@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { privateNoStore } from './security/private-no-store.middleware';
 import { loadRuntimeConfig } from './security/runtime-config';
+import { API_JSON_BODY_LIMIT } from './security/request-body-limits';
 
 // Load the same local .env file before fail-fast validation that ConfigModule
 // would otherwise load only after Nest creates the application.
@@ -15,7 +16,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   const expressInstance = app.getHttpAdapter().getInstance();
   expressInstance.disable('x-powered-by');
-  expressInstance.use(require('express').json({ limit: '512kb' }));
+  expressInstance.use(require('express').json({ limit: API_JSON_BODY_LIMIT }));
   app.use(privateNoStore);
   app.setGlobalPrefix('api/v1');
   app.enableCors({ origin: runtime.corsOrigins, credentials: true });

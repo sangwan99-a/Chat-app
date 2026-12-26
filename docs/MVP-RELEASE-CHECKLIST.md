@@ -20,7 +20,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [x] Local Docker Compose backend stack for PostgreSQL, Redis, MinIO, and the API.
 - [x] API container uses a non-root user, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and a bounded temporary filesystem.
 - [x] API validates security-sensitive runtime configuration before opening its listener, loads local environment files before validation, and supports graceful SIGTERM/SIGINT shutdown hooks.
-- [x] API JSON request bodies are capped at 512 KiB; API responses are private/no-store and include anti-sniffing, frame-denial, restrictive permissions, and data-only Content Security Policy headers. File bytes bypass the API and use the private object-storage transfer path.
+- [x] API JSON request bodies are capped at 768 KiB (enough for the maximum valid 20-package MLS publication batch); API responses are private/no-store and include anti-sniffing, frame-denial, restrictive permissions, and data-only Content Security Policy headers. File bytes bypass the API and use the private object-storage transfer path.
 - [x] API DTOs reject whitespace-only messages, edits, profile names, search queries, auth identifiers (trimmed and case-normalized for login and throttling), installation/device labels, and conversation/group titles; participant arrays validate each username and enforce uniqueness/size limits. User search enforces its 32-character bound at the service boundary, and block/unblock paths normalize and validate usernames before database access.
 - [x] Flutter client code targets Android, iOS, Web, Windows, macOS, and Linux.
 
