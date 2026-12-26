@@ -29,20 +29,24 @@ describe('UsersService', () => {
     prisma.message.findMany.mockResolvedValue([
       { id: 'newest', createdAt: new Date('2026-12-06T10:00:00.000Z'), ciphertext: Buffer.alloc(0), content: 'Hello from Chat', protocolVersion: 0, receipts: [], reactions: [] },
       { id: 'older', createdAt: new Date('2026-12-05T10:00:00.000Z'), ciphertext: Buffer.from('older-ciphertext'), content: null, protocolVersion: 1, receipts: [], reactions: [] },
+      { id: 'deleted-legacy', createdAt: new Date('2026-12-04T10:00:00.000Z'), deletedAt: new Date('2026-12-04T11:00:00.000Z'), ciphertext: Buffer.from('deleted-legacy-payload'), content: null, protocolVersion: 1, receipts: [], reactions: [] },
     ]);
     const result = await service.exportMyData('me');
     expect(result.account).not.toHaveProperty('passwordHash');
     expect(result.memberships[0].pinnedAt).toEqual(new Date(1));
     expect(result).not.toHaveProperty('refreshSessions');
-    expect(result.messages.map((message: any) => message.id)).toEqual(['older', 'newest']);
+    expect(result.messages.map((message: any) => message.id)).toEqual(['deleted-legacy', 'older', 'newest']);
     expect(result.formatVersion).toBe(3);
     expect(result.attachments).toEqual([{ id: 'file-1', conversationId: 'conversation-1', uploaderId: 'me', sizeBytes: 1024, state: 'READY', createdAt: new Date(2) }]);
     expect(result.limits.attachmentsIncluded).toBe(1);
     expect(result.attachments[0]).not.toHaveProperty('objectKey');
-    expect(result.messages[1].content).toBe('Hello from Chat');
-    expect(result.messages[0].legacyPayloadBase64).toBe(Buffer.from('older-ciphertext').toString('base64'));
-    expect(result.messages[1]).not.toHaveProperty('ciphertext');
-    expect(result.limits).toEqual({ messagesIncluded: 2, messageLimit: 10000, messagesTruncated: false, attachmentsIncluded: 1, attachmentLimit: 10000, attachmentsTruncated: false });
+    expect(result.messages[2].content).toBe('Hello from Chat');
+    expect(result.messages[1].legacyPayloadBase64).toBe(Buffer.from('older-ciphertext').toString('base64'));
+    expect(result.messages[0].content).toBe('');
+    expect(result.messages[0]).not.toHaveProperty('legacyPayloadBase64');
+    expect(result.messages[0]).not.toHaveProperty('ciphertext');
+    expect(result.messages[2]).not.toHaveProperty('ciphertext');
+    expect(result.limits).toEqual({ messagesIncluded: 3, messageLimit: 10000, messagesTruncated: false, attachmentsIncluded: 1, attachmentLimit: 10000, attachmentsTruncated: false });
     expect(prisma.message.findMany).toHaveBeenCalledWith(expect.objectContaining({
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 10001,
       where: { OR: [{ conversationId: 'conversation-1', createdAt: { gte: new Date('2026-12-01T00:00:00.000Z') } }] },

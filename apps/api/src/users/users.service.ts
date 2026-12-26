@@ -62,7 +62,7 @@ export class UsersService {
       return {
         ...metadata,
         content: message.deletedAt ? '' : message.content ?? null,
-        ...(message.content == null && Buffer.from(ciphertext).length > 0
+        ...(!message.deletedAt && message.content == null && Buffer.from(ciphertext).length > 0
           ? { legacyPayloadBase64: Buffer.from(ciphertext).toString('base64') }
           : {}),
       };
