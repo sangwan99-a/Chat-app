@@ -121,3 +121,7 @@ The mobile client stores only attachment retry metadata in OS-backed secure stor
 When a user disables online visibility, the API broadcasts an offline-shaped presence update without first consulting Redis. This ensures a Redis outage cannot prevent the privacy change from clearing an already-visible online indicator. When visibility is enabled, presence continues to be derived from the shared Redis socket-presence registry.
 
 - The API runtime image is pruned to production dependencies after compilation; the Prisma CLI remains a production dependency because the container applies migrations at startup. Build-only Nest/TypeScript/Jest tooling is excluded from the final image.
+
+## Authenticated Redis in Docker Compose
+
+The local Compose Redis service remains unauthenticated by default for developer convenience. For a self-hosted deployment, set a unique high-entropy `REDIS_PASSWORD` and set `COMPOSE_REDIS_URL` to `redis://:<same-password>@redis:6379`. Compose starts Redis with `requirepass`, checks health using `REDISCLI_AUTH`, and passes the authenticated URL to the API. The API refuses production startup if the URL is missing or unauthenticated. Keep Redis on a private network; use a TLS-enabled managed Redis endpoint (`rediss://`) when traffic crosses an untrusted network. Do not expose Redis's host port publicly.
