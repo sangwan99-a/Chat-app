@@ -43,6 +43,7 @@ describe('loadRuntimeConfig', () => {
     })).toThrow('HTTPS');
     expect(loadRuntimeConfig({
       ...baseEnv, NODE_ENV: 'production', CORS_ORIGINS: 'https://chat.example',
+      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
     }).corsOrigins).toEqual(['https://chat.example']);
   });
 
@@ -52,11 +53,35 @@ describe('loadRuntimeConfig', () => {
     }
   });
 
+
+  it('requires a unique PostgreSQL password in production', () => {
+    const production = {
+      ...baseEnv,
+      NODE_ENV: 'production',
+      CORS_ORIGINS: 'https://chat.example',
+      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
+    };
+    expect(loadRuntimeConfig(production).port).toBe(3000);
+    for (const databaseUrl of [
+      undefined,
+      'not-a-url',
+      'postgresql://chat:chat_dev_password@db.example/chat',
+      'postgresql://chat:postgres@db.example/chat',
+      'postgresql://chat:replace-with-a-secret@db.example/chat',
+      'mysql://chat:unique-secret@db.example/chat',
+      'postgresql://chat@db.example/chat',
+    ]) {
+      expect(() => loadRuntimeConfig({ ...production, DATABASE_URL: databaseUrl }))
+        .toThrow('DATABASE_URL');
+    }
+  });
+
   it('requires private HTTPS storage and unique credentials for production attachments', () => {
     const production = {
       ...baseEnv,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://chat.example',
+      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
       ATTACHMENTS_ENABLED: 'true',
       S3_ENDPOINT: 'https://objects.internal.example',
       S3_PUBLIC_ENDPOINT: 'https://files.example',
@@ -81,6 +106,7 @@ describe('loadRuntimeConfig', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       CORS_ORIGINS: 'https://chat.example',
+      DATABASE_URL: 'postgresql://chat:unique-production-db-secret@db.example/chat?schema=public',
       ATTACHMENTS_ENABLED: 'false',
     }).port).toBe(3000);
   });

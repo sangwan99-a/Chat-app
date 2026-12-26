@@ -41,6 +41,34 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv): RuntimeConfig {
   }
 
 
+  // Refuse the well-known local Compose database credentials in production.
+  // DATABASE_URL is also used by Prisma, so validate it before Nest opens providers.
+  if (production) {
+    const rawDatabaseUrl = env.DATABASE_URL;
+    if (!rawDatabaseUrl) {
+      throw new Error('Production requires an explicit DATABASE_URL with unique credentials.');
+    }
+    let database: URL;
+    try {
+      database = new URL(rawDatabaseUrl);
+    } catch {
+      throw new Error('Production DATABASE_URL must be a valid PostgreSQL connection URL.');
+    }
+    let databasePassword = '';
+    try {
+      databasePassword = decodeURIComponent(database.password);
+    } catch {
+      throw new Error('Production DATABASE_URL contains an invalid encoded password.');
+    }
+    const weakPasswords = new Set(['chat_dev_password', 'postgres', 'password', 'changeme', 'minioadmin']);
+    if (!['postgres:', 'postgresql:'].includes(database.protocol) ||
+      !database.hostname || !database.username || !databasePassword ||
+      weakPasswords.has(databasePassword.toLowerCase()) ||
+      /replace-with|local-only|change-me/i.test(databasePassword)) {
+      throw new Error('Production DATABASE_URL must use PostgreSQL with a unique, non-example password.');
+    }
+  }
+
   // Production file transfer must never sign client URLs to a plaintext endpoint
   // or use the well-known local MinIO credentials.
   if (production && env.ATTACHMENTS_ENABLED === 'true') {
