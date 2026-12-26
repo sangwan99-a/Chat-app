@@ -13,7 +13,7 @@ Do not describe the MVP as E2EE, zero-knowledge, or inaccessible to the server. 
 - Access JWTs are short-lived (15 minutes), signed with a deployment secret of at least 32 characters, and validated for issuer and audience.
 - Refresh tokens are opaque random values; only SHA-256 digests are stored. Rotation consumes the presented token and inserts its replacement transactionally. Replayed tokens revoke the token family.
 - Protected API routes use the JWT guard. Authenticated identity comes from the verified token, not user IDs supplied by clients.
-- Refresh sessions are associated with client installations. REST requests and Socket.IO handshakes validate active session and installation state. Installation revocation disconnects active sockets through Redis propagation with periodic database validation as a fallback.
+- Refresh sessions are associated with client installations. REST requests and Socket.IO handshakes validate active session and installation state. Users can revoke one installation or sign out all other installations while preserving the current device; these operations revoke associated refresh sessions and cryptographic device registrations/prekeys. Revocation disconnects active sockets through Redis propagation with periodic database validation as a fallback.
 - Never log passwords, access/refresh tokens, private keys, message bodies, or attachment contents.
 
 ## Authorization and abuse controls

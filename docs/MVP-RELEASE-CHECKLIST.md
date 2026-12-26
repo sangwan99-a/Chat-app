@@ -41,7 +41,7 @@ This checklist separates repository implementation from release evidence. A chec
 - [ ] Apply Prisma migrations to a clean PostgreSQL database.
 - [ ] Build the API and run API unit/integration tests.
 - [ ] Run Flutter analyze and the mobile test suite.
-- [ ] Verify registration, login, refresh rotation, logout, and remote installation revocation.
+- [ ] Verify registration, login, refresh rotation, logout, individual remote installation revocation, and bulk sign-out of all other installations while preserving the current device.
 - [ ] Verify REST and Socket.IO reject malformed bearer headers, malformed access-token identity claims, and revoked sessions; verify database outages fail closed without misclassifying credentials.
 - [ ] Verify direct and group message send, history pagination, realtime delivery, reconnect sync, and unread counts on two clients.
 - [ ] Verify block behavior, group permissions, receipts, reactions, pins, deletion, 15-minute text editing (including realtime sync and expiry), typing expiry, and rejection of unsafe FILE metadata (path/control-character filenames, unknown fields, invalid captions).
