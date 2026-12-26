@@ -144,7 +144,7 @@ export class MessagesService {
       const fileName = file?.name;
       const unsafeFileName = typeof fileName !== 'string' ||
         !fileName.trim() || fileName.length > 255 ||
-        /[\\\\/\\u0000-\\u001f\\u007f]/u.test(fileName);
+        /[\/\\\u0000-\u001f\u007f]/u.test(fileName);
       if (!file || typeof file !== 'object' || Array.isArray(file) || hasUnknownFields ||
           !isUUID(file.attachmentId) || unsafeFileName ||
           !Number.isSafeInteger(file.sizeBytes) ||
