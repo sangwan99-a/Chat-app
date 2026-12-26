@@ -75,6 +75,33 @@ describe('RealtimeGateway', () => {
     );
   });
 
+  describe('privacy-preserving presence refresh', () => {
+    it('broadcasts offline without consulting Redis when online visibility is disabled', async () => {
+      prisma.user.findUnique.mockResolvedValue({ showOnlineStatus: false });
+      prisma.membership.findMany.mockResolvedValue([{
+        conversationId,
+        conversation: { type: 'GROUP', memberships: [] },
+      }]);
+      const emit = jest.fn();
+      gateway['server'] = { to: jest.fn().mockReturnValue({ emit }) } as any;
+
+      await gateway.refreshUserPresence(userId);
+
+      expect(redis.isUserOnline).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenCalledWith('presence:update', {
+        userId,
+        status: 'offline',
+      });
+    });
+
+    it('continues to use Redis presence when online visibility is enabled', async () => {
+      prisma.user.findUnique.mockResolvedValue({ showOnlineStatus: true });
+      prisma.membership.findMany.mockResolvedValue([]);
+      await gateway.refreshUserPresence(userId);
+      expect(redis.isUserOnline).toHaveBeenCalledWith(userId);
+    });
+  });
+
   describe('adapter setup', () => {
     it('configures the Socket.IO Redis adapter using dedicated pub/sub clients', () => {
       const adapter = jest.fn();

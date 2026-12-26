@@ -184,6 +184,16 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnGa
   }
 
   async refreshUserPresence(userId: string) {
+    // Privacy-off is a fail-safe path: do not depend on Redis to clear a
+    // previously broadcast online indicator after the user hides their status.
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { showOnlineStatus: true },
+    });
+    if (user?.showOnlineStatus === false) {
+      await this.publishPresence(userId, 'offline');
+      return;
+    }
     const online = await this.redis.isUserOnline(userId);
     await this.publishPresence(userId, online ? 'online' : 'offline');
   }
