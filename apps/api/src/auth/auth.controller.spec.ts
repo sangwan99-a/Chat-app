@@ -4,9 +4,9 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { RedisService } from '../redis/redis.service';
 
-describe('AuthController login abuse protection', () => {
-  const auth = { login: jest.fn() };
-  const redis = { allowAuthLogin: jest.fn() };
+describe('AuthController authentication abuse protection', () => {
+  const auth = { login: jest.fn(), register: jest.fn() };
+  const redis = { allowAuthLogin: jest.fn(), allowAuthRegistration: jest.fn() };
   let controller: AuthController;
 
   const request = (ip = '203.0.113.10') => ({
@@ -17,8 +17,31 @@ describe('AuthController login abuse protection', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     redis.allowAuthLogin.mockResolvedValue(true);
+    redis.allowAuthRegistration.mockResolvedValue(true);
+    auth.register.mockResolvedValue({ user: { id: 'user-1' } });
     auth.login.mockResolvedValue({ accessToken: 'access-token' });
     controller = new AuthController(auth as unknown as AuthService, redis as unknown as RedisService);
+  });
+
+  it('checks the shared IP limiter before creating an account', async () => {
+    const dto = { username: 'chat_user' };
+    await expect(controller.register(dto as never, request())).resolves.toEqual({ user: { id: 'user-1' } });
+    expect(redis.allowAuthRegistration).toHaveBeenCalledWith('203.0.113.10');
+    expect(auth.register).toHaveBeenCalledWith(dto);
+  });
+
+  it('rejects registration before password hashing when the shared limit is reached', async () => {
+    redis.allowAuthRegistration.mockResolvedValue(false);
+    await expect(controller.register({ username: 'chat_user' } as never, request()))
+      .rejects.toBeInstanceOf(TooManyRequestsException);
+    expect(auth.register).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when shared registration protection is unavailable', async () => {
+    redis.allowAuthRegistration.mockRejectedValue(new Error('Redis unavailable'));
+    await expect(controller.register({ username: 'chat_user' } as never, request()))
+      .rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(auth.register).not.toHaveBeenCalled();
   });
 
   it('checks the shared identifier/IP limiter before authenticating', async () => {

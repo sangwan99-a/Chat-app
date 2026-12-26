@@ -116,6 +116,20 @@ describe('RedisService revocation pub/sub', () => {
     expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(userId);
   });
 
+  it('hashes remote addresses and enforces the shared registration limit', async () => {
+    const address = '203.0.113.9';
+    const digest = createHash('sha256').update(address).digest('hex');
+    mockConnections[0].eval.mockResolvedValueOnce(5).mockResolvedValueOnce(6);
+
+    await expect(service.allowAuthRegistration(address)).resolves.toBe(true);
+    await expect(service.allowAuthRegistration(address)).resolves.toBe(false);
+
+    expect(mockConnections[0].eval).toHaveBeenNthCalledWith(
+      1, expect.any(String), 1, `chat:throttle:auth-registration:${digest}`, '3600',
+    );
+    expect(mockConnections[0].eval.mock.calls[0].join(' ')).not.toContain(address);
+  });
+
   it('hashes the normalized login identifier and IP before enforcing the shared login limit', async () => {
     const identifier = '  Alice@Example.com  ';
     const address = '203.0.113.7';

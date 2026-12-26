@@ -14,7 +14,16 @@ export class AuthController {
 
   @Post('register')
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  register(@Body() dto: RegisterDto) {
+  async register(@Body() dto: RegisterDto, @Req() request: Request) {
+    const remoteAddress = request.ip || request.socket.remoteAddress || 'unknown';
+    try {
+      if (!(await this.redis.allowAuthRegistration(remoteAddress))) {
+        throw new TooManyRequestsException('Too many registration attempts; try again later');
+      }
+    } catch (error) {
+      if (error instanceof TooManyRequestsException) throw error;
+      throw new ServiceUnavailableException('Registration protection is temporarily unavailable');
+    }
     return this.auth.register(dto);
   }
 

@@ -27,6 +27,12 @@ if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return hits
 `;
 
+const AUTH_REGISTRATION_LIMIT_SCRIPT = `
+local hits = redis.call('INCR', KEYS[1])
+if hits == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+return hits
+`;
+
 const REGISTER_SOCKET_SCRIPT = `
 local members = redis.call('SMEMBERS', KEYS[1])
 for _, member in ipairs(members) do
@@ -143,6 +149,17 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       '60',
     ));
     return hits <= 30;
+  }
+
+  async allowAuthRegistration(remoteAddress: string): Promise<boolean> {
+    const addressHash = createHash('sha256').update(remoteAddress).digest('hex');
+    const hits = Number(await this.client.eval(
+      AUTH_REGISTRATION_LIMIT_SCRIPT,
+      1,
+      `chat:throttle:auth-registration:${addressHash}`,
+      '3600',
+    ));
+    return Number.isSafeInteger(hits) && hits <= 5;
   }
 
   async allowAuthLogin(identifier: string, remoteAddress: string): Promise<boolean> {
