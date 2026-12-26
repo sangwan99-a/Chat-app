@@ -29,6 +29,24 @@ describe('HealthController', () => {
     expect(redis.client.ping).toHaveBeenCalledTimes(1);
   });
 
+
+  it('bounds readiness probes when a dependency hangs', async () => {
+    jest.useFakeTimers();
+    try {
+      prisma.$queryRaw.mockReturnValue(new Promise(() => undefined));
+      const pending = controller.readiness();
+      await jest.advanceTimersByTimeAsync(3_000);
+      await expect(pending).rejects.toMatchObject({
+        response: {
+          status: 'not_ready',
+          dependencies: { postgres: 'unavailable', redis: 'ok' },
+        },
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('returns service unavailable when PostgreSQL is unavailable', async () => {
     prisma.$queryRaw.mockRejectedValue(new Error('database unavailable'));
     await expect(controller.readiness()).rejects.toMatchObject({

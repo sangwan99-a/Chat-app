@@ -9,7 +9,7 @@ A premium, cross-platform messaging application targeting Android, iOS, Web, Win
 - **Backend:** NestJS + TypeScript
 - **Realtime:** Socket.IO
 - **Database:** PostgreSQL + Prisma
-- **Realtime scaling:** Redis-backed atomic API throttling, cross-instance Socket.IO broadcasts and multi-device online presence are implemented; readiness checks both PostgreSQL and Redis
+- **Realtime scaling:** Redis-backed atomic API throttling, cross-instance Socket.IO broadcasts and multi-device online presence are implemented; readiness checks both PostgreSQL and Redis with bounded dependency-probe timeouts
 - **History sync:** message history uses stable `(createdAt, id)` cursor pagination with 50-message pages; Flutter consumes the next cursor and hides the load-more control at the end
 - **Media:** private MinIO-backed file upload/download is implemented for the MVP; files are stored server-side and are not end-to-end encrypted
 - **Unread state:** per-member read cursors and conversation-list unread counts are implemented independently of peer-visible read-receipt privacy

@@ -2,6 +2,22 @@ import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import { RedisService } from '../redis/redis.service';
 
+const DEPENDENCY_PROBE_TIMEOUT_MS = 3_000;
+
+async function probeWithin<T>(probe: Promise<T>): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      probe,
+      new Promise<T>((_resolve, reject) => {
+        timeout = setTimeout(() => reject(new Error('Dependency probe timed out')), DEPENDENCY_PROBE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 @Controller('health')
 export class HealthController {
   constructor(
@@ -25,8 +41,8 @@ export class HealthController {
   @Get('ready')
   async readiness() {
     const [postgres, redis] = await Promise.allSettled([
-      this.prisma.$queryRaw`SELECT 1`,
-      this.redis.client.ping(),
+      probeWithin(this.prisma.$queryRaw`SELECT 1`),
+      probeWithin(this.redis.client.ping()),
     ]);
     const dependencies = {
       postgres: postgres.status === 'fulfilled' ? 'ok' : 'unavailable',
