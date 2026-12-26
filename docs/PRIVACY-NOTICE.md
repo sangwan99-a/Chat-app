@@ -6,7 +6,7 @@ Chat stores account identifiers and profile information, authentication/session 
 
 ## Message and file confidentiality
 
-**This MVP does not provide end-to-end encryption.** Message text and file contents are sent to the Chat API and stored server-side. Conversation members can access content shared with them. The server operator, hosting provider, and people with authorized access to the API, database, object storage, logs, or backups may be able to access stored content.
+**This MVP does not provide end-to-end encryption.** Message text and file contents are sent to the Chat API and stored server-side. Non-deleted legacy encrypted message payloads, if present, may be included as opaque bytes in account exports; deleted-message payload bytes are excluded. Conversation members can access content shared with them. The server operator, hosting provider, and people with authorized access to the API, database, object storage, logs, or backups may be able to access stored content.
 
 The experimental OpenMLS code in this repository is not used by the MVP messaging path and must not be treated as active protection.
 
