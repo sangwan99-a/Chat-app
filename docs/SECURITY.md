@@ -119,3 +119,5 @@ The mobile client stores only attachment retry metadata in OS-backed secure stor
 ### Presence privacy fail-safe
 
 When a user disables online visibility, the API broadcasts an offline-shaped presence update without first consulting Redis. This ensures a Redis outage cannot prevent the privacy change from clearing an already-visible online indicator. When visibility is enabled, presence continues to be derived from the shared Redis socket-presence registry.
+
+- The API runtime image is pruned to production dependencies after compilation; the Prisma CLI remains a production dependency because the container applies migrations at startup. Build-only Nest/TypeScript/Jest tooling is excluded from the final image.

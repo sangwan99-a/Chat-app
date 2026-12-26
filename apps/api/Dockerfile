@@ -5,7 +5,7 @@ COPY apps/api/package.json ./
 RUN npm install --no-audit --no-fund
 
 COPY apps/api/ ./
-RUN npx prisma generate && npm run build
+RUN npx prisma generate && npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
