@@ -57,6 +57,46 @@ void main() {
     expect(storage.values['chat.pending-attachment.conversation-a'], isNot(contains('bytes')));
   });
 
+  test('accepts a valid UUID attachment ID and rejects malformed IDs', () async {
+    final pending = SecurePendingAttachmentStore(storage: storage);
+    final valid = {
+      'version': 1,
+      'clientMessageId': 'client-message-123',
+      'fileName': 'report.pdf',
+      'sizeBytes': 2048,
+      'sha256': 'a' * 64,
+      'caption': '',
+      'submissionStarted': true,
+      'uploaded': true,
+      'attachmentId': '00000000-0000-4000-8000-000000000123',
+    };
+    storage.values['chat.pending-attachment.valid'] = jsonEncode(valid);
+    expect((await pending.read('valid'))?.attachmentId,
+        '00000000-0000-4000-8000-000000000123');
+
+    storage.values['chat.pending-attachment.invalid'] =
+        jsonEncode({...valid, 'attachmentId': 'not-a-uuid'});
+    expect(await pending.read('invalid'), isNull);
+    expect(storage.values, isNot(contains('chat.pending-attachment.invalid')));
+  });
+
+  test('requires an attachment ID after upload is marked complete', () async {
+    final pending = SecurePendingAttachmentStore(storage: storage);
+    final incomplete = {
+      'version': 1,
+      'clientMessageId': 'client-message-123',
+      'fileName': 'report.pdf',
+      'sizeBytes': 2048,
+      'sha256': 'a' * 64,
+      'caption': '',
+      'submissionStarted': true,
+      'uploaded': true,
+      'attachmentId': null,
+    };
+    storage.values['chat.pending-attachment.incomplete'] = jsonEncode(incomplete);
+    expect(await pending.read('incomplete'), isNull);
+  });
+
   test('drops malformed attachment retry metadata', () async {
     storage.values['chat.pending-attachment.conversation-a'] = '{"version":1,"uploaded":true}';
     final pending = SecurePendingAttachmentStore(storage: storage);
